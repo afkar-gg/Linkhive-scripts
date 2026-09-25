@@ -553,11 +553,23 @@ local function cancelActiveTween()
     end
 end
 
--- Neutralize character pushback and isolate anticheat hooks
+local function hideOwnNametag()
+    local pg = LocalPlayer:FindFirstChild("PlayerGui")
+    if pg then
+        for _, gui in ipairs(pg:GetChildren()) do
+            if gui.Name == "Billboard_UI" or gui:IsA("BillboardGui") then
+                if gui.Adornee and LocalPlayer.Character and gui.Adornee:IsDescendantOf(LocalPlayer.Character) then
+                    gui.Enabled = false
+                end
+            end
+        end
+    end
+end
+
 local function prepareCharacter(char)
     if not char then return end
     for _, item in ipairs(char:GetDescendants()) do
-        if item:IsA("LocalScript") and (item.Name:find("PushBack") or item.Name:find("AntiCollision")) then
+        if item:IsA("LocalScript") and (item.Name:find("PushBack") or item.Name:find("AntiCollision") or item.Name == "BillboardUIReparent") then
             pcall(function()
                 item.Disabled = true
                 item:Destroy()
@@ -585,6 +597,21 @@ local function prepareCharacter(char)
             pcall(function() clone:ChangeState(Enum.HumanoidStateType.Running) end)
         end
     end
+    hideOwnNametag()
+end
+
+local nametagConn = nil
+local pg = LocalPlayer:FindFirstChild("PlayerGui")
+if pg then
+    nametagConn = pg.ChildAdded:Connect(function(child)
+        if child.Name == "Billboard_UI" or child:IsA("BillboardGui") then
+            task.defer(function()
+                if child.Adornee and LocalPlayer.Character and child.Adornee:IsDescendantOf(LocalPlayer.Character) then
+                    child.Enabled = false
+                end
+            end)
+        end
+    end)
 end
 
 if LocalPlayer.Character then
@@ -597,6 +624,7 @@ end)
 
 LhEnv.LH_SAE_MovementCleanup = function()
     if charConn then charConn:Disconnect() end
+    if nametagConn then nametagConn:Disconnect() end
     cancelActiveTween()
     LhEnv.LH_SAE_MovementCleanup = nil
 end
@@ -690,7 +718,167 @@ local function getLocalPlot()
     return PlotsFolder:FindFirstChild("1") or PlotsFolder:GetChildren()[1]
 end
 
-local function getGroundEggs()
+local function parseCFrame(val)
+    if typeof(val) == "CFrame" then return val end
+    if typeof(val) == "Vector3" then return CFrame.new(val) end
+    if type(val) == "string" then
+        local parts = {}
+        for num in string.gmatch(val, "[%-%d%.]+") do
+            table.insert(parts, tonumber(num))
+        end
+        if #parts >= 12 then
+            return CFrame.new(table.unpack(parts))
+        elseif #parts >= 3 then
+            return CFrame.new(parts[1], parts[2], parts[3])
+        end
+    end
+    return nil
+end
+
+local function extractFirstAreaSlotKey(record)
+    local uid = tostring(record and record.Uid or "")
+    if not uid:match("^FirstAreaEgg_") then return nil end
+    return uid:match("([^:]+:Slot_%d+)$")
+        or (tostring(record.AreaId or "Forest") .. ":" .. tostring(record.NestId or "Slot_001"))
+end
+
+local eggRarities = {
+    "All Rarities",
+    "Common",
+    "Uncommon",
+    "Rare",
+    "Epic",
+    "Legendary",
+    "Mythic",
+    "Cosmic",
+    "Secret",
+    "Eternal",
+    "Divine",
+}
+
+local eggRarityRank = {
+    Common = 1,
+    Uncommon = 2,
+    Rare = 3,
+    Epic = 4,
+    Legendary = 5,
+    Mythic = 6,
+    Cosmic = 7,
+    Secret = 8,
+    Eternal = 9,
+    Divine = 10,
+}
+for r, rank in pairs(eggRarityRank) do
+    eggRarityRank[string.lower(r)] = rank
+end
+
+local eggTypes = { "All Eggs" }
+local eggRarityMap = {}
+local eggDisplayNameMap = {}
+local categoryByEggName = {}
+
+local function loadEggDatabase()
+    local ok, Assets = pcall(function()
+        return require(ReplicatedStorage:WaitForChild("Data", 5):WaitForChild("Assets", 5))
+    end)
+    if ok and Assets and type(Assets.Directory) == "table" then
+        local sortedList = {}
+        local seen = {}
+        for category, data in pairs(Assets.Directory) do
+            local rName = data.Rarity and (data.Rarity.DisplayName or data.Rarity._id) or "Common"
+            local rNum = data.Rarity and data.Rarity.RarityNumber or (eggRarityRank[rName] or 1)
+            eggRarityMap[category] = rName
+
+            local eggName = (data.Egg and data.Egg.DisplayName)
+                or (data.DisplayName and (data.DisplayName .. " Egg"))
+                or (category .. " Egg")
+            eggDisplayNameMap[category] = eggName
+            categoryByEggName[eggName] = category
+            categoryByEggName[category] = category
+
+            if not seen[eggName] then
+                seen[eggName] = true
+                table.insert(sortedList, { name = eggName, rank = rNum })
+            end
+        end
+        table.sort(sortedList, function(a, b)
+            if a.rank ~= b.rank then return a.rank < b.rank end
+            return a.name < b.name
+        end)
+        for _, item in ipairs(sortedList) do
+            table.insert(eggTypes, item.name)
+        end
+    end
+end
+loadEggDatabase()
+
+local function getEggDisplayName(category)
+    return eggDisplayNameMap[category] or (category .. " Egg")
+end
+
+local function getEggRarity(category)
+    return eggRarityMap[category] or "Common"
+end
+
+local function getEggRarityRank(category)
+    local r = getEggRarity(category)
+    return eggRarityRank[r] or 1
+end
+
+local function getGateway()
+    local world = Workspace:FindFirstChild("World")
+    local areas = world and world:FindFirstChild("Areas")
+    local sep = areas and areas:FindFirstChild("SeparationLine")
+    local x = sep and sep.Position.X or 553
+    local z = sep and sep.Position.Z or -364.5
+    return x, z
+end
+
+local function getNearbyGuard(myPos, maxDist)
+    local guards = Workspace:FindFirstChild("_Guards")
+    if not guards then return nil, math.huge end
+    local closestGuard, closestDist = nil, maxDist or 22
+    for _, g in ipairs(guards:GetChildren()) do
+        local hrp = g:FindFirstChild("HumanoidRootPart") or g.PrimaryPart or g:FindFirstChildWhichIsA("BasePart")
+        if hrp then
+            local dist = (hrp.Position - myPos).Magnitude
+            if dist < closestDist then
+                closestDist = dist
+                closestGuard = g
+            end
+        end
+    end
+    return closestGuard, closestDist
+end
+
+local function matchesEggFilter(egg, filterState)
+    if not filterState then return true end
+    if filterState.TargetEggRarities and next(filterState.TargetEggRarities) ~= nil and not filterState.TargetEggRarities["All Rarities"] then
+        if not filterState.TargetEggRarities[egg.Rarity] then
+            return false
+        end
+    end
+    if filterState.TargetEggTypes and next(filterState.TargetEggTypes) ~= nil and not filterState.TargetEggTypes["All Eggs"] then
+        local match = filterState.TargetEggTypes[egg.DisplayName]
+            or filterState.TargetEggTypes[egg.Category]
+            or filterState.TargetEggTypes[egg.Name]
+        if not match then
+            return false
+        end
+    end
+    if filterState.WeightCondition and filterState.WeightCondition ~= "Any Weight" then
+        local w = egg.Scale or 1.0
+        local tw = tonumber(filterState.TargetWeight) or 1.0
+        if filterState.WeightCondition == "At least (>=)" then
+            if w < tw - 0.01 then return false end
+        elseif filterState.WeightCondition == "At most (<=)" then
+            if w > tw + 0.01 then return false end
+        end
+    end
+    return true
+end
+
+local function getGroundEggs(filterState)
     local list = {}
     local hrp = getHRP()
     local origin = hrp and hrp.Position or Vector3.zero
@@ -707,7 +895,7 @@ local function getGroundEggs()
     if records and next(records) ~= nil then
         for _, record in pairs(records) do
             if type(record) == "table" and (record.State == "Slot" or record.State == "Dropped") and type(record.Uid) == "string" then
-                local cf = record.BottomCFrame or record.BoundsCFrame
+                local cf = parseCFrame(record.BottomCFrame) or parseCFrame(record.BoundsCFrame)
                 local pos = cf and cf.Position
                 local model = slotsFolder and slotsFolder:FindFirstChild(record.Uid)
                 if not pos and model then
@@ -716,16 +904,30 @@ local function getGroundEggs()
                 end
                 if pos then
                     local dist = (pos - origin).Magnitude
-                    table.insert(list, {
+                    local category = record.AssetCategory or "Unknown"
+                    local displayName = getEggDisplayName(category)
+                    local rarity = getEggRarity(category)
+                    local rank = getEggRarityRank(category)
+                    local scale = tonumber(record.AssetScale) or 1.0
+                    local slotKey = extractFirstAreaSlotKey(record)
+
+                    local entry = {
                         Uid = record.Uid,
                         Position = pos,
                         CFrame = cf or CFrame.new(pos),
                         Distance = dist,
                         Model = model,
-                        Category = record.AssetCategory or "Unknown",
-                        Rarity = tostring(record.Rarity or "Common"),
-                        Name = string.format("%s (%s)", tostring(record.AssetCategory or "Egg"), tostring(record.Rarity or "Common")),
-                    })
+                        Category = category,
+                        DisplayName = displayName,
+                        Rarity = rarity,
+                        RarityRank = rank,
+                        Scale = scale,
+                        SlotKey = slotKey,
+                        Name = string.format("%s [%s]", displayName, rarity),
+                    }
+                    if matchesEggFilter(entry, filterState) then
+                        table.insert(list, entry)
+                    end
                 end
             end
         end
@@ -735,22 +937,42 @@ local function getGroundEggs()
                 local hb = model:FindFirstChild("Hitbox") or model:FindFirstChildWhichIsA("BasePart")
                 if hb then
                     local dist = (hb.Position - origin).Magnitude
-                    table.insert(list, {
+                    local category = model.Name
+                    local displayName = getEggDisplayName(category)
+                    local rarity = getEggRarity(category)
+                    local rank = getEggRarityRank(category)
+                    local entry = {
                         Uid = model.Name,
                         Position = hb.Position,
                         CFrame = hb.CFrame,
                         Distance = dist,
                         Model = model,
-                        Category = "Unknown",
-                        Rarity = "Common",
-                        Name = model.Name,
-                    })
+                        Category = category,
+                        DisplayName = displayName,
+                        Rarity = rarity,
+                        RarityRank = rank,
+                        Scale = 1.0,
+                        SlotKey = nil,
+                        Name = string.format("%s [%s]", displayName, rarity),
+                    }
+                    if matchesEggFilter(entry, filterState) then
+                        table.insert(list, entry)
+                    end
                 end
             end
         end
     end
 
-    table.sort(list, function(a, b) return a.Distance < b.Distance end)
+    local sortOrder = filterState and filterState.SortOrder or "Rarest First"
+    table.sort(list, function(a, b)
+        if sortOrder == "Closest Distance" then
+            return a.Distance < b.Distance
+        end
+        if a.RarityRank ~= b.RarityRank then
+            return a.RarityRank > b.RarityRank
+        end
+        return a.Distance < b.Distance
+    end)
     return list
 end
 
@@ -766,16 +988,70 @@ local function isCarryingEgg()
     return false, nil
 end
 
+local function routeTo(targetPos, speed, checkGuard, eggUid, slotKey)
+    local hrp = getHRP()
+    if not hrp then return false end
+    local gx, gz = getGateway()
+    local myPos = hrp.Position
+    local points = {}
 
--- ============================================================================
--- MAIN TAB — Steal Eggs
--- ============================================================================
+    local inSafeZone = myPos.X < (gx - 5)
+    local targetInSafeZone = targetPos.X < (gx - 5)
+
+    if inSafeZone and not targetInSafeZone then
+        local safeY = math.max(myPos.Y, 68)
+        table.insert(points, Vector3.new(525, safeY, gz))
+        table.insert(points, Vector3.new(gx + 4, safeY, gz))
+        table.insert(points, Vector3.new(targetPos.X, safeY, gz))
+        table.insert(points, targetPos)
+    elseif not inSafeZone and targetInSafeZone then
+        local arenaY = math.max(myPos.Y, targetPos.Y, 68)
+        table.insert(points, Vector3.new(myPos.X, arenaY, gz))
+        table.insert(points, Vector3.new(gx + 4, arenaY, gz))
+        table.insert(points, Vector3.new(525, arenaY, gz))
+        table.insert(points, targetPos)
+    else
+        table.insert(points, targetPos)
+    end
+
+    for _, pt in ipairs(points) do
+        local ok = smoothTweenTo(CFrame.new(pt), speed)
+        if not ok and not ScriptRunning then return false end
+
+        if checkGuard and dropRF and carryRF and eggUid then
+            local currentHRP = getHRP()
+            if currentHRP then
+                local guard = getNearbyGuard(currentHRP.Position, 22)
+                if guard then
+                    pcall(function() dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
+                    task.wait(0.05)
+                    local fwd = Vector3.new(currentHRP.Position.X - 8, currentHRP.Position.Y, currentHRP.Position.Z)
+                    smoothTweenTo(CFrame.new(fwd), speed)
+                    task.wait(0.05)
+                    pcall(function() carryRF:InvokeServer({ Uid = eggUid, FirstAreaSlotKey = slotKey }) end)
+                    local char = getChar()
+                    local hum = char and char:FindFirstChildOfClass("Humanoid")
+                    if hum then pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end) end
+                end
+            end
+        end
+    end
+    return true
+end
+
 do
+    local ActiveCarriedSlotKey = nil
     local stealState = {
         Enabled = false,
-        TweenSpeed = 65,
+        TweenSpeed = 120,
         LoopDelay = 0.5,
-        UseInstant = false,
+        MovementMode = "Tween",
+        TargetEggRarities = { ["All Rarities"] = true },
+        TargetEggTypes = { ["All Eggs"] = true },
+        SortOrder = "Rarest First",
+        WeightCondition = "Any Weight",
+        TargetWeight = 1.0,
+        GuardAvoidance = true,
         AutoPlace = false,
         AutoHatch = false,
         EggsStolen = 0,
@@ -797,7 +1073,7 @@ do
 
     stealSection:Toggle({
         Title = "Auto Steal Eggs",
-        Desc = "Finds nearest ground egg, picks it up, and places it on your plot.",
+        Desc = "Finds matching eggs, picks them up, and places them on your plot.",
         Flag = "Steal_AutoSteal",
         Value = false,
         Callback = function(val)
@@ -811,19 +1087,97 @@ do
         end,
     })
 
-    stealSection:Toggle({
-        Title = "Use Instant Pickup (Remote Only)",
-        Desc = "Skips movement — directly invokes RequestAreaEggCarry. Faster but riskier.",
-        Flag = "Steal_InstantMode",
-        Value = false,
+    stealSection:Dropdown({
+        Title = "Target Egg Rarity",
+        Flag = "Steal_TargetEggRarity",
+        Values = eggRarities,
+        Value = { "All Rarities" },
+        Multi = true,
+        AllowNone = true,
         Callback = function(val)
-            stealState.UseInstant = val
+            local map = {}
+            if type(val) == "table" then
+                for _, item in ipairs(val) do map[item] = true end
+            elseif type(val) == "string" and val ~= "" then
+                map[val] = true
+            end
+            if next(map) == nil then map["All Rarities"] = true end
+            stealState.TargetEggRarities = map
+        end,
+    })
+
+    stealSection:Dropdown({
+        Title = "Target Egg Type",
+        Flag = "Steal_TargetEggType",
+        Values = eggTypes,
+        Value = { "All Eggs" },
+        Multi = true,
+        AllowNone = true,
+        Callback = function(val)
+            local map = {}
+            if type(val) == "table" then
+                for _, item in ipairs(val) do map[item] = true end
+            elseif type(val) == "string" and val ~= "" then
+                map[val] = true
+            end
+            if next(map) == nil then map["All Eggs"] = true end
+            stealState.TargetEggTypes = map
+        end,
+    })
+
+    stealSection:Dropdown({
+        Title = "Egg Weight Condition",
+        Flag = "Steal_WeightCondition",
+        Values = { "Any Weight", "At least (>=)", "At most (<=)" },
+        Value = "Any Weight",
+        Callback = function(val)
+            stealState.WeightCondition = val
+        end,
+    })
+
+    stealSection:Slider({
+        Title = "Target Egg Weight",
+        Flag = "Steal_TargetWeight",
+        Step = 0.05,
+        Value = { Min = 0.5, Max = 6.0, Default = 1.0 },
+        Callback = function(val)
+            stealState.TargetWeight = tonumber(val) or 1.0
+        end,
+    })
+
+    stealSection:Dropdown({
+        Title = "Priority Mode",
+        Flag = "Steal_PriorityMode",
+        Values = { "Rarest First", "Closest Distance" },
+        Value = "Rarest First",
+        Callback = function(val)
+            stealState.SortOrder = val
+        end,
+    })
+
+    stealSection:Dropdown({
+        Title = "Movement Method",
+        Flag = "Steal_MovementMethod",
+        Values = { "Tween", "Instant Teleport" },
+        Value = "Tween",
+        Callback = function(val)
+            stealState.MovementMode = val
+        end,
+    })
+
+    stealSection:Toggle({
+        Title = "Guard Avoidance (Drop & Regrab)",
+        Desc = "Drops and re-grabs egg when a Guard/Mother approaches within range.",
+        Flag = "Steal_GuardAvoidance",
+        Value = true,
+        Callback = function(val)
+            stealState.GuardAvoidance = val
         end,
     })
 
     stealSection:Slider({
         Title = "Tween Speed (studs/sec)",
-        Value = { Min = 20, Max = 300, Default = 65 },
+        Value = { Min = 20, Max = 400, Default = 120 },
         Step = 5,
         Flag = "Steal_TweenSpeed",
         Callback = function(val)
@@ -846,23 +1200,30 @@ do
         Icon = "zap",
         Callback = function()
             task.spawn(function()
-                local eggs = getGroundEggs()
+                local eggs = getGroundEggs(stealState)
                 if #eggs == 0 then
-                    Notify("Steal An Egg", "No ground eggs found.", "info", 3)
+                    Notify("Steal An Egg", "No matching ground eggs found.", "info", 3)
                     return
                 end
                 local egg = eggs[1]
-                if not stealState.UseInstant then
-                    local targetCF = egg.Hitbox.CFrame * CFrame.new(0, 2.5, 0)
-                    smoothTweenTo(targetCF, stealState.TweenSpeed)
-                    task.wait(0.1)
-                    local pp = SmartPromptPart and SmartPromptPart:FindFirstChild("CarryAreaEgg")
-                    if pp then pcall(fireproximityprompt, pp) end
-                    task.wait(0.05)
+                local targetPos = egg.Position + Vector3.new(0, 2.5, 0)
+                if stealState.MovementMode == "Instant Teleport" then
+                    local hrp = getHRP()
+                    if hrp then hrp.CFrame = CFrame.new(targetPos) end
+                else
+                    routeTo(targetPos, stealState.TweenSpeed, false)
                 end
+                task.wait(0.1)
                 if carryRF then
-                    pcall(function() carryRF:InvokeServer(egg.Model) end)
+                    pcall(function()
+                        carryRF:InvokeServer({ Uid = egg.Uid, FirstAreaSlotKey = egg.SlotKey })
+                    end)
                 end
+                if not isCarryingEgg() and EggState and EggState.CarryFieldEgg then
+                    pcall(EggState.CarryFieldEgg, egg.Uid, egg.SlotKey)
+                end
+                ActiveCarriedUid = egg.Uid
+                ActiveCarriedSlotKey = egg.SlotKey
                 Notify("Steal An Egg", "Pickup fired for: " .. tostring(egg.Name), "check", 2)
             end)
         end,
@@ -969,7 +1330,6 @@ do
     })
     task.wait(UI_BUILD_DELAY)
 
-    -- Main automation loop
     local stealLoop = true
     LhEnv.LH_SAE_StealCleanup = function()
         stealLoop = false
@@ -993,8 +1353,14 @@ do
                             or plot:FindFirstChild("CenterPoint")
                             or plot:FindFirstChild("SpawnPoint")
                             or plot:FindFirstChildWhichIsA("BasePart")
-                        if targetPart and not stealState.UseInstant then
-                            smoothTweenTo(targetPart.CFrame * CFrame.new(0, 3, 0), stealState.TweenSpeed)
+                        if targetPart then
+                            local destPos = targetPart.Position + Vector3.new(0, 3, 0)
+                            if stealState.MovementMode == "Instant Teleport" then
+                                local hrp = getHRP()
+                                if hrp then hrp.CFrame = CFrame.new(destPos) end
+                            else
+                                routeTo(destPos, stealState.TweenSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
+                            end
                             task.wait(0.1)
                         end
                         local uid = ActiveCarriedUid or (tool and (tool:GetAttribute("Uid") or tool:GetAttribute("EggUid") or tool.Name))
@@ -1004,6 +1370,7 @@ do
                             end)
                         end
                         ActiveCarriedUid = nil
+                        ActiveCarriedSlotKey = nil
                         stealState.EggsStolen = stealState.EggsStolen + 1
                         pcall(function()
                             setStatus(string.format("Placed egg on plot. Total: %d", stealState.EggsStolen))
@@ -1013,27 +1380,32 @@ do
                         end)
                     end
                 elseif not carried then
-                    local eggs = getGroundEggs()
+                    local eggs = getGroundEggs(stealState)
                     if #eggs == 0 then
-                        setStatus("No eggs found — waiting...")
+                        setStatus("No matching eggs found — waiting...")
                     else
                         local egg = eggs[1]
-                        setStatus("Targeting: " .. tostring(egg.Name) .. string.format(" (%.1f studs)", egg.Distance))
-                        if not stealState.UseInstant and egg.CFrame then
-                            local targetCF = egg.CFrame * CFrame.new(0, 2.5, 0)
-                            smoothTweenTo(targetCF, stealState.TweenSpeed)
+                        setStatus(string.format("Targeting: %s (%.0f studs)", egg.Name, egg.Distance))
+                        local targetPos = egg.Position + Vector3.new(0, 2.5, 0)
+                        if stealState.MovementMode == "Instant Teleport" then
+                            local hrp = getHRP()
+                            if hrp then hrp.CFrame = CFrame.new(targetPos) end
                             task.wait(0.08)
-                            local pp = SmartPromptPart and SmartPromptPart:FindFirstChildWhichIsA("ProximityPrompt")
-                            if pp then pcall(fireproximityprompt, pp) end
-                            task.wait(0.05)
+                        else
+                            routeTo(targetPos, stealState.TweenSpeed, false)
+                            task.wait(0.08)
                         end
                         if carryRF then
                             local ok = pcall(function()
-                                carryRF:InvokeServer({ Uid = egg.Uid })
+                                return carryRF:InvokeServer({ Uid = egg.Uid, FirstAreaSlotKey = egg.SlotKey })
                             end)
-                            if ok then
-                                ActiveCarriedUid = egg.Uid
+                            if not ok or not isCarryingEgg() then
+                                if EggState and EggState.CarryFieldEgg then
+                                    pcall(EggState.CarryFieldEgg, egg.Uid, egg.SlotKey)
+                                end
                             end
+                            ActiveCarriedUid = egg.Uid
+                            ActiveCarriedSlotKey = egg.SlotKey
                         end
                     end
                 end
