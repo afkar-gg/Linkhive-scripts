@@ -13,6 +13,7 @@ local entryToken = os.clock()
 if LhEnv.LH_SAE_Running then
     if type(LhEnv.LH_SAE_StealCleanup) == "function" then pcall(LhEnv.LH_SAE_StealCleanup) end
     if type(LhEnv.LH_SAE_HatchCleanup) == "function" then pcall(LhEnv.LH_SAE_HatchCleanup) end
+    if type(LhEnv.LH_SAE_DefenseCleanup) == "function" then pcall(LhEnv.LH_SAE_DefenseCleanup) end
     if type(LhEnv.LH_SAE_MovementCleanup) == "function" then pcall(LhEnv.LH_SAE_MovementCleanup) end
     if type(LhEnv.LH_SAE_MiscCleanup) == "function" then pcall(LhEnv.LH_SAE_MiscCleanup) end
     if type(LhEnv.LH_SAE_StatsCleanup) == "function" then pcall(LhEnv.LH_SAE_StatsCleanup) end
@@ -529,6 +530,17 @@ pcall(function()
     EggState = require(ReplicatedStorage:WaitForChild("Client", 5):WaitForChild("EggState", 5))
 end)
 
+local RagdollModule = nil
+local RagdollJointsModule = nil
+pcall(function()
+    local sharedFolder = ReplicatedStorage:WaitForChild("Shared", 5)
+    local modulesFolder = sharedFolder and sharedFolder:WaitForChild("Modules", 5)
+    if modulesFolder then
+        RagdollModule = require(modulesFolder:WaitForChild("Ragdoll", 5))
+        RagdollJointsModule = require(modulesFolder:WaitForChild("RagdollJoints", 5))
+    end
+end)
+
 local PlotsFolder = Workspace:FindFirstChild("Plots")
 local AreaEggSlotsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
 local SmartPromptPart = Workspace:FindFirstChild("SmartPromptPart")
@@ -566,6 +578,223 @@ local function hideOwnNametag()
     end
 end
 
+local antiRagdollEnabled = false
+local antiRagdollConnections = {}
+local origRagdollMethods = {}
+local antiRagdollLoop = nil
+
+local function cleanupAntiRagdollConnections()
+    for _, conn in ipairs(antiRagdollConnections) do
+        pcall(function() conn:Disconnect() end)
+    end
+    table.clear(antiRagdollConnections)
+end
+
+local function applyAntiRagdollToCharacter(char)
+    if not antiRagdollEnabled or not char then return end
+
+    cleanupAntiRagdollConnections()
+
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum then
+        pcall(function()
+            hum:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+            hum:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+            hum:SetStateEnabled(Enum.HumanoidStateType.Physics, false)
+        end)
+
+        table.insert(antiRagdollConnections, hum.StateChanged:Connect(function(_, newState)
+            if not antiRagdollEnabled then return end
+            if newState == Enum.HumanoidStateType.Physics
+                or newState == Enum.HumanoidStateType.Ragdoll
+                or newState == Enum.HumanoidStateType.FallingDown then
+                pcall(function()
+                    hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+                end)
+                if RagdollModule and type(RagdollModule.ClearClientRagdoll) == "function" then
+                    pcall(RagdollModule.ClearClientRagdoll, char)
+                end
+            end
+        end))
+
+        table.insert(antiRagdollConnections, hum:GetPropertyChangedSignal("PlatformStand"):Connect(function()
+            if antiRagdollEnabled and hum.PlatformStand then
+                hum.PlatformStand = false
+            end
+        end))
+    end
+
+    local function secureMotor(motor)
+        if motor:IsA("Motor6D") then
+            if not motor.Enabled then
+                motor.Enabled = true
+            end
+            table.insert(antiRagdollConnections, motor:GetPropertyChangedSignal("Enabled"):Connect(function()
+                if antiRagdollEnabled and not motor.Enabled then
+                    motor.Enabled = true
+                end
+            end))
+        end
+    end
+
+    for _, desc in ipairs(char:GetDescendants()) do
+        if desc:IsA("Motor6D") then
+            secureMotor(desc)
+        elseif desc:GetAttribute("RagdollConstraint") or desc:GetAttribute("RagdollAttachment")
+            or desc.Name:find("RagdollConstraint") or desc.Name:find("RagdollAttachment") then
+            pcall(function() desc:Destroy() end)
+        end
+    end
+
+    table.insert(antiRagdollConnections, char.DescendantAdded:Connect(function(desc)
+        if not antiRagdollEnabled then return end
+        if desc:IsA("Motor6D") then
+            secureMotor(desc)
+        elseif desc:GetAttribute("RagdollConstraint") or desc:GetAttribute("RagdollAttachment")
+            or desc.Name:find("RagdollConstraint") or desc.Name:find("RagdollAttachment") then
+            task.defer(function()
+                if desc and desc.Parent then
+                    pcall(function() desc:Destroy() end)
+                end
+            end)
+        end
+    end))
+end
+
+local function hookRagdollModules()
+    if not RagdollModule or not RagdollJointsModule then return end
+
+    if not origRagdollMethods.Bind and type(RagdollJointsModule.Bind) == "function" then
+        origRagdollMethods.Bind = RagdollJointsModule.Bind
+        RagdollJointsModule.Bind = function(targetChar, ...)
+            if antiRagdollEnabled and targetChar and targetChar == LocalPlayer.Character then
+                return
+            end
+            return origRagdollMethods.Bind(targetChar, ...)
+        end
+    end
+
+    if not origRagdollMethods.ApplyClientRagdoll and type(RagdollModule.ApplyClientRagdoll) == "function" then
+        origRagdollMethods.ApplyClientRagdoll = RagdollModule.ApplyClientRagdoll
+        RagdollModule.ApplyClientRagdoll = function(targetChar, ...)
+            if antiRagdollEnabled and targetChar and targetChar == LocalPlayer.Character then
+                return
+            end
+            return origRagdollMethods.ApplyClientRagdoll(targetChar, ...)
+        end
+    end
+
+    if not origRagdollMethods.TimedRagdoll and type(RagdollModule.TimedRagdoll) == "function" then
+        origRagdollMethods.TimedRagdoll = RagdollModule.TimedRagdoll
+        RagdollModule.TimedRagdoll = function(targetChar, ...)
+            if antiRagdollEnabled and targetChar and targetChar == LocalPlayer.Character then
+                return
+            end
+            return origRagdollMethods.TimedRagdoll(targetChar, ...)
+        end
+    end
+
+    if not origRagdollMethods.TimedRagdollAsync and type(RagdollModule.TimedRagdollAsync) == "function" then
+        origRagdollMethods.TimedRagdollAsync = RagdollModule.TimedRagdollAsync
+        RagdollModule.TimedRagdollAsync = function(targetChar, ...)
+            if antiRagdollEnabled and targetChar and targetChar == LocalPlayer.Character then
+                return
+            end
+            return origRagdollMethods.TimedRagdollAsync(targetChar, ...)
+        end
+    end
+
+    if not origRagdollMethods.Ragdoll and type(RagdollModule.Ragdoll) == "function" then
+        origRagdollMethods.Ragdoll = RagdollModule.Ragdoll
+        RagdollModule.Ragdoll = function(targetChar, ...)
+            if antiRagdollEnabled and targetChar and targetChar == LocalPlayer.Character then
+                return
+            end
+            return origRagdollMethods.Ragdoll(targetChar, ...)
+        end
+    end
+
+    if not origRagdollMethods.IsRagdolled and type(RagdollModule.IsRagdolled) == "function" then
+        origRagdollMethods.IsRagdolled = RagdollModule.IsRagdolled
+        RagdollModule.IsRagdolled = function(targetChar, ...)
+            if antiRagdollEnabled and targetChar and targetChar == LocalPlayer.Character then
+                return false
+            end
+            return origRagdollMethods.IsRagdolled(targetChar, ...)
+        end
+    end
+end
+
+local function unhookRagdollModules()
+    if RagdollJointsModule and origRagdollMethods.Bind then
+        RagdollJointsModule.Bind = origRagdollMethods.Bind
+        origRagdollMethods.Bind = nil
+    end
+    if RagdollModule then
+        if origRagdollMethods.ApplyClientRagdoll then
+            RagdollModule.ApplyClientRagdoll = origRagdollMethods.ApplyClientRagdoll
+            origRagdollMethods.ApplyClientRagdoll = nil
+        end
+        if origRagdollMethods.TimedRagdoll then
+            RagdollModule.TimedRagdoll = origRagdollMethods.TimedRagdoll
+            origRagdollMethods.TimedRagdoll = nil
+        end
+        if origRagdollMethods.TimedRagdollAsync then
+            RagdollModule.TimedRagdollAsync = origRagdollMethods.TimedRagdollAsync
+            origRagdollMethods.TimedRagdollAsync = nil
+        end
+        if origRagdollMethods.Ragdoll then
+            RagdollModule.Ragdoll = origRagdollMethods.Ragdoll
+            origRagdollMethods.Ragdoll = nil
+        end
+        if origRagdollMethods.IsRagdolled then
+            RagdollModule.IsRagdolled = origRagdollMethods.IsRagdolled
+            origRagdollMethods.IsRagdolled = nil
+        end
+    end
+end
+
+local function setAntiRagdoll(enabled)
+    antiRagdollEnabled = enabled
+    cleanupAntiRagdollConnections()
+
+    if enabled then
+        hookRagdollModules()
+        if LocalPlayer.Character then
+            applyAntiRagdollToCharacter(LocalPlayer.Character)
+            if RagdollModule and type(RagdollModule.ClearClientRagdoll) == "function" then
+                pcall(RagdollModule.ClearClientRagdoll, LocalPlayer.Character)
+            end
+        end
+        if not antiRagdollLoop then
+            antiRagdollLoop = RunService.Heartbeat:Connect(function()
+                if not antiRagdollEnabled then return end
+                local char = LocalPlayer.Character
+                if char then
+                    local hum = char:FindFirstChildOfClass("Humanoid")
+                    if hum then
+                        local state = hum:GetState()
+                        if state == Enum.HumanoidStateType.Physics
+                            or state == Enum.HumanoidStateType.Ragdoll
+                            or state == Enum.HumanoidStateType.FallingDown then
+                            pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+                            if RagdollModule and type(RagdollModule.ClearClientRagdoll) == "function" then
+                                pcall(RagdollModule.ClearClientRagdoll, char)
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    else
+        if antiRagdollLoop then
+            antiRagdollLoop:Disconnect()
+            antiRagdollLoop = nil
+        end
+        unhookRagdollModules()
+    end
+end
+
 local function prepareCharacter(char)
     if not char then return end
     for _, item in ipairs(char:GetDescendants()) do
@@ -598,6 +827,9 @@ local function prepareCharacter(char)
         end
     end
     hideOwnNametag()
+    if antiRagdollEnabled then
+        applyAntiRagdollToCharacter(char)
+    end
 end
 
 local nametagConn = nil
@@ -1328,7 +1560,24 @@ do
             end)
         end,
     })
+
+    local defenseSection = MainTab:Section({ Title = "Defense", Icon = "shield", Box = true, BoxBorder = true, Opened = true })
+
+    defenseSection:Toggle({
+        Title = "Anti Ragdoll",
+        Desc = "Prevents your character from being ragdolled or knocked down.",
+        Flag = "Main_AntiRagdoll",
+        Value = false,
+        Callback = function(val)
+            setAntiRagdoll(val)
+        end,
+    })
     task.wait(UI_BUILD_DELAY)
+
+    LhEnv.LH_SAE_DefenseCleanup = function()
+        setAntiRagdoll(false)
+        LhEnv.LH_SAE_DefenseCleanup = nil
+    end
 
     local stealLoop = true
     LhEnv.LH_SAE_StealCleanup = function()
