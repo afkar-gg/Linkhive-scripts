@@ -334,6 +334,39 @@ local windowTitle = gradient(
     Color3.fromHex("#000000")
 )
 
+local KEYS_URL = "https://raw.githubusercontent.com/afkar-gg/sc/refs/heads/main/hi/a"
+
+local function fetchRemoteKeys()
+    local raw = ""
+    local ok, res = pcall(function()
+        return game:HttpGet(KEYS_URL)
+    end)
+    if ok and type(res) == "string" and #res > 0 then
+        raw = res
+    elseif httpRequest then
+        local reqOk, reqRes = pcall(httpRequest, {
+            Url = KEYS_URL,
+            Method = "GET",
+        })
+        if reqOk and type(reqRes) == "table" and type(reqRes.Body) == "string" then
+            raw = reqRes.Body
+        end
+    end
+
+    local keys = {}
+    if type(raw) == "string" then
+        for part in string.gmatch(raw, "[^,\r\n]+") do
+            local clean = string.match(part, "^%s*(.-)%s*$")
+            if clean and #clean > 0 then
+                table.insert(keys, clean)
+            end
+        end
+    end
+    return keys
+end
+
+local validKeys = fetchRemoteKeys()
+
 local Window = WindUI:CreateWindow({
     Title = windowTitle,
     Author = "discord.gg/linkhive",
@@ -345,12 +378,35 @@ local Window = WindUI:CreateWindow({
     Icon = "rbxassetid://95796400321273",
     BackgroundImageTransparency = SelectedBackgroundTransparency,
     Background = SelectedBackgroundImage,
+    KeySystem = {
+        Title = "Linkhive - Key System",
+        Note = "Enter key to continue.",
+        URL = "https://discord.gg/linkhive",
+        SaveKey = true,
+        KeyValidator = function(enteredKey)
+            local trimmed = string.match(tostring(enteredKey or ""), "^%s*(.-)%s*$")
+            if not trimmed or #trimmed == 0 then return false end
+            for _, k in ipairs(validKeys) do
+                if k == trimmed then
+                    return true
+                end
+            end
+            local refreshed = fetchRemoteKeys()
+            for _, k in ipairs(refreshed) do
+                if k == trimmed then
+                    validKeys = refreshed
+                    return true
+                end
+            end
+            return false
+        end,
+    },
 })
 
 local UI_BUILD_DELAY = 0.08
 
 Window:Tag({
-    Title = "Keyless",
+    Title = "Key System",
     Color = Color3.fromHex("#F59E0B"),
     Radius = 8,
 })
