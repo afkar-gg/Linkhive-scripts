@@ -386,14 +386,15 @@ local Window = WindUI:CreateWindow({
         KeyValidator = function(enteredKey)
             local trimmed = string.match(tostring(enteredKey or ""), "^%s*(.-)%s*$")
             if not trimmed or #trimmed == 0 then return false end
+            local lowerKey = string.lower(trimmed)
             for _, k in ipairs(validKeys) do
-                if k == trimmed then
+                if string.lower(k) == lowerKey then
                     return true
                 end
             end
             local refreshed = fetchRemoteKeys()
             for _, k in ipairs(refreshed) do
-                if k == trimmed then
+                if string.lower(k) == lowerKey then
                     validKeys = refreshed
                     return true
                 end
@@ -406,8 +407,8 @@ local Window = WindUI:CreateWindow({
 local UI_BUILD_DELAY = 0.08
 
 Window:Tag({
-    Title = "Key System",
-    Color = Color3.fromHex("#F59E0B"),
+    Title = "Freemium",
+    Color = Color3.fromHex("#585858"),
     Radius = 8,
 })
 Window:DisableTopbarButtons({"Fullscreen"})
