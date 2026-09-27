@@ -3407,12 +3407,6 @@ do
                 end
 
                 if os.clock() >= holdWaitUntil then
-                    local prompt = targetEgg:FindFirstChildWhichIsA("ProximityPrompt", true)
-                    if prompt then
-                        prompt.HoldDuration = 0
-                        prompt.Enabled = true
-                        pcall(fireproximityprompt, prompt)
-                    end
                     if pickupRemote and activeEntry and activeEntry.Parent then
                         pcall(function()
                             pickupRemote:FireServer(activeEntry.Name)
