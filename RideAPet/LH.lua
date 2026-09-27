@@ -2832,7 +2832,7 @@ do
         CycleDelay = 0.5,
         TargetEggRarities = { ["All Rarities"] = true },
         TargetEggTypes = { ["All Eggs"] = true },
-        MovementMode = "Tween",
+        MovementMode = "Instant Teleport",
         TweenSpeed = 240,
         AutoMountPet = true,
         ActiveTween = nil,
@@ -3197,11 +3197,25 @@ do
             local alpha = math.clamp(elapsed / duration, 0, 1)
 
             local currentPos = startPos:Lerp(dest, alpha)
-            root.CFrame = CFrame.new(currentPos)
-            pcall(function()
-                root.AssemblyLinearVelocity = Vector3.zero
-                root.AssemblyAngularVelocity = Vector3.zero
-            end)
+            local joint = root:FindFirstChild("PetMountJoint")
+            local petSeat = joint and joint.Part1
+            local pet = petSeat and petSeat.Parent
+            local petRoot = pet and pet:FindFirstChild("RootPart")
+
+            if petRoot then
+                local offset = currentPos - root.Position
+                petRoot.CFrame = petRoot.CFrame + offset
+                pcall(function()
+                    petRoot.AssemblyLinearVelocity = Vector3.zero
+                    petRoot.AssemblyAngularVelocity = Vector3.zero
+                end)
+            else
+                root.CFrame = CFrame.new(currentPos)
+                pcall(function()
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.AssemblyAngularVelocity = Vector3.zero
+                end)
+            end
 
             if (root.Position - dest).Magnitude <= radius or alpha >= 1 then
                 reached = true
@@ -3237,11 +3251,27 @@ do
 
         local radius = tonumber(arrivalRadius) or 6.5
         local dest = pos + Vector3.new(0, 3, 0)
-        root.CFrame = CFrame.new(dest)
-        pcall(function()
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
-        end)
+
+        local joint = root:FindFirstChild("PetMountJoint")
+        local petSeat = joint and joint.Part1
+        local pet = petSeat and petSeat.Parent
+        local petRoot = pet and pet:FindFirstChild("RootPart")
+
+        if petRoot then
+            local offset = dest - root.Position
+            petRoot.CFrame = petRoot.CFrame + offset
+            pcall(function()
+                petRoot.AssemblyLinearVelocity = Vector3.zero
+                petRoot.AssemblyAngularVelocity = Vector3.zero
+            end)
+        else
+            root.CFrame = CFrame.new(dest)
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+
         task.wait(0.4)
 
         _, root, humanoid = getCharacterParts()
@@ -3868,8 +3898,8 @@ do
     pickupSection:Dropdown({
         Title = "Movement Method",
         Flag = "Pickup_MovementMethod",
-        Values = { "Tween", "Instant Teleport" },
-        Value = "Tween",
+        Values = { "Instant Teleport", "Tween" },
+        Value = "Instant Teleport",
         Callback = function(val)
             pickup.MovementMode = val
         end,
