@@ -53,7 +53,6 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local GuiService = game:GetService("GuiService")
-local VirtualUser = game:GetService("VirtualUser")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -74,7 +73,7 @@ local function queueScriptExecution()
     if not autoExecuteOnTeleport or not queueonteleport or teleportQueued then return end
     teleportQueued = true
     pcall(queueonteleport, 'if not getgenv().LH_TeleportExecuted then getgenv().LH_TeleportExecuted = true; loadstring(game:HttpGet("https://raw.githubusercontent.com/afkar-gg/sc/refs/heads/main/Linkhive/RideAPet.lua"))() end')
-    -- pcall(queueonteleport, 'if not getgenv().LH_TeleportExecuted then getgenv().LH_TeleportExecuted = true; loadstring(game:HttpGet("https://afkar.fyi/script/ridepet"))() end')
+    -- pcall(queueonteleport, 'if not getgenv().LH_TeleportExecuted then getgenv().LH_TeleportExecuted = true; loadstring(game:HttpGet("https://afkar.lol/script/ridepet"))() end')
 end
 
 local function resetTeleportQueue()
@@ -715,13 +714,13 @@ local TrackConfigSection = MV_OMIT(function(section)
                 local tracked = type(options) == "table" and CopyOptions(options) or options
                 local callback = type(tracked) == "table" and tracked.Callback or nil
                 if type(callback) == "function" then
-                    tracked.Callback = function(value, ...)
+                    tracked.Callback = MV_OMIT(function(value, ...)
                         if not configLoading then
                             QueueAutoSave()
                         end
                         local results = table.pack(callback(value, ...))
                         return table.unpack(results, 1, results.n)
-                    end
+                    end)
                 end
                 local control = rawMethod(self, tracked, ...)
                 if control and type(tracked) == "table" and tracked.Flag then
@@ -1049,6 +1048,7 @@ local parseCurrency = MV_OMIT(function(str)
     return tonumber(s) or 0
 end)
 
+
 local findOwnPlot = MV_OMIT(function()
     local plots = Workspace:FindFirstChild("Plots")
     if not plots then return nil end
@@ -1063,6 +1063,15 @@ local findOwnPlot = MV_OMIT(function()
 end)
 
 local teleportToPlot = MV_OMIT(function()
+    local rem = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game") and ReplicatedStorage.Remotes.Game:FindFirstChild("TeleportToPlot")
+    if rem then
+        pcall(function() rem:FireServer() end)
+        return true
+    end
+    local basket = LocalPlayer:FindFirstChild("Basket")
+    if basket and #basket:GetChildren() > 0 then
+        return false
+    end
     local myPlot = findOwnPlot()
     if not myPlot then return false end
     local baseplate = myPlot:FindFirstChild("Baseplate")
@@ -1072,11 +1081,6 @@ local teleportToPlot = MV_OMIT(function()
         root.AssemblyAngularVelocity = Vector3.zero
         root.CFrame = CFrame.new(baseplate.Position + Vector3.new(0, 3.5, 0))
         if hum then hum.Sit = false end
-        return true
-    end
-    local rem = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game") and ReplicatedStorage.Remotes.Game:FindFirstChild("TeleportToPlot")
-    if rem then
-        pcall(function() rem:FireServer() end)
         return true
     end
     return false
@@ -1127,22 +1131,112 @@ local petRarities = {
     "Ethereal",
 }
 
-local eggRarityMap = {}
-pcall(function()
-    local gEggs = require(ReplicatedStorage.GameData.Eggs)
-    for name, data in pairs(gEggs) do
-        if type(data) == "table" and data.Rarity then
-            eggRarityMap[name] = data.Rarity
-        end
+local eggRarityRank = {}
+for i, rarityName in ipairs(eggRarities) do
+    if rarityName ~= "All Rarities" then
+        eggRarityRank[rarityName] = i
+        eggRarityRank[string.lower(rarityName)] = i
     end
-end)
+end
+
+local eggRarityMap = {}
+local eggLuckMap = {}
+local eggTypes = { "All Eggs" }
+local eggTypeIndex = {}
+
+local function rebuildEggDatabase()
+    local fetched = {}
+    local seen = {}
+
+    pcall(function()
+        local gameData = ReplicatedStorage:FindFirstChild("GameData") or ReplicatedStorage:WaitForChild("GameData", 5)
+        local eggsMod = gameData and (gameData:FindFirstChild("Eggs") or gameData:WaitForChild("Eggs", 5))
+        local gEggs = eggsMod and require(eggsMod)
+        if type(gEggs) == "table" then
+            for name, data in pairs(gEggs) do
+                if type(name) == "string" and type(data) == "table" then
+                    local rarity = type(data.Rarity) == "string" and data.Rarity or "Common"
+                    eggRarityMap[name] = rarity
+                    if not eggRarityRank[rarity] then
+                        table.insert(eggRarities, rarity)
+                        local rankIdx = #eggRarities
+                        eggRarityRank[rarity] = rankIdx
+                        eggRarityRank[string.lower(rarity)] = rankIdx
+                    end
+                    local luck = tonumber(data.Luck)
+                    eggLuckMap[name] = luck or 0
+                    seen[name] = true
+                    table.insert(fetched, {
+                        name = name,
+                        rRank = eggRarityRank[rarity] or 99,
+                        premium = data.Premium == true,
+                        luck = luck or math.huge,
+                    })
+                end
+            end
+        end
+    end)
+
+    pcall(function()
+        local assets = ReplicatedStorage:FindFirstChild("Assets")
+        local eggAssets = assets and assets:FindFirstChild("Eggs")
+        if eggAssets then
+            for _, child in ipairs(eggAssets:GetChildren()) do
+                if not seen[child.Name] then
+                    seen[child.Name] = true
+                    local rarity = eggRarityMap[child.Name] or "Common"
+                    eggRarityMap[child.Name] = rarity
+                    table.insert(fetched, {
+                        name = child.Name,
+                        rRank = eggRarityRank[rarity] or 99,
+                        premium = false,
+                        luck = eggLuckMap[child.Name] or math.huge,
+                    })
+                end
+            end
+        end
+    end)
+
+    table.sort(fetched, function(a, b)
+        if a.rRank ~= b.rRank then
+            return a.rRank < b.rRank
+        end
+        if a.premium ~= b.premium then
+            return not a.premium
+        end
+        if a.luck ~= b.luck then
+            return a.luck < b.luck
+        end
+        return a.name < b.name
+    end)
+
+    table.clear(eggTypes)
+    table.clear(eggTypeIndex)
+    table.insert(eggTypes, "All Eggs")
+    for _, entry in ipairs(fetched) do
+        table.insert(eggTypes, entry.name)
+        eggTypeIndex[entry.name] = #eggTypes
+    end
+end
+
+rebuildEggDatabase()
 
 local petRarityMap = {}
+local petSpeedMap = {}
+local petSampleMap = {}
 pcall(function()
     local gPets = require(ReplicatedStorage.GameData.Pets)
     for name, data in pairs(gPets) do
-        if type(data) == "table" and data.Rarity then
-            petRarityMap[name] = data.Rarity
+        if type(data) == "table" then
+            if data.Rarity then
+                petRarityMap[name] = data.Rarity
+            end
+            if data.Speed then
+                petSpeedMap[name] = data.Speed
+            end
+            if data.SampleSize then
+                petSampleMap[name] = data.SampleSize
+            end
         end
     end
 end)
@@ -1168,62 +1262,17 @@ local getPingSeconds = MV_OMIT(function()
     return ping
 end)
 
-local eggTypes = {
-    "All Eggs",
-    "White Egg",
-    "Brown Egg",
-    "Cracked Egg",
-    "Easter Egg",
-    "Stone Egg",
-    "Leaf Egg",
-    "Mushroom Egg",
-    "Flower Egg",
-    "Slime Egg",
-    "Ice Egg",
-    "Glass Egg",
-    "Golden Egg",
-    "Diamond Egg",
-    "Crystal Egg",
-    "Skull Egg",
-    "Asteroid Egg",
-    "Dominus Egg",
-    "Flaming Egg",
-    "Sinister Egg",
-    "Soul Egg",
-    "Aurora Egg",
-    "Galaxy Egg",
-    "Blackhole Egg",
-    "Solaris Egg",
-    "Cherub Egg",
-    "Giant Egg",
-    "Dragon Egg",
-}
-
-local eggRarityRank = {}
-for i, rarityName in ipairs(eggRarities) do
-    if rarityName ~= "All Rarities" then
-        eggRarityRank[rarityName] = i
-        eggRarityRank[string.lower(rarityName)] = i
-    end
-end
-
-local eggTypeIndex = {}
-for i, name in ipairs(eggTypes) do
-    if name ~= "All Eggs" then
-        eggTypeIndex[name] = i
-    end
-end
-
 local function getEggRarityRank(egg)
     if not egg then return 0 end
-    local r = egg:GetAttribute("Rarity") or eggRarityMap[egg.Name]
-    if not r then
+    local eggName = type(egg) == "string" and egg or egg.Name
+    local r = (type(egg) ~= "string" and egg:GetAttribute("Rarity")) or eggRarityMap[eggName]
+    if not r and type(egg) ~= "string" then
         local rObj = egg:FindFirstChild("Rarity")
         if rObj then
             r = rObj:IsA("ValueBase") and rObj.Value or rObj.Name
         end
     end
-    local typeIdx = eggTypeIndex[egg.Name] or 0
+    local typeIdx = eggTypeIndex[eggName] or 0
     if type(r) == "number" then
         return (r * 100) + typeIdx
     end
@@ -1239,8 +1288,11 @@ end
 do
     local movement = {
         WalkSpeed = 20,
+        JumpPower = 73,
         FlyEnabled = false,
         FlySpeed = 100,
+        NoclipEnabled = false,
+        InfiniteJump = false,
         FlyVelocity = nil,
         FlyGyro = nil,
         FlyHumanoid = nil,
@@ -1248,15 +1300,97 @@ do
         Closed = false,
         InstantPrompt = false,
         Input = { Forward = 0, Back = 0, Left = 0, Right = 0, Up = 0, Down = 0 },
+        PetTrack = nil,
+        PetTrackName = nil,
+        PetInstance = nil,
     }
+
+    local getRiddenPet = MV_OMIT(function()
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local joint = hrp and hrp:FindFirstChild("PetMountJoint")
+        if joint and joint:IsA("Motor6D") and joint.Part1 then
+            return joint.Part1.Parent
+        end
+        return nil
+    end)
+
+    local stopPetTrack = MV_OMIT(function()
+        if movement.PetTrack then
+            pcall(function()
+                movement.PetTrack:Stop(0.2)
+                movement.PetTrack:Destroy()
+            end)
+            movement.PetTrack = nil
+            movement.PetTrackName = nil
+            movement.PetInstance = nil
+        end
+    end)
+
+    local updatePetFlightAnimation = MV_OMIT(function(pet, isMoving, flySpeed)
+        if not pet or not pet.Parent then
+            stopPetTrack()
+            return
+        end
+
+        local animController = pet:FindFirstChildOfClass("AnimationController")
+        local animator = animController and animController:FindFirstChildOfClass("Animator")
+        if not animator then
+            stopPetTrack()
+            return
+        end
+
+        if not isMoving then
+            if movement.PetTrack and movement.PetTrack.IsPlaying then
+                movement.PetTrack:Stop(0.2)
+            end
+            return
+        end
+
+        local anims = pet:FindFirstChild("Animations")
+        local moveAnim = anims and (anims:FindFirstChild("Fly") or anims:FindFirstChild("Run") or anims:FindFirstChild("Walk"))
+        if not moveAnim then
+            stopPetTrack()
+            return
+        end
+
+        if movement.PetInstance ~= pet or movement.PetTrackName ~= moveAnim.Name or not movement.PetTrack then
+            stopPetTrack()
+            local ok, track = pcall(function()
+                return animator:LoadAnimation(moveAnim)
+            end)
+            if ok and track then
+                track.Priority = Enum.AnimationPriority.Action4
+                track.Looped = true
+                movement.PetTrack = track
+                movement.PetTrackName = moveAnim.Name
+                movement.PetInstance = pet
+            end
+        end
+
+        if movement.PetTrack then
+            if not movement.PetTrack.IsPlaying then
+                movement.PetTrack:Play(0.15)
+            end
+            local speedMult = math.clamp(flySpeed / 60, 0.8, 3.5)
+            movement.PetTrack:AdjustSpeed(speedMult)
+        end
+    end)
 
     local destroyFlyBodies = MV_OMIT(function(restorePlatformStand)
         if movement.FlyVelocity then pcall(function() movement.FlyVelocity:Destroy() end) end
         if movement.FlyGyro then pcall(function() movement.FlyGyro:Destroy() end) end
+        stopPetTrack()
         if restorePlatformStand and movement.FlyHumanoid and movement.FlyHumanoid.Parent then
-            movement.FlyHumanoid.PlatformStand = movement.PreviousPlatformStand == true
-            if not movement.FlyHumanoid.PlatformStand then
+            local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
+            if isRiding then
+                movement.FlyHumanoid.PlatformStand = false
                 pcall(function() movement.FlyHumanoid:ChangeState(Enum.HumanoidStateType.Running) end)
+            else
+                movement.FlyHumanoid.PlatformStand = movement.PreviousPlatformStand == true
+                if not movement.FlyHumanoid.PlatformStand then
+                    pcall(function() movement.FlyHumanoid:ChangeState(Enum.HumanoidStateType.Running) end)
+                end
             end
         end
         movement.FlyVelocity = nil
@@ -1291,8 +1425,19 @@ do
             movement.FlyVelocity = velocity
             movement.FlyGyro = gyro
         end
-        humanoid.Sit = false
-        humanoid.PlatformStand = true
+
+        local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
+        if isRiding then
+            humanoid.PlatformStand = false
+            humanoid.Sit = false
+            if humanoid:GetState() ~= Enum.HumanoidStateType.Running then
+                pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Running) end)
+            end
+        else
+            humanoid.Sit = false
+            humanoid.PlatformStand = true
+        end
+
         return movement.FlyVelocity, movement.FlyGyro
     end)
 
@@ -1324,7 +1469,7 @@ do
         end
 
         local autoPickup = LhEnv.LH_AutoPickup or LhEnv.LH_AutoSteal
-        if type(autoPickup) == "table" and autoPickup.ActiveTween ~= nil then
+        if type(autoPickup) == "table" and (autoPickup.ActiveTween ~= nil or autoPickup.Busy or autoPickup.SingleCycleRunning) then
             destroyFlyBodies(true)
             return
         end
@@ -1333,30 +1478,101 @@ do
             local velocity, gyro = ensureFlyBodies(root, humanoid)
             local camera = Workspace.CurrentCamera
             if not camera then return end
+
             local input = movement.Input
-            local forward = input.Forward - input.Back
-            local sideways = input.Right - input.Left
-            local vertical = input.Up - input.Down
-            local direction = camera.CFrame.LookVector * forward
-                + camera.CFrame.RightVector * sideways
-                + Vector3.yAxis * vertical
-            velocity.Velocity = direction.Magnitude > 0
-                and direction.Unit * movement.FlySpeed or Vector3.zero
+            local keyboardMoving = (input.Forward ~= 0 or input.Back ~= 0 or input.Left ~= 0 or input.Right ~= 0)
+
+            local forward, sideways, vertical
+            if keyboardMoving then
+                forward = input.Forward - input.Back
+                sideways = input.Right - input.Left
+                vertical = input.Up - input.Down
+            else
+                local moveDir = humanoid.MoveDirection
+                vertical = input.Up - input.Down
+                if moveDir.Magnitude > 0.05 then
+                    local camLook = camera.CFrame.LookVector
+                    local camRight = camera.CFrame.RightVector
+                    local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
+                    flatLook = flatLook.Magnitude > 0.001 and flatLook.Unit or Vector3.zAxis
+                    local flatRight = Vector3.new(camRight.X, 0, camRight.Z)
+                    flatRight = flatRight.Magnitude > 0.001 and flatRight.Unit or Vector3.xAxis
+
+                    forward = moveDir:Dot(flatLook)
+                    sideways = moveDir:Dot(flatRight)
+                else
+                    forward = 0
+                    sideways = 0
+                end
+            end
+
+            local direction = (camera.CFrame.LookVector * forward)
+                + (camera.CFrame.RightVector * sideways)
+                + (Vector3.yAxis * vertical)
+
+            local isMoving = direction.Magnitude > 0.05
+            velocity.Velocity = isMoving and direction.Unit * movement.FlySpeed or Vector3.zero
             gyro.CFrame = CFrame.lookAt(root.Position, root.Position + camera.CFrame.LookVector)
+
+            local riddenPet = getRiddenPet()
+            if riddenPet then
+                updatePetFlightAnimation(riddenPet, isMoving, movement.FlySpeed)
+            else
+                stopPetTrack()
+            end
             return
         end
 
+        stopPetTrack()
         destroyFlyBodies(true)
-        if movement.WalkSpeed and humanoid.WalkSpeed ~= movement.WalkSpeed then
+        local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
+        if movement.WalkSpeed and movement.WalkSpeed > 20 and (not isRiding or movement.WalkSpeed > humanoid.WalkSpeed) and humanoid.WalkSpeed ~= movement.WalkSpeed then
             humanoid.WalkSpeed = movement.WalkSpeed
+        end
+        if movement.JumpPower and movement.JumpPower ~= 73 and not isRiding and humanoid.JumpPower ~= movement.JumpPower then
+            humanoid.UseJumpPower = true
+            humanoid.JumpPower = movement.JumpPower
+        end
+    end))
+
+    movement.NoclipConnection = RunService.Stepped:Connect(MV_OMIT(function()
+        if movement.Closed or not movement.NoclipEnabled then return end
+        local char = LocalPlayer.Character
+        if char then
+            for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then
+                    p.CanCollide = false
+                end
+            end
+        end
+        local pet = getRiddenPet()
+        if pet then
+            for _, p in ipairs(pet:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then
+                    p.CanCollide = false
+                end
+            end
+        end
+    end))
+
+    movement.JumpRequestConnection = UserInputService.JumpRequest:Connect(MV_OMIT(function()
+        if movement.InfiniteJump and not movement.Closed then
+            local _, _, hum = getCharacterParts()
+            if hum then
+                hum:ChangeState(Enum.HumanoidStateType.Jumping)
+            end
         end
     end))
 
     local charConn = LocalPlayer.CharacterAdded:Connect(MV_OMIT(function(newChar)
         local hum = newChar:WaitForChild("Humanoid", 5)
-        if hum and movement.WalkSpeed then
+        if hum then
             task.wait(0.1)
-            hum.WalkSpeed = movement.WalkSpeed
+            if movement.WalkSpeed and movement.WalkSpeed > 20 then hum.WalkSpeed = movement.WalkSpeed end
+            if movement.JumpPower and movement.JumpPower ~= 73 then
+                hum.UseJumpPower = true
+                hum.JumpPower = movement.JumpPower
+            end
         end
     end))
 
@@ -1372,12 +1588,32 @@ do
         Title = "WalkSpeed",
         Flag = "Move_WalkSpeed",
         Step = 1,
-        Value = { Min = 16, Max = 300, Default = 20 },
+        Value = { Min = 16, Max = 800, Default = 20 },
         Callback = MV_OMIT(function(val)
             movement.WalkSpeed = val
+            if val == 20 and not movement.WalkSpeedModified then return end
+            movement.WalkSpeedModified = (val ~= 20)
+            local _, _, hum = getCharacterParts()
+            local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
+            if hum and (not isRiding or val > hum.WalkSpeed) then
+                hum.WalkSpeed = val
+            end
+        end),
+    })
+
+    moveSection:Slider({
+        Title = "Jump Power",
+        Flag = "Move_JumpPower",
+        Step = 1,
+        Value = { Min = 50, Max = 500, Default = 73 },
+        Callback = MV_OMIT(function(val)
+            movement.JumpPower = val
+            if val == 73 and not movement.JumpPowerModified then return end
+            movement.JumpPowerModified = (val ~= 73)
             local _, _, hum = getCharacterParts()
             if hum then
-                hum.WalkSpeed = val
+                hum.UseJumpPower = true
+                hum.JumpPower = val
             end
         end),
     })
@@ -1401,6 +1637,26 @@ do
     })
 
     moveSection:Toggle({
+        Title = "Noclip",
+        Desc = "Walk through walls and obstacles",
+        Flag = "Move_Noclip",
+        Value = false,
+        Callback = MV_OMIT(function(val)
+            movement.NoclipEnabled = val
+        end),
+    })
+
+    moveSection:Toggle({
+        Title = "Infinite Jump",
+        Desc = "Jump continuously in the air",
+        Flag = "Move_InfiniteJump",
+        Value = false,
+        Callback = MV_OMIT(function(val)
+            movement.InfiniteJump = val
+        end),
+    })
+
+    moveSection:Toggle({
         Title = "Instant Proximity Prompt",
         Flag = "Move_InstantPrompt",
         Value = false,
@@ -1420,14 +1676,24 @@ do
     LhEnv.LH_LocalMovementCleanup = MV_OMIT(function()
         movement.Closed = true
         movement.FlyEnabled = false
+        movement.NoclipEnabled = false
+        movement.InfiniteJump = false
+        if movement.StepConnection then pcall(function() movement.StepConnection:Disconnect() end) end
+        if movement.NoclipConnection then pcall(function() movement.NoclipConnection:Disconnect() end) end
+        if movement.JumpRequestConnection then pcall(function() movement.JumpRequestConnection:Disconnect() end) end
+        if movement.InputBegan then pcall(function() movement.InputBegan:Disconnect() end) end
+        if movement.InputEnded then pcall(function() movement.InputEnded:Disconnect() end) end
+        if charConn then pcall(function() charConn:Disconnect() end) end
+        if promptConnection then pcall(function() promptConnection:Disconnect() end) end
         destroyFlyBodies(true)
-        if movement.InputBegan then movement.InputBegan:Disconnect() end
-        if movement.InputEnded then movement.InputEnded:Disconnect() end
-        if movement.StepConnection then movement.StepConnection:Disconnect() end
-        if promptConnection then promptConnection:Disconnect() end
-        if charConn then charConn:Disconnect() end
         local _, _, hum = getCharacterParts()
-        if hum then pcall(function() hum.WalkSpeed = 20 end) end
+        local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
+        if hum and not isRiding then
+            pcall(function()
+                if movement.WalkSpeedModified then hum.WalkSpeed = 20 end
+                if movement.JumpPowerModified then hum.JumpPower = 73 end
+            end)
+        end
         if LhEnv.LH_LocalMovement == movement then LhEnv.LH_LocalMovement = nil end
     end)
 end
@@ -1822,18 +2088,28 @@ do
         end
     end
 
-    local afkConn = LocalPlayer.Idled:Connect(MV_OMIT(function()
-        if not misc.AntiAfkEnabled or misc.Closed then return end
+    local applyAntiAfk = MV_OMIT(function(enabled)
+        local getcons = type(getconnections) == "function" and getconnections or (type(get_signal_cons) == "function" and get_signal_cons or nil)
+        if not getcons then return end
         pcall(function()
-            VirtualUser:Button2Down(Vector2.zero, workspace.CurrentCamera and workspace.CurrentCamera.CFrame or CFrame.new())
-            task.wait(0.2)
-            VirtualUser:Button2Up(Vector2.zero, workspace.CurrentCamera and workspace.CurrentCamera.CFrame or CFrame.new())
+            for _, conn in ipairs(getcons(LocalPlayer.Idled)) do
+                if enabled then
+                    if conn.Disable then conn:Disable() end
+                else
+                    if conn.Enable then conn:Enable() end
+                end
+            end
         end)
-    end))
-    table.insert(misc.Connections, afkConn)
+    end)
+    applyAntiAfk(misc.AntiAfkEnabled)
 
+    local isRejoining = false
     local handleKick = MV_OMIT(function()
-        if not misc.AutoRejoinEnabled or misc.Closed then return end
+        if isRejoining or not misc.AutoRejoinEnabled or misc.Closed then return end
+        local msg = ""
+        pcall(function() msg = GuiService:GetErrorMessage() end)
+        if type(msg) == "string" and #msg == 0 then return end
+        isRejoining = true
         Notify("Auto Rejoin", string.format("Disconnected/Kicked. Rejoining in %d seconds...", misc.RejoinDelay), "rotate-cw", misc.RejoinDelay)
         task.wait(misc.RejoinDelay)
         if not misc.Closed then
@@ -1882,6 +2158,7 @@ do
         Value = true,
         Callback = MV_OMIT(function(val)
             misc.AntiAfkEnabled = val
+            applyAntiAfk(val)
         end),
     })
 
@@ -1957,6 +2234,7 @@ do
     LhEnv.LH_Misc = misc
     LhEnv.LH_MiscCleanup = MV_OMIT(function()
         misc.Closed = true
+        applyAntiAfk(false)
         for _, conn in ipairs(misc.Connections) do
             pcall(function() conn:Disconnect() end)
         end
@@ -2187,6 +2465,25 @@ do
         end)))
     end)
 
+    local hideVisualTree = MV_OMIT(function(group, rootInst, skipMountedPet)
+        local mountedModel = nil
+        if skipMountedPet then
+            local char = LocalPlayer.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local joint = hrp and hrp:FindFirstChild("PetMountJoint")
+            mountedModel = joint and joint.Part1 and joint.Part1.Parent
+        end
+        for _, desc in ipairs(rootInst:GetDescendants()) do
+            if not (mountedModel and desc:IsDescendantOf(mountedModel)) then
+                if desc:IsA("BasePart") then
+                    setProp(group, desc, "LocalTransparencyModifier", 1)
+                elseif desc:IsA("Decal") or desc:IsA("Texture") then
+                    setProp(group, desc, "Transparency", 1)
+                end
+            end
+        end
+    end)
+
     local applyHidePets = MV_OMIT(function(enabled)
         perf.HidePets = enabled == true
         if not perf.HidePets then
@@ -2195,17 +2492,22 @@ do
         end
         for _, child in ipairs(Workspace:GetChildren()) do
             if PET_RENDER_NAMES[child.Name] then
-                hideInstance(groups.Pets, child)
+                hideVisualTree(groups.Pets, child, true)
+                table.insert(groups.Pets.Connections, child.DescendantAdded:Connect(MV_OMIT(function(desc)
+                    if perf.Closed or not perf.HidePets then return end
+                    local char = LocalPlayer.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    local joint = hrp and hrp:FindFirstChild("PetMountJoint")
+                    local mountedModel = joint and joint.Part1 and joint.Part1.Parent
+                    if mountedModel and desc:IsDescendantOf(mountedModel) then return end
+                    if desc:IsA("BasePart") then
+                        setProp(groups.Pets, desc, "LocalTransparencyModifier", 1)
+                    elseif desc:IsA("Decal") or desc:IsA("Texture") then
+                        setProp(groups.Pets, desc, "Transparency", 1)
+                    end
+                end)))
             end
         end
-        table.insert(groups.Pets.Connections, Workspace.ChildAdded:Connect(MV_OMIT(function(child)
-            if perf.Closed or not perf.HidePets then return end
-            if PET_RENDER_NAMES[child.Name] then
-                task.defer(function()
-                    if perf.HidePets then hideInstance(groups.Pets, child) end
-                end)
-            end
-        end)))
     end)
 
     local applyHideMapDetail = MV_OMIT(function(enabled)
@@ -2216,25 +2518,17 @@ do
         end
         for _, child in ipairs(Workspace:GetChildren()) do
             if not PROTECTED_NAMES[child.Name] and isDecorativeName(child.Name) then
-                hideInstance(groups.MapDetail, child)
+                hideVisualTree(groups.MapDetail, child, false)
             end
         end
         local objects = Workspace:FindFirstChild("__OBJECTS")
         if objects then
             for _, child in ipairs(objects:GetChildren()) do
                 if isDecorativeName(child.Name) then
-                    hideInstance(groups.MapDetail, child)
+                    hideVisualTree(groups.MapDetail, child, false)
                 end
             end
         end
-        table.insert(groups.MapDetail.Connections, Workspace.ChildAdded:Connect(MV_OMIT(function(child)
-            if perf.Closed or not perf.HideMapDetail then return end
-            if not PROTECTED_NAMES[child.Name] and isDecorativeName(child.Name) then
-                task.defer(function()
-                    if perf.HideMapDetail then hideInstance(groups.MapDetail, child) end
-                end)
-            end
-        end)))
     end)
 
     local isOtherCharacter = MV_OMIT(function(model)
@@ -2439,16 +2733,26 @@ do
             if boostBusy then return end
             boostBusy = true
             local on = value == true
-            setToggle(noTexturesToggle, on)
-            setToggle(noFxToggle, on)
-            setToggle(noLightsToggle, on)
-            setToggle(hidePetsToggle, on)
-            setToggle(hideMapToggle, on)
-            setToggle(noAccessoriesToggle, on)
-            setToggle(lowLightingToggle, on)
-            setToggle(lowWaterToggle, on)
-            setToggle(lowQualityToggle, on)
-            boostBusy = false
+            task.spawn(MV_OMIT(function()
+                setToggle(noTexturesToggle, on)
+                task.wait(0.06)
+                setToggle(noFxToggle, on)
+                task.wait(0.06)
+                setToggle(noLightsToggle, on)
+                task.wait(0.06)
+                setToggle(hidePetsToggle, on)
+                task.wait(0.06)
+                setToggle(hideMapToggle, on)
+                task.wait(0.06)
+                setToggle(noAccessoriesToggle, on)
+                task.wait(0.06)
+                setToggle(lowLightingToggle, on)
+                task.wait(0.06)
+                setToggle(lowWaterToggle, on)
+                task.wait(0.06)
+                setToggle(lowQualityToggle, on)
+                boostBusy = false
+            end))
         end),
     })
 
@@ -2621,6 +2925,48 @@ do
 end
 task.wait(UI_BUILD_DELAY)
 
+
+local function isServerEggAvailable(egg)
+    if not egg then return false end
+    local privateTo = egg:GetAttribute("PrivateTo")
+    if privateTo and privateTo ~= LocalPlayer.UserId then
+        return false
+    end
+    if egg:GetAttribute("AdminSpawn") == true then
+        local adminEggId = egg:GetAttribute("AdminEggId")
+        local collectedAdmin = LocalPlayer:GetAttribute("CollectedAdminEggs")
+        if type(adminEggId) == "string" and type(collectedAdmin) == "string" then
+            if string.find(collectedAdmin, "," .. adminEggId .. ",", 1, true) ~= nil then
+                return false
+            end
+        end
+        return true
+    end
+    local eggName = egg:GetAttribute("Egg")
+    local cycle = tonumber(egg:GetAttribute("Cycle"))
+    if eggName and cycle then
+        local rawCycles = LocalPlayer:GetAttribute("CollectedEggCycles")
+        if type(rawCycles) == "string" and #rawCycles > 0 then
+            local ok, decoded = pcall(HttpService.JSONDecode, HttpService, rawCycles)
+            if ok and type(decoded) == "table" then
+                local claimedCycle = tonumber(decoded[eggName])
+                if claimedCycle and cycle <= claimedCycle then
+                    return false
+                end
+            end
+        end
+    end
+    local collected = LocalPlayer:GetAttribute("CollectedEggs")
+    if type(collected) == "string" and #collected > 0 and eggName then
+        for collectedName in string.gmatch(collected, "([^,]+)") do
+            if collectedName == eggName then
+                return false
+            end
+        end
+    end
+    return true
+end
+
 do
     local pickup = {
         Enabled = false,
@@ -2630,7 +2976,8 @@ do
         TargetEggRarities = { ["All Rarities"] = true },
         TargetEggTypes = { ["All Eggs"] = true },
         MovementMode = "Instant Teleport",
-        TweenSpeed = 220,
+        TweenSpeed = 240,
+        AutoMountPet = true,
         ActiveTween = nil,
         SingleCycleRunning = false,
         Status = "Idle",
@@ -2639,88 +2986,486 @@ do
         SortOrder = "Rarest First",
         WeightCondition = "Any Weight",
         TargetWeight = 1.0,
+        ReturningToRanch = false,
     }
 
-    local teleportTo = MV_OMIT(function(pos)
-        local _, root, humanoid = getCharacterParts()
-        if not root or not humanoid then return false end
-        humanoid.Sit = false
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-        root.CFrame = CFrame.new(pos)
-        task.wait(0.06)
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.AssemblyAngularVelocity = Vector3.zero
-        return root.Parent ~= nil and (root.Position - pos).Magnitude <= 15
+    local petAgingMod = nil
+    local mutationsMod = nil
+    local edrOrigContains = nil
+    local unreachableEggs = {}
+    local eggBreakTimers = {
+        Common = 20,
+        Rare = 20,
+        Epic = 20,
+        Legendary = 20,
+        Mythic = 20,
+        Mythical = 20,
+        Divine = 20,
+        Ethereal = 38,
+        Secret = 20,
+        Robux = 20,
+        ["Volcanic Egg"] = 38,
+    }
+
+    pcall(function()
+        local gs = ReplicatedStorage:FindFirstChild("GameServices")
+        if gs and gs:FindFirstChild("PetAging") then
+            petAgingMod = require(gs.PetAging)
+        end
     end)
 
-    local tweenTo = MV_OMIT(function(targetPos, speed)
-        local char, root, humanoid = getCharacterParts()
-        if not root or not humanoid then return false end
-        humanoid.Sit = false
-
-        local targetCF = CFrame.new(targetPos)
-        local dist = (root.Position - targetPos).Magnitude
-        if dist <= 8 then
-            root.CFrame = targetCF
-            return true
+    pcall(function()
+        local gd = ReplicatedStorage:FindFirstChild("GameData")
+        if gd and gd:FindFirstChild("Mutations") then
+            mutationsMod = require(gd.Mutations)
         end
+        local gen = gd and gd:FindFirstChild("General") and require(gd.General)
+        if type(gen) == "table" and type(gen.EggBreakTimer) == "table" then
+            for k, v in pairs(gen.EggBreakTimer) do
+                if type(v) == "number" then
+                    eggBreakTimers[k] = v
+                end
+            end
+        end
+    end)
 
-        local actualSpeed = tonumber(speed) or pickup.TweenSpeed or 220
-        local duration = math.clamp(dist / math.max(actualSpeed, 30), 0.05, 120)
+    local collisionGuardHooked = false
+    local function patchRideCollisionGuard()
+        if collisionGuardHooked then return end
+        pcall(function()
+            local gs = ReplicatedStorage:FindFirstChild("GameServices")
+            local rcgMod = gs and gs:FindFirstChild("RideCollisionGuard")
+            local rcg = rcgMod and require(rcgMod)
+            if type(rcg) == "table" then
+                if type(isreadonly) == "function" and type(setreadonly) == "function" and isreadonly(rcg) then
+                    pcall(setreadonly, rcg, false)
+                end
+                if type(rcg.Attach) == "function" then
+                    if not rcg._lhOrigAttach then
+                        rcg._lhOrigAttach = rcg.Attach
+                    end
+                    rcg.Attach = function(...)
+                        local p = LhEnv.LH_AutoPickup
+                        if p and not p.Closed and (p.Enabled or p.Busy or p.SingleCycleRunning) then
+                            return { Disconnect = function() end }
+                        end
+                        return rcg._lhOrigAttach(...)
+                    end
+                end
+                if type(rcg.RemoveIntoSurface) == "function" then
+                    if not rcg._lhOrigRemoveIntoSurface then
+                        rcg._lhOrigRemoveIntoSurface = rcg.RemoveIntoSurface
+                    end
+                    rcg.RemoveIntoSurface = function(...)
+                        local p = LhEnv.LH_AutoPickup
+                        if p and not p.Closed and (p.Enabled or p.Busy or p.SingleCycleRunning) then
+                            return
+                        end
+                        return rcg._lhOrigRemoveIntoSurface(...)
+                    end
+                end
+                collisionGuardHooked = true
+            end
+        end)
+        pcall(function()
+            local gs = ReplicatedStorage:FindFirstChild("GameServices")
+            local edrMod = gs and gs:FindFirstChild("EggDeliveryRules")
+            local edr = edrMod and require(edrMod)
+            if type(edr) == "table" and type(edr.Contains) == "function" then
+                if type(isreadonly) == "function" and type(setreadonly) == "function" and isreadonly(edr) then
+                    pcall(setreadonly, edr, false)
+                end
+                if not edr._lhOrigContains then
+                    edr._lhOrigContains = edr.Contains
+                end
+                edrOrigContains = edr._lhOrigContains
+                edr.Contains = function(baseplate, pos)
+                    local p = LhEnv.LH_AutoPickup
+                    if p and not p.Closed and p.ReturningToRanch then
+                        return false
+                    end
+                    return edr._lhOrigContains(baseplate, pos)
+                end
+            end
+        end)
+    end
 
-        local noclipConn = RunService.Stepped:Connect(MV_OMIT(function()
-            if char and char.Parent then
-                for _, p in ipairs(char:GetChildren()) do
-                    if p:IsA("BasePart") then
-                        p.CanCollide = false
+    patchRideCollisionGuard()
+
+    local function getMutationSpeedMult(mutationName)
+        if type(mutationName) == "string" and type(mutationsMod) == "table" then
+            local mInfo = mutationsMod[mutationName]
+            if type(mInfo) == "table" then
+                return tonumber(mInfo.SpeedMultiplier or mInfo.Multiplier) or 1
+            end
+        end
+        return 1
+    end
+
+    local function getPetRealSpeed(tool)
+        if not tool or not tool:IsA("Tool") then return 0 end
+        local isPet = false
+        pcall(function() isPet = tool:HasTag("Pet") end)
+        if not isPet and not tool:GetAttribute("PetKey") then return 0 end
+
+        local petName = tool:GetAttribute("PetName") or tool.Name:match("^(.-)%s*%[") or tool.Name
+        local baseSpeed = tonumber(petSpeedMap[petName]) or 0
+        local weight = tonumber(tool:GetAttribute("Weight")) or 10
+        local mutMult = getMutationSpeedMult(tool:GetAttribute("Mutation"))
+
+        if petAgingMod and type(petAgingMod.RealSpeedFor) == "function" then
+            local ok, spd = pcall(petAgingMod.RealSpeedFor, baseSpeed, weight, mutMult)
+            if ok and type(spd) == "number" and spd > 0 then
+                return spd
+            end
+        end
+        return baseSpeed
+    end
+
+    local function findFastestPetTool()
+        local bestTool = nil
+        local bestSpeed = 0
+        local bestKey = nil
+
+        local function scan(container)
+            if not container then return end
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local spd = getPetRealSpeed(item)
+                    if spd > bestSpeed then
+                        bestSpeed = spd
+                        bestTool = item
+                        bestKey = item:GetAttribute("PetKey")
                     end
                 end
             end
-            if root and root.Parent then
-                root.AssemblyLinearVelocity = Vector3.zero
-                root.AssemblyAngularVelocity = Vector3.zero
+        end
+
+        scan(LocalPlayer.Character)
+        scan(LocalPlayer:FindFirstChild("Backpack"))
+        return bestTool, bestSpeed, bestKey
+    end
+
+    local guardRemountedOnce = false
+    local function ensureMountedFastestPet()
+        if not pickup.AutoMountPet then return end
+        patchRideCollisionGuard()
+
+        local char, root, humanoid = getCharacterParts()
+        if not char or not root or not humanoid then return end
+
+        local bestTool, bestSpeed, bestKey = findFastestPetTool()
+        if not bestTool or bestSpeed <= 20 then return end
+
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game")
+        local mountRemote = remotes and remotes:FindFirstChild("Mounting")
+        local dismountRemote = remotes and remotes:FindFirstChild("PetDismount")
+        if not mountRemote then return end
+
+        local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
+        local joint = root:FindFirstChild("PetMountJoint")
+        local mountedRig = joint and joint.Part1 and joint.Part1.Parent
+        local riddenKey = mountedRig and mountedRig:GetAttribute("PetKey")
+
+        if isRiding and not guardRemountedOnce and dismountRemote then
+            guardRemountedOnce = true
+            pcall(function() dismountRemote:FireServer() end)
+            local t0 = os.clock()
+            while LocalPlayer:GetAttribute("IsRiding") == true and os.clock() - t0 < 1.0 do
+                task.wait(0.05)
+            end
+            isRiding = LocalPlayer:GetAttribute("IsRiding") == true
+        elseif isRiding and bestKey and riddenKey and riddenKey ~= bestKey and humanoid.WalkSpeed + 10 < bestSpeed and dismountRemote then
+            pcall(function() dismountRemote:FireServer() end)
+            local t0 = os.clock()
+            while LocalPlayer:GetAttribute("IsRiding") == true and os.clock() - t0 < 1.0 do
+                task.wait(0.05)
+            end
+            isRiding = LocalPlayer:GetAttribute("IsRiding") == true
+        end
+
+        if not isRiding or humanoid.WalkSpeed <= 25 then
+            for _ = 1, 4 do
+                if pickup.Closed or (not pickup.Enabled and not pickup.SingleCycleRunning) then break end
+                char, root, humanoid = getCharacterParts()
+                if not char or not humanoid then break end
+                if bestTool.Parent ~= char then
+                    pcall(function() humanoid:EquipTool(bestTool) end)
+                    task.wait(0.1)
+                end
+                guardRemountedOnce = true
+                pcall(function() mountRemote:FireServer() end)
+                local t0 = os.clock()
+                while (LocalPlayer:GetAttribute("IsRiding") ~= true or humanoid.WalkSpeed <= 25) and os.clock() - t0 < 0.65 do
+                    task.wait(0.05)
+                end
+                if LocalPlayer:GetAttribute("IsRiding") == true and humanoid.WalkSpeed > 25 then
+                    break
+                end
+            end
+        end
+    end
+
+    local function getBasketFolder()
+        return LocalPlayer:FindFirstChild("Basket")
+    end
+
+    local function getCarriedEggCount()
+        local b = getBasketFolder()
+        return b and #b:GetChildren() or 0
+    end
+
+    local function walkToTarget(targetPos, arrivalRadius)
+        ensureMountedFastestPet()
+        local _, root, humanoid = getCharacterParts()
+        if not root or not humanoid then return false end
+
+        local radius = tonumber(arrivalRadius) or 6.5
+        local activeControl = { Cancelled = false }
+        function activeControl:Cancel()
+            self.Cancelled = true
+        end
+        pickup.ActiveTween = activeControl
+
+        local initialFlatDist = ((targetPos - root.Position) * Vector3.new(1, 0, 1)).Magnitude
+        local spd = math.max(humanoid.WalkSpeed or 20, 20)
+        local maxDuration = math.clamp((initialFlatDist / math.max(spd * 0.5, 18)) + 5, 6, 35)
+
+        local startClock = os.clock()
+        local lastJumpCheckTime = startClock
+        local lastJumpCheckPos = root.Position
+        local bestRemainingDist = initialFlatDist
+        local lastBestDistTime = startClock
+        local reached = false
+
+        while not activeControl.Cancelled and not pickup.Closed and (pickup.Enabled or pickup.SingleCycleRunning) do
+            _, root, humanoid = getCharacterParts()
+            if not root or not humanoid or humanoid.Health <= 0 then
+                break
+            end
+
+            local now = os.clock()
+            if now - startClock > maxDuration then
+                break
+            end
+
+            local curPos = root.Position
+            local flatDelta = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z)
+            local flatDist = flatDelta.Magnitude
+            local vertDiff = math.abs(targetPos.Y - curPos.Y)
+
+            if flatDist <= radius and vertDiff <= 18 then
+                reached = true
+                break
+            end
+
+            if flatDist < bestRemainingDist - 1.5 then
+                bestRemainingDist = flatDist
+                lastBestDistTime = now
+            elseif now - lastBestDistTime > 2.4 then
+                break
+            end
+
+            if now - lastJumpCheckTime >= 0.35 then
+                local moved = ((curPos - lastJumpCheckPos) * Vector3.new(1, 0, 1)).Magnitude
+                if moved < 2.5 and flatDist > radius then
+                    humanoid.Jump = true
+                end
+                lastJumpCheckPos = curPos
+                lastJumpCheckTime = now
+            end
+
+            humanoid:MoveTo(targetPos)
+            task.wait(0.05)
+        end
+
+        if humanoid and humanoid.Parent then
+            pcall(function()
+                humanoid:Move(Vector3.zero, false)
+            end)
+        end
+
+        if pickup.ActiveTween == activeControl then
+            pickup.ActiveTween = nil
+        end
+
+        return reached
+    end
+
+    local tweenTo = MV_OMIT(function(targetPos, speed, arrivalRadius)
+        ensureMountedFastestPet()
+        local _, root, humanoid = getCharacterParts()
+        if not root or not humanoid or humanoid.Health <= 0 then return false end
+
+        local radius = tonumber(arrivalRadius) or 6.5
+        local dest = targetPos + Vector3.new(0, 3, 0)
+        local startPos = root.Position
+        local totalDist = (dest - startPos).Magnitude
+
+        if totalDist <= radius then
+            return true
+        end
+
+        local spd = tonumber(speed) or tonumber(pickup.TweenSpeed) or 240
+        spd = math.clamp(spd, 40, 500)
+        local duration = math.max(totalDist / spd, 0.1)
+
+        local activeControl = { Cancelled = false }
+        function activeControl:Cancel()
+            self.Cancelled = true
+        end
+        pickup.ActiveTween = activeControl
+
+        local noclipConn = nil
+        noclipConn = RunService.Stepped:Connect(MV_OMIT(function()
+            local c = LocalPlayer.Character
+            if c then
+                for _, part in ipairs(c:GetDescendants()) do
+                    if part:IsA("BasePart") and part.CanCollide then
+                        part.CanCollide = false
+                    end
+                end
             end
         end))
 
-        local ti = TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
-        local tween = TweenService:Create(root, ti, { CFrame = targetCF })
-        pickup.ActiveTween = tween
+        local startTime = os.clock()
+        local reached = false
 
-        local completed = false
-        local completedConn
-        completedConn = tween.Completed:Connect(MV_OMIT(function()
-            completed = true
-        end))
+        while not activeControl.Cancelled and not pickup.Closed and (pickup.Enabled or pickup.SingleCycleRunning) do
+            _, root, humanoid = getCharacterParts()
+            if not root or not humanoid or humanoid.Health <= 0 then
+                break
+            end
 
-        tween:Play()
+            local elapsed = os.clock() - startTime
+            local alpha = math.clamp(elapsed / duration, 0, 1)
 
-        local elapsed = 0
-        while not completed and not pickup.Closed and (pickup.Enabled or pickup.SingleCycleRunning) do
-            task.wait(0.05)
-            elapsed = elapsed + 0.05
-            if elapsed >= duration + 0.5 then break end
+            local currentPos = startPos:Lerp(dest, alpha)
+            local joint = root:FindFirstChild("PetMountJoint")
+            local petSeat = joint and joint.Part1
+            local pet = petSeat and petSeat.Parent
+            local petRoot = pet and pet:FindFirstChild("RootPart")
+
+            if petRoot then
+                local offset = currentPos - root.Position
+                petRoot.CFrame = petRoot.CFrame + offset
+                pcall(function()
+                    petRoot.AssemblyLinearVelocity = Vector3.zero
+                    petRoot.AssemblyAngularVelocity = Vector3.zero
+                end)
+            else
+                root.CFrame = CFrame.new(currentPos)
+                pcall(function()
+                    root.AssemblyLinearVelocity = Vector3.zero
+                    root.AssemblyAngularVelocity = Vector3.zero
+                end)
+            end
+
+            if (root.Position - dest).Magnitude <= radius or alpha >= 1 then
+                reached = true
+                break
+            end
+
+            RunService.Heartbeat:Wait()
         end
 
-        if noclipConn then noclipConn:Disconnect() end
-        if completedConn then completedConn:Disconnect() end
-        if pickup.ActiveTween == tween then pickup.ActiveTween = nil end
+        if noclipConn then
+            noclipConn:Disconnect()
+            noclipConn = nil
+        end
 
-        if root and root.Parent then
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
-            return (root.Position - targetPos).Magnitude <= 18
+        if root then
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+
+        if pickup.ActiveTween == activeControl then
+            pickup.ActiveTween = nil
+        end
+
+        return reached
+    end)
+
+    local teleportTo = MV_OMIT(function(pos, arrivalRadius)
+        ensureMountedFastestPet()
+        local _, root, humanoid = getCharacterParts()
+        if not root or not humanoid or humanoid.Health <= 0 then return false end
+
+        local radius = tonumber(arrivalRadius) or 6.5
+        local dest = pos + Vector3.new(0, 3, 0)
+
+        local joint = root:FindFirstChild("PetMountJoint")
+        local petSeat = joint and joint.Part1
+        local pet = petSeat and petSeat.Parent
+        local petRoot = pet and pet:FindFirstChild("RootPart")
+
+        if petRoot then
+            local offset = dest - root.Position
+            petRoot.CFrame = petRoot.CFrame + offset
+            pcall(function()
+                petRoot.AssemblyLinearVelocity = Vector3.zero
+                petRoot.AssemblyAngularVelocity = Vector3.zero
+            end)
+        else
+            root.CFrame = CFrame.new(dest)
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+
+        task.wait(0.4)
+
+        _, root, humanoid = getCharacterParts()
+        if root then
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end)
+            return (root.Position - dest).Magnitude <= math.max(radius, 14)
         end
         return false
     end)
 
-    local moveTo = MV_OMIT(function(pos)
-        if pickup.MovementMode == "Instant Teleport" then
-            return teleportTo(pos)
+    local moveTo = MV_OMIT(function(pos, arrivalRadius)
+        local mode = pickup.MovementMode or "Tween"
+        if mode == "Instant Teleport" then
+            return teleportTo(pos, arrivalRadius)
+        elseif mode == "Tween" then
+            return tweenTo(pos, pickup.TweenSpeed, arrivalRadius)
         else
-            return tweenTo(pos, pickup.TweenSpeed)
+            return walkToTarget(pos, arrivalRadius)
         end
     end)
+
+    local function isVolcanicEgg(name)
+        if not name then return false end
+        local lower = string.lower(tostring(name))
+        return lower:find("volcan", 1, true) ~= nil or lower:find("volkaris", 1, true) ~= nil
+    end
+
+    local function getVolcanoWaypoints()
+        local v = Workspace:FindFirstChild("Volcano")
+        local entPart = v and v:FindFirstChild("VolcanoEntrance")
+        local valPart = v and v:FindFirstChild("VolcanoValidate")
+        local entPos = (entPart and entPart.Position) or Vector3.new(-4939.836, 41284.703, -3679.983)
+        local valPos = (valPart and valPart.Position) or Vector3.new(-4966.714, 41282.770, -3656.444)
+        return entPos + Vector3.new(0, 3, 0), valPos + Vector3.new(0, 3, 0)
+    end
+
+    local function getValidationDelay()
+        local pingSec = 0.1
+        pcall(function()
+            local stats = game:GetService("Stats")
+            local pingItem = stats and stats.Network and stats.Network.ServerStatsItem and stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
+            if pingItem then
+                pingSec = pingItem:GetValue() / 1000
+            end
+        end)
+        return math.clamp(pingSec + 0.20, 0.35, 1.2)
+    end
 
     local function parseEggPos(posVal)
         if typeof(posVal) == "Vector3" then return posVal end
@@ -2732,31 +3477,37 @@ do
         return nil
     end
 
-    local function getEggWeight(eggModel, targetPart)
+    local function findActiveEggEntry(eggModel, targetPart)
         local activeEggs = ReplicatedStorage:FindFirstChild("ServerData") and ReplicatedStorage.ServerData:FindFirstChild("ActiveEggs")
-        if not activeEggs or not targetPart then return 1.0 end
+        if not activeEggs or not targetPart then return nil, 1.0 end
         local closestDist = math.huge
+        local closestActive = nil
         local closestWeight = 1.0
+        local now = os.clock()
         for _, active in ipairs(activeEggs:GetChildren()) do
-            local eggName = active:GetAttribute("Egg")
-            if eggName == eggModel.Name then
-                local pos = parseEggPos(active:GetAttribute("Position"))
-                if pos then
-                    local d = (targetPart.Position - pos).Magnitude
-                    if d < closestDist then
-                        closestDist = d
-                        closestWeight = tonumber(active:GetAttribute("Weight")) or 1.0
+            local expireAt = unreachableEggs[active.Name]
+            if not expireAt or now >= expireAt then
+                local eggName = active:GetAttribute("Egg")
+                if eggName == eggModel.Name and isServerEggAvailable(active) then
+                    local pos = parseEggPos(active:GetAttribute("Position"))
+                    if pos then
+                        local d = (targetPart.Position - pos).Magnitude
+                        if d < closestDist then
+                            closestDist = d
+                            closestActive = active
+                            closestWeight = tonumber(active:GetAttribute("Weight")) or 1.0
+                        end
                     end
                 end
             end
         end
-        if closestDist <= 15 then
-            return closestWeight
+        if closestDist <= 25 then
+            return closestActive, closestWeight
         end
-        return 1.0
+        return nil, 1.0
     end
 
-    local function matchesEggFilter(eggName, targetPart, eggModel)
+    local function matchesEggFilter(eggName, targetPart, eggModel, activeEntry, weightVal)
         if pickup.TargetEggRarities and next(pickup.TargetEggRarities) ~= nil and not pickup.TargetEggRarities["All Rarities"] then
             local r = eggRarityMap[eggName]
             if not r or not pickup.TargetEggRarities[r] then
@@ -2769,7 +3520,7 @@ do
             end
         end
         if pickup.WeightCondition and pickup.WeightCondition ~= "Any Weight" and targetPart and eggModel then
-            local w = getEggWeight(eggModel, targetPart)
+            local w = weightVal or 1.0
             local tw = tonumber(pickup.TargetWeight) or 1.0
             if pickup.WeightCondition == "At least (>=)" then
                 if w < tw - 0.01 then return false end
@@ -2780,26 +3531,81 @@ do
         return true
     end
 
-    local function getTargetEgg()
+    local function getClosestPointOnBaseplate(baseplate, fromPos)
+        if not baseplate then return Vector3.zero end
+        local localPos = baseplate.CFrame:PointToObjectSpace(fromPos)
+        local halfX = math.max((baseplate.Size.X / 2) - 4, 2)
+        local halfZ = math.max((baseplate.Size.Z / 2) - 4, 2)
+        local clampedX = math.clamp(localPos.X, -halfX, halfX)
+        local clampedZ = math.clamp(localPos.Z, -halfZ, halfZ)
+        local worldPos = baseplate.CFrame:PointToWorldSpace(Vector3.new(clampedX, 0, clampedZ))
+        return Vector3.new(worldPos.X, baseplate.Position.Y + 3.0, worldPos.Z)
+    end
+
+    local function canDeliverBeforeBreak(eggName, eggPos, ownBaseplate)
+        if not ownBaseplate or not eggPos then return true end
+        local isVolcano = isVolcanicEgg(eggName)
+        local vertAbovePlot = eggPos.Y - ownBaseplate.Position.Y
+        if isVolcano then
+            if vertAbovePlot > 1500 or vertAbovePlot < -200 then
+                return false
+            end
+        else
+            if vertAbovePlot > 250 or vertAbovePlot < -100 then
+                return false
+            end
+        end
+        local rarity = eggRarityMap[eggName] or "Common"
+        local breakSec = eggBreakTimers[eggName] or eggBreakTimers[rarity] or (isVolcano and 38 or 20)
+        local returnDest = getClosestPointOnBaseplate(ownBaseplate, eggPos)
+        local returnDist = ((eggPos - returnDest) * Vector3.new(1, 0, 1)).Magnitude
+        local _, _, hum = getCharacterParts()
+        local currentSpd = (hum and hum.WalkSpeed) or 20
+        local _, bestPetSpd = findFastestPetTool()
+        local effectiveSpd = math.max(currentSpd, pickup.AutoMountPet and bestPetSpd or 20, 20)
+
+        local mode = pickup.MovementMode or "Tween"
+        local travelSpd = 240
+        if mode == "Instant Teleport" then
+            travelSpd = 500
+        elseif mode == "Tween" then
+            travelSpd = math.max(pickup.TweenSpeed or 240, effectiveSpd)
+        else
+            travelSpd = effectiveSpd * 0.88
+        end
+        local neededSec = returnDist / math.max(travelSpd, 18)
+        return neededSec <= (breakSec - 1.5)
+    end
+
+    local function getTargetEgg(ownBaseplate)
         local re = Workspace:FindFirstChild("RenderedEggs")
-        if not re then return nil, nil end
+        if not re then return nil, nil, nil end
         local eggs = re:GetChildren()
-        if #eggs == 0 then return nil, nil end
+        if #eggs == 0 then return nil, nil, nil end
 
         local _, root = getCharacterParts()
         local candidates = {}
-        for _, egg in ipairs(eggs) do
-            local part = egg:FindFirstChild("Handle") or egg:FindFirstChild("EggBase") or egg:FindFirstChildWhichIsA("BasePart")
-            if part and matchesEggFilter(egg.Name, part, egg) then
-                table.insert(candidates, { egg = egg, part = part, rank = getEggRarityRank(egg) })
-            end
-        end
+        local activeEggsFolder = ReplicatedStorage:FindFirstChild("ServerData") and ReplicatedStorage.ServerData:FindFirstChild("ActiveEggs")
+        local now = os.clock()
 
-        if #candidates == 0 and pickup.TargetEggTypes and pickup.TargetEggTypes["All Eggs"] and (not pickup.TargetEggRarities or pickup.TargetEggRarities["All Rarities"]) and (not pickup.WeightCondition or pickup.WeightCondition == "Any Weight") then
-            for _, egg in ipairs(eggs) do
-                local part = egg:FindFirstChild("Handle") or egg:FindFirstChild("EggBase") or egg:FindFirstChildWhichIsA("BasePart")
+        for _, egg in ipairs(eggs) do
+            local expireEgg = unreachableEggs[egg]
+            if not expireEgg or now >= expireEgg then
+                local part = egg:FindFirstChild("Handle") or egg:FindFirstChild("Sphere.002") or egg:FindFirstChild("EggBase") or egg:FindFirstChildWhichIsA("BasePart")
                 if part then
-                    table.insert(candidates, { egg = egg, part = part, rank = getEggRarityRank(egg) })
+                    local activeEntry, weight = findActiveEggEntry(egg, part)
+                    if (not activeEggsFolder or activeEntry ~= nil) and matchesEggFilter(egg.Name, part, egg, activeEntry, weight) then
+                        local pos = (activeEntry and parseEggPos(activeEntry:GetAttribute("Position"))) or part.Position
+                        if canDeliverBeforeBreak(egg.Name, pos, ownBaseplate) then
+                            table.insert(candidates, {
+                                egg = egg,
+                                part = part,
+                                active = activeEntry,
+                                pos = pos,
+                                rank = getEggRarityRank(egg),
+                            })
+                        end
+                    end
                 end
             end
         end
@@ -2808,7 +3614,7 @@ do
             table.sort(candidates, function(a, b)
                 if pickup.SortOrder == "Closest Distance" then
                     if root then
-                        return (a.part.Position - root.Position).Magnitude < (b.part.Position - root.Position).Magnitude
+                        return (a.pos - root.Position).Magnitude < (b.pos - root.Position).Magnitude
                     end
                     return false
                 end
@@ -2816,24 +3622,48 @@ do
                     return a.rank > b.rank
                 end
                 if root then
-                    return (a.part.Position - root.Position).Magnitude < (b.part.Position - root.Position).Magnitude
+                    return (a.pos - root.Position).Magnitude < (b.pos - root.Position).Magnitude
                 end
                 return false
             end)
-            return candidates[1].egg, candidates[1].part
+            return candidates[1].egg, candidates[1].part, candidates[1].active
         end
 
-        return nil, nil
+        return nil, nil, nil
     end
 
-    local function findBasket(char)
-        if not char then return nil end
-        for _, child in ipairs(char:GetChildren()) do
-            if child:IsA("Model") and (child:FindFirstChild("EggSpawn") or child.Name:lower():find("basket") or child.Name == "Wooden") then
-                return child
+    local function snapshotEggInventoryIds()
+        local ids = {}
+        local function scan(container)
+            if not container then return end
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local invId = item:GetAttribute("EggInventoryId")
+                    if invId then
+                        ids[invId] = item
+                    end
+                end
             end
         end
-        return nil
+        scan(LocalPlayer:FindFirstChild("Backpack"))
+        scan(LocalPlayer.Character)
+        return ids
+    end
+
+    local function findNewClaimedEggTool(beforeIds, eggName)
+        local function scan(container)
+            if not container then return nil end
+            for _, item in ipairs(container:GetChildren()) do
+                if item:IsA("Tool") then
+                    local invId = item:GetAttribute("EggInventoryId")
+                    if invId and not beforeIds[invId] then
+                        return item
+                    end
+                end
+            end
+            return nil
+        end
+        return scan(LocalPlayer:FindFirstChild("Backpack")) or scan(LocalPlayer.Character)
     end
 
     local function executePickupCycle(forceOnce)
@@ -2860,75 +3690,172 @@ do
             return
         end
 
-        pickup.Status = "Searching for world eggs..."
-        if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
-
-        local targetEgg, targetPart = getTargetEgg()
-        if not targetEgg or not targetPart then
-            pickup.Status = "No matching eggs found"
+        if LocalPlayer:GetAttribute("BACInvalidated") == true then
+            pickup.Status = "Session flagged by server anti-cheat (rejoin server)"
             if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
-            task.wait(1)
+            task.wait(1.5)
             pickup.Busy = false
             pickup.SingleCycleRunning = false
             return
         end
 
-        local eggName = targetEgg.Name
-        pickup.Status = "Moving to egg: " .. eggName
-        if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+        ensureMountedFastestPet()
 
-        local reached = moveTo(targetPart.Position + Vector3.new(0, 3, 0))
-        if not reached or pickup.Closed or (not pickup.Enabled and not forceOnce) then
-            pickup.Busy = false
-            pickup.SingleCycleRunning = false
-            return
-        end
+        local remotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game")
+        local claimRemote = remotes and remotes:FindFirstChild("EggArrivalClaim")
+        local pickupRemote = remotes and remotes:FindFirstChild("EggPickup")
+        local reusableRemotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Reusable")
+        local gameMessageRemote = reusableRemotes and reusableRemotes:FindFirstChild("GameMessage")
 
-        if pickup.MovementMode == "Instant Teleport" then
-            task.wait(0.2)
-        else
-            task.wait(0.1)
-        end
-
-        pickup.Status = "Picking up: " .. eggName
-        if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
-
-        local char = getCharacterParts()
-        local basket = findBasket(char)
-        local taken = false
-        local pickupDeadline = os.clock() + 3
-
-        while os.clock() < pickupDeadline and not pickup.Closed and (pickup.Enabled or forceOnce) do
-            if not basket then
-                char = getCharacterParts()
-                basket = findBasket(char)
-            end
-            if (basket and basket:FindFirstChild("DisplayEgg")) or targetEgg.Parent == nil or not targetEgg:IsDescendantOf(Workspace) then
-                taken = true
-                break
-            end
-
-            local prompt = targetEgg:FindFirstChildWhichIsA("ProximityPrompt", true)
-            if prompt then
-                prompt.HoldDuration = 0
-                pcall(fireproximityprompt, prompt)
-            end
-            task.wait(0.1)
-        end
-
-        if not taken then
-            if (basket and basket:FindFirstChild("DisplayEgg")) or targetEgg.Parent == nil or not targetEgg:IsDescendantOf(Workspace) then
-                taken = true
-            end
-        end
-
-        if not taken then
-            pickup.Status = "Failed to take " .. eggName
+        local targetEggName = nil
+        if getCarriedEggCount() == 0 then
+            pickup.Status = "Searching for world eggs..."
             if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
-            task.wait(0.5)
-            pickup.Busy = false
-            pickup.SingleCycleRunning = false
-            return
+
+            local targetEgg, targetPart, activeEntry = getTargetEgg(ownBaseplate)
+            if not targetEgg or not targetPart then
+                pickup.Status = "No matching eggs found"
+                if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+                task.wait(1)
+                pickup.Busy = false
+                pickup.SingleCycleRunning = false
+                return
+            end
+
+            local eggName = targetEgg.Name
+            targetEggName = eggName
+            local isVolcano = isVolcanicEgg(eggName)
+            local destPos = (activeEntry and parseEggPos(activeEntry:GetAttribute("Position"))) or targetPart.Position
+            local reached = false
+
+            if isVolcano then
+                local entPos, valPos = getVolcanoWaypoints()
+                local vDelay = getValidationDelay()
+
+                pickup.Status = "Mimicking volcanic entrance..."
+                if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+
+                moveTo(entPos, 6.0)
+                task.wait(vDelay)
+
+                moveTo(valPos, 6.0)
+                task.wait(vDelay)
+
+                pickup.Status = "Moving to egg: " .. eggName
+                if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+                reached = moveTo(destPos, 6.5)
+                task.wait(vDelay)
+            else
+                pickup.Status = "Moving to egg: " .. eggName
+                if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+                reached = moveTo(destPos, 6.5)
+            end
+            if not reached then
+                if activeEntry then
+                    unreachableEggs[activeEntry.Name] = os.clock() + 45
+                end
+                unreachableEggs[targetEgg] = os.clock() + 45
+                pickup.Status = "Egg unreachable, skipping..."
+                if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+                pickup.Busy = false
+                pickup.SingleCycleRunning = false
+                return
+            end
+            if pickup.Closed or (not pickup.Enabled and not forceOnce) then
+                pickup.Busy = false
+                pickup.SingleCycleRunning = false
+                return
+            end
+
+            if activeEntry then
+                local dropEndsAt = tonumber(activeEntry:GetAttribute("DropEndsAt")) or 0
+                local waitDropStart = os.clock()
+                while dropEndsAt > Workspace:GetServerTimeNow() and os.clock() - waitDropStart < 2.5 and not pickup.Closed do
+                    task.wait(0.05)
+                end
+            end
+
+            task.wait(0.35)
+
+            pickup.Status = "Picking up: " .. eggName
+            if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+
+            local taken = false
+            local abortedReason = nil
+            local holdWaitUntil = 0
+            local pickupConn = nil
+
+            if pickupRemote then
+                pickupConn = pickupRemote.OnClientEvent:Connect(MV_OMIT(function(status, reason)
+                    if status == "PickedUp" or status == "BasketFull" then
+                        taken = true
+                    elseif status == "Refused" then
+                        local rStr = tostring(reason or ""):lower()
+                        if rStr:find("hold", 1, true) or rStr:find("wait", 1, true) then
+                            holdWaitUntil = os.clock() + 1.1
+                        elseif rStr:find("gone", 1, true) or rStr:find("claimed", 1, true) or rStr:find("far", 1, true) then
+                            abortedReason = tostring(reason)
+                        end
+                    end
+                end))
+            end
+
+            local pickupDeadline = os.clock() + 4.0
+            while os.clock() < pickupDeadline and not pickup.Closed and (pickup.Enabled or forceOnce) do
+                if taken or getCarriedEggCount() > 0 then
+                    taken = true
+                    break
+                end
+                if abortedReason or (activeEntry and activeEntry.Parent == nil) or targetEgg.Parent == nil then
+                    if getCarriedEggCount() > 0 then
+                        taken = true
+                    end
+                    break
+                end
+
+                if os.clock() >= holdWaitUntil then
+                    if pickupRemote and activeEntry and activeEntry.Parent then
+                        local _, curR = getCharacterParts()
+                        local hDist = curR and ((destPos - curR.Position) * Vector3.new(1, 0, 1)).Magnitude or 999
+                        if hDist > 14 then
+                            moveTo(destPos, 6.0)
+                            _, curR = getCharacterParts()
+                            hDist = curR and ((destPos - curR.Position) * Vector3.new(1, 0, 1)).Magnitude or 999
+                        end
+                        local dropEnds = tonumber(activeEntry:GetAttribute("DropEndsAt")) or 0
+                        if hDist <= 14 and Workspace:GetServerTimeNow() >= dropEnds then
+                            local prompt = targetEgg and targetEgg:FindFirstChildOfClass("ProximityPrompt", true)
+                            if prompt and type(fireproximityprompt) == "function" then
+                                pcall(fireproximityprompt, prompt)
+                            end
+                            pcall(function()
+                                pickupRemote:FireServer(activeEntry.Name)
+                            end)
+                        end
+                    end
+                    holdWaitUntil = os.clock() + 0.5
+                end
+                task.wait(0.08)
+            end
+
+            if pickupConn then pickupConn:Disconnect() end
+
+            if not taken and getCarriedEggCount() > 0 then
+                taken = true
+            end
+
+            if not taken then
+                if activeEntry then
+                    unreachableEggs[activeEntry.Name] = os.clock() + 30
+                end
+                unreachableEggs[targetEgg] = os.clock() + 30
+                pickup.Status = "Failed to take " .. eggName
+                if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+                task.wait(0.3)
+                pickup.Busy = false
+                pickup.SingleCycleRunning = false
+                return
+            end
         end
 
         if pickup.Closed or (not pickup.Enabled and not forceOnce) then
@@ -2937,65 +3864,133 @@ do
             return
         end
 
+        local basketFolder = getBasketFolder()
+        local firstCarried = basketFolder and basketFolder:GetChildren()[1]
+        local carriedEggName = (firstCarried and firstCarried:GetAttribute("Egg")) or "Egg"
+
+        local beforeInvIds = snapshotEggInventoryIds()
+        local depositedByServer = false
+        local serverReturnedEgg = false
+
+        local depConn = nil
+        if pickupRemote then
+            depConn = pickupRemote.OnClientEvent:Connect(MV_OMIT(function(status)
+                if status == "Deposited" then
+                    depositedByServer = true
+                end
+            end))
+        end
+
+        local msgConn = nil
+        if gameMessageRemote then
+            msgConn = gameMessageRemote.OnClientEvent:Connect(MV_OMIT(function(msgText)
+                local lowerMsg = tostring(msgText or ""):lower()
+                if lowerMsg:find("returned", 1, true) then
+                    serverReturnedEgg = true
+                end
+            end))
+        end
+
+        if isVolcanicEgg(carriedEggName) or isVolcanicEgg(targetEggName) then
+            local entPos, valPos = getVolcanoWaypoints()
+            local vDelay = getValidationDelay()
+
+            pickup.Status = "Mimicking volcanic exit door..."
+            if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+
+            moveTo(valPos, 6.0)
+            task.wait(vDelay)
+
+            moveTo(entPos, 6.0)
+            task.wait(vDelay)
+        end
+
         pickup.Status = "Returning to ranch..."
         if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
 
-        local returnPos = ownBaseplate.Position + Vector3.new(0, 5, 0)
-        local returned = moveTo(returnPos)
+        local baseplateCenter = ownBaseplate.CFrame:PointToWorldSpace(Vector3.new(0, 0, 0))
+        local returnPos = Vector3.new(baseplateCenter.X, ownBaseplate.Position.Y + 3.0, baseplateCenter.Z)
+        pickup.ReturningToRanch = true
+        local returned = moveTo(returnPos, 3.5)
         if not returned or pickup.Closed or (not pickup.Enabled and not forceOnce) then
+            pickup.ReturningToRanch = false
+            if depConn then depConn:Disconnect() end
+            if msgConn then msgConn:Disconnect() end
             pickup.Busy = false
             pickup.SingleCycleRunning = false
             return
         end
 
-        task.wait(0.25)
+        task.wait(0.35)
+        pickup.ReturningToRanch = false
 
         pickup.Status = "Claiming egg from basket..."
         if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
 
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game")
-        local claimRemote = remotes and remotes:FindFirstChild("EggArrivalClaim")
-        if claimRemote then
-            claimRemote:FireServer()
-        end
+        local claimedTool = nil
+        local claimDeadline = os.clock() + 6.0
+        local lastClaimFire = os.clock() - 0.4
+        local lastRepositionTime = 0
 
-        local eggTool = nil
-        local claimDeadline = os.clock() + 3
         while os.clock() < claimDeadline and not pickup.Closed and (pickup.Enabled or forceOnce) do
-            local bp = LocalPlayer:FindFirstChild("Backpack")
-            local c = LocalPlayer.Character
-            if bp then
-                eggTool = bp:FindFirstChild(eggName)
-                if eggTool then break end
+            claimedTool = findNewClaimedEggTool(beforeInvIds, carriedEggName)
+            if claimedTool or depositedByServer then
+                break
             end
-            if c then
-                eggTool = c:FindFirstChild(eggName)
-                if eggTool then break end
+            if serverReturnedEgg then
+                break
+            end
+
+            local bFolder = getBasketFolder()
+            local bChildren = bFolder and bFolder:GetChildren() or {}
+            if #bChildren == 0 then
+                task.wait(0.2)
+                claimedTool = findNewClaimedEggTool(beforeInvIds, carriedEggName)
+                break
+            end
+
+            if claimRemote and os.clock() - lastClaimFire >= 1.0 then
+                local _, rPart = getCharacterParts()
+                if rPart then
+                    local distToCenter = (Vector3.new(rPart.Position.X, returnPos.Y, rPart.Position.Z) - returnPos).Magnitude
+                    if distToCenter > 4.5 and os.clock() - lastRepositionTime > 1.0 then
+                        lastRepositionTime = os.clock()
+                        moveTo(returnPos, 3.5)
+                        task.wait(0.2)
+                        _, rPart = getCharacterParts()
+                    end
+                    if rPart and (not edrOrigContains or edrOrigContains(ownBaseplate, rPart.Position)) then
+                        local ids = {}
+                        for _, item in ipairs(bChildren) do
+                            if not item:GetAttribute("Delivering") then
+                                table.insert(ids, item.Name)
+                            end
+                        end
+                        if #ids > 0 then
+                            lastClaimFire = os.clock()
+                            pcall(function()
+                                claimRemote:FireServer(Workspace:GetServerTimeNow(), rPart.Position, ids)
+                            end)
+                        end
+                    end
+                end
             end
             task.wait(0.1)
         end
 
-        if eggTool and not pickup.Closed and (pickup.Enabled or forceOnce) then
-            --[[
-            local _, _, currentHum = getCharacterParts()
-            if currentHum and eggTool.Parent ~= LocalPlayer.Character then
-                currentHum:EquipTool(eggTool)
-                task.wait(0.2)
-            end
+        if depConn then depConn:Disconnect() end
+        if msgConn then msgConn:Disconnect() end
 
-            local eggPlacedRemote = remotes and remotes:FindFirstChild("EggPlaced")
-            if eggPlacedRemote then
-                eggPlacedRemote:FireServer({ PlantPosition = ownBaseplate.Position + Vector3.new(0, 2, 0) })
-                task.wait(0.35)
-            end
-            --]]
-
+        if (claimedTool or depositedByServer or (getCarriedEggCount() == 0 and not serverReturnedEgg)) and not pickup.Closed and (pickup.Enabled or forceOnce) then
             pickup.EggsPickedUp = pickup.EggsPickedUp + 1
-            pickup.Status = "Delivered " .. eggName .. "!"
+            pickup.Status = "Delivered " .. carriedEggName .. "!"
             if pickup.StatusLabel then
                 pickup.StatusLabel:SetTitle("Status: " .. pickup.Status)
                 pickup.StatusLabel:SetDesc("Eggs Picked Up: " .. tostring(pickup.EggsPickedUp))
             end
+        elseif serverReturnedEgg then
+            pickup.Status = "Server returned " .. carriedEggName
+            if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
         else
             pickup.Status = "Claim failed / egg not found"
             if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
@@ -3038,6 +4033,16 @@ do
                     pickup.ActiveTween = nil
                 end
             end
+        end),
+    })
+
+    pickupSection:Toggle({
+        Title = "Auto Mount Best Pet",
+        Desc = "Mounts your fastest pet automatically for safe anti-teleport speed",
+        Flag = "Pickup_AutoMountPet",
+        Value = true,
+        Callback = MV_OMIT(function(val)
+            pickup.AutoMountPet = val
         end),
     })
 
@@ -3123,7 +4128,7 @@ do
         Title = "Tween Speed",
         Flag = "Pickup_TweenSpeed",
         Step = 10,
-        Value = { Min = 80, Max = 400, Default = 220 },
+        Value = { Min = 80, Max = 400, Default = 240 },
         Callback = MV_OMIT(function(val)
             pickup.TweenSpeed = val
         end),
@@ -3145,9 +4150,9 @@ do
                 Notify("Auto Pickup", "Pickup cycle already in progress", "triangle-alert", 2)
                 return
             end
-            task.spawn(function()
+            task.spawn(MV_OMIT(function()
                 executePickupCycle(true)
-            end)
+            end))
         end),
     })
 
@@ -3178,22 +4183,7 @@ do
         StatusLabel = nil,
     }
 
-    local function isEggAvailable(egg)
-        local privateTo = egg:GetAttribute("PrivateTo")
-        if privateTo and privateTo ~= LocalPlayer.UserId then
-            return false
-        end
-        local eggName = egg:GetAttribute("Egg")
-        local collected = LocalPlayer:GetAttribute("CollectedEggs")
-        if type(collected) == "string" and eggName then
-            for collectedName in string.gmatch(collected, "([^,]+)") do
-                if collectedName == eggName then
-                    return false
-                end
-            end
-        end
-        return true
-    end
+    local isEggAvailable = isServerEggAvailable
 
     local function getActiveServerEggs()
         local found = {}
@@ -3886,12 +4876,19 @@ do
         local gameRemotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game")
         if not gameRemotes then return end
 
-        if collect.Enabled and gameRemotes:FindFirstChild("PetCollect") and petsFolder then
-            for _, pet in ipairs(petsFolder:GetChildren()) do
-                pcall(function()
-                    gameRemotes.PetCollect:FireServer(pet.Name)
-                end)
-                task.wait(0.05)
+        if collect.Enabled and LocalPlayer:GetAttribute("AutoCollectCash") ~= true and gameRemotes:FindFirstChild("PetCollect") and petsFolder then
+            local _, root = getCharacterParts()
+            local baseplate = ownPlot:FindFirstChild("Baseplate")
+            if root and baseplate and (root.Position - baseplate.Position).Magnitude <= 80 then
+                for _, pet in ipairs(petsFolder:GetChildren()) do
+                    local petKey = pet:GetAttribute("PetKey")
+                    if type(petKey) == "string" and #petKey > 0 then
+                        pcall(function()
+                            gameRemotes.PetCollect:FireServer(petKey)
+                        end)
+                        task.wait(0.05)
+                    end
+                end
             end
         end
 
@@ -3951,14 +4948,14 @@ do
     local auto = {
         Closed = false,
         RebirthEnabled = false,
-        RebirthInterval = 2,
+        RebirthInterval = 1,
         RebirthStatusLabel = nil,
         EquipBestEnabled = false,
-        EquipBestInterval = 5,
+        EquipBestInterval = 1,
         UpgradeHatchLuckEnabled = false,
-        UpgradeHatchLuckInterval = 3,
+        UpgradeHatchLuckInterval = 1,
         SellEnabled = false,
-        SellInterval = 3,
+        SellInterval = 1,
         SellMode = "Specific Rarities",
         SellRarities = { ["Common"] = true, ["Rare"] = true },
         SellThresholdType = "Speed",
@@ -4112,7 +5109,7 @@ do
         return false, "Rebirth remote not found"
     end
 
-    task.spawn(function()
+    task.spawn(MV_OMIT(function()
         while not auto.Closed do
             local info = getRebirthInfo()
             if auto.RebirthStatusLabel then
@@ -4126,10 +5123,12 @@ do
             end
             task.wait(auto.RebirthInterval)
         end
-    end)
+    end))
 
     local function getPetNumericValue(toolOrModel, valueType)
         if not toolOrModel then return 0 end
+        local rawName = toolOrModel:GetAttribute("PetName") or toolOrModel.Name
+        local baseName = rawName:match("^(.-)%s*%[") or rawName
         if valueType == "Speed" then
             local speedVal = toolOrModel:GetAttribute("Speed")
             if speedVal then return tonumber(speedVal) or 0 end
@@ -4138,6 +5137,7 @@ do
             local name = toolOrModel.Name
             local matchSpeed = name:match("(%d+)%s*M/s") or name:match("(%d+)%s*m/s")
             if matchSpeed then return tonumber(matchSpeed) or 0 end
+            if petSpeedMap and petSpeedMap[baseName] then return tonumber(petSpeedMap[baseName]) or 0 end
             return 0
         elseif valueType == "Rarity" then
             local rarityVal = toolOrModel:GetAttribute("Rarity")
@@ -4147,6 +5147,7 @@ do
             local name = toolOrModel.Name
             local matchRarity = name:match("1%s*in%s*(%d+)")
             if matchRarity then return tonumber(matchRarity) or 0 end
+            if petSampleMap and petSampleMap[baseName] then return tonumber(petSampleMap[baseName]) or 0 end
             return 0
         end
         return 0
@@ -4170,7 +5171,7 @@ do
         local bp = LocalPlayer:FindFirstChild("Backpack")
         if bp then
             for _, item in ipairs(bp:GetChildren()) do
-                if item:IsA("Tool") then
+                if item:IsA("Tool") and item:GetAttribute("PetKey") and not item:GetAttribute("EggInventoryId") then
                     table.insert(list, item)
                 end
             end
@@ -4179,7 +5180,7 @@ do
         local char = LocalPlayer.Character
         if char and not auto.KeepEquipped then
             for _, item in ipairs(char:GetChildren()) do
-                if item:IsA("Tool") then
+                if item:IsA("Tool") and item:GetAttribute("PetKey") and not item:GetAttribute("EggInventoryId") then
                     table.insert(list, item)
                 end
             end
@@ -4187,6 +5188,11 @@ do
 
         local sellable = {}
         for _, item in ipairs(list) do
+            local fav = item:GetAttribute("Favorited")
+            if fav == true or tostring(fav) == "true" then
+                continue
+            end
+
             local rawName = item:GetAttribute("PetName") or item.Name
             local baseName = rawName:match("^(.-)%s*%[") or rawName
 
@@ -4216,7 +5222,9 @@ do
             if shouldSell then
                 table.insert(sellable, {
                     Tool = item,
+                    Key = item:GetAttribute("PetKey"),
                     Name = baseName,
+                    FullName = item.Name,
                     Rarity = petRarity or "Unknown",
                     Value = getPetNumericValue(item, "Speed"),
                 })
@@ -4226,6 +5234,12 @@ do
     end
 
     local executePetSell = MV_OMIT(function()
+        local pickupState = LhEnv.LH_AutoPickup
+        local basket = LocalPlayer:FindFirstChild("Basket")
+        if (pickupState and (pickupState.Busy or pickupState.SingleCycleRunning)) or (basket and #basket:GetChildren() > 0) then
+            return
+        end
+
         local richie = Workspace:FindFirstChild("Stalls") and Workspace.Stalls:FindFirstChild("Sell") and Workspace.Stalls.Sell:FindFirstChild("Richie")
         local richieRoot = richie and richie:FindFirstChild("HumanoidRootPart")
         local prompt = richieRoot and richieRoot:FindFirstChildWhichIsA("ProximityPrompt")
@@ -4250,7 +5264,6 @@ do
                 task.wait(0.3)
             end
         end
-
 
         if auto.SellMode == "Sell All Pets" then
             ensureNearRichie()
@@ -4287,8 +5300,6 @@ do
                         task.wait(0.25)
                     end
 
-                    
-
                     prompt.HoldDuration = 0
                     if type(fireproximityprompt) == "function" then
                         pcall(fireproximityprompt, prompt)
@@ -4306,7 +5317,6 @@ do
                     end
 
                     task.wait(2)
-                    
                 end
             end
         end
@@ -4324,6 +5334,17 @@ do
     end)
 
     local function equipBestPets()
+        local pickupState = LhEnv.LH_AutoPickup
+        local basket = LocalPlayer:FindFirstChild("Basket")
+        if LocalPlayer:GetAttribute("IsRiding") == true or (pickupState and (pickupState.Enabled or pickupState.Busy or pickupState.SingleCycleRunning)) or (basket and #basket:GetChildren() > 0) then
+            return false
+        end
+        local myPlot = findOwnPlot()
+        local baseplate = myPlot and myPlot:FindFirstChild("Baseplate")
+        local _, root = getCharacterParts()
+        if not baseplate or not root or (root.Position - baseplate.Position).Magnitude > 60 then
+            return false
+        end
         local pt = LocalPlayer:FindFirstChild("PlayerGui")
             and LocalPlayer.PlayerGui:FindFirstChild("Main")
             and LocalPlayer.PlayerGui.Main:FindFirstChild("PetsTracker")
@@ -4573,11 +5594,11 @@ do
         Icon = "trash-2",
         Callback = MV_OMIT(function()
             auto.SingleSellRunning = true
-            task.spawn(function()
+            task.spawn(MV_OMIT(function()
                 executePetSell()
                 auto.SingleSellRunning = false
                 Notify("Auto Sell", "Completed manual pet sell cycle.", "check", 3)
-            end)
+            end))
         end),
     })
     task.wait(UI_BUILD_DELAY)
@@ -4695,6 +5716,10 @@ do
                 end
             end))
         end
+        local shopStockRemote = remotes and remotes:FindFirstChild("ShopStock")
+        if shopStockRemote then
+            shopStockRemote:FireServer()
+        end
     end)
 
     local function getPlayerCash()
@@ -4710,11 +5735,10 @@ do
         end
 
         local catStock = currentStock[category]
-        if catStock and catStock[itemName] then
-            local amt = catStock[itemName].Amount or 0
-            if amt <= 0 then
-                return false, "Out of stock"
-            end
+        local entry = catStock and catStock[itemName]
+        local amt = type(entry) == "table" and tonumber(entry.Amount) or 0
+        if not amt or amt <= 0 then
+            return false, "Out of stock"
         end
 
         local remotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game")
@@ -4731,13 +5755,6 @@ do
     end
 
     local function runPurchaseCycle()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game")
-        local shopStockRemote = remotes and remotes:FindFirstChild("ShopStock")
-        if shopStockRemote then
-            pcall(function() shopStockRemote:FireServer() end)
-        end
-        task.wait(0.2)
-
         local cash = getPlayerCash()
         if autoShop.BuyGearsEnabled then
             for gearName, enabled in pairs(autoShop.SelectedGears) do
@@ -4890,10 +5907,10 @@ do
         Title = "Buy Selected Items Now",
         Icon = "shopping-bag",
         Callback = MV_OMIT(function()
-            task.spawn(function()
+            task.spawn(MV_OMIT(function()
                 runPurchaseCycle()
                 Notify("Auto Buy", "Completed purchase check.", "check", 3)
-            end)
+            end))
         end),
     })
 
@@ -4977,6 +5994,12 @@ do
     end
 
     local function executeFeedCycle()
+        local pickupState = LhEnv.LH_AutoPickup
+        local basket = LocalPlayer:FindFirstChild("Basket")
+        if (pickupState and (pickupState.Busy or pickupState.SingleCycleRunning)) or (basket and #basket:GetChildren() > 0) then
+            return false, "AutoPickup busy"
+        end
+
         local foodTools = getPlayerFoodTools()
         if #foodTools == 0 then
             autoFeed.Status = "No foods in inventory"
@@ -5133,11 +6156,11 @@ do
         Icon = "utensils",
         Callback = MV_OMIT(function()
             autoFeed.SingleFeedRunning = true
-            task.spawn(function()
+            task.spawn(MV_OMIT(function()
                 local ok, msg = executeFeedCycle()
                 autoFeed.SingleFeedRunning = false
                 Notify("Auto Feed", ok and tostring(msg) or "Could not feed pets.", ok and "check" or "triangle-alert", 3)
-            end)
+            end))
         end),
     })
 
