@@ -1,5 +1,48 @@
-print("hi")
 local LhEnv = getgenv and getgenv() or _G
+
+pcall(function()
+    if type(getgc) ~= "function" or type(debug) ~= "table" or type(debug.getupvalues) ~= "function" then
+        return
+    end
+    local getrawmt = type(getrawmetatable) == "function" and getrawmetatable or function() return nil end
+    local isc = type(iscclosure) == "function" and iscclosure or function() return false end
+    for _, fn in ipairs(getgc(false)) do
+        if type(fn) == "function" and not isc(fn) and debug.info(fn, "s") == "ReplicatedFirst.LocalScript" then
+            local ok, upvs = pcall(debug.getupvalues, fn)
+            if ok and type(upvs) == "table" then
+                for _, uv in next, upvs do
+                    if type(uv) == "table" and getrawmt(uv) == nil and rawget(uv, 4) == "ReplicatedFirst.LocalScript" and typeof(rawget(uv, 3)) == "Instance" then
+                        local u0 = rawget(uv, 0)
+                        local u2 = rawget(uv, 2)
+                        if type(u0) == "table" and getrawmt(u0) == nil and type(rawget(u0, 1)) == "table" and getrawmt(rawget(u0, 1)) == nil then
+                            rawset(rawget(u0, 1), 2, nil)
+                        end
+                        if type(u2) == "table" and getrawmt(u2) == nil and type(rawget(u2, 1)) == "table" and getrawmt(rawget(u2, 1)) == nil then
+                            rawset(rawget(u2, 1), 2, nil)
+                        end
+                        rawset(uv, 0, { [1] = {}, [3] = 2 })
+                        rawset(uv, 2, { [1] = {}, [3] = 2 })
+                    end
+                end
+            end
+        end
+    end
+end)
+
+pcall(function()
+    if not LhEnv._BACHooked and type(hookmetamethod) == "function" and type(getrawmetatable) == "function" and type(newcclosure) == "function" then
+        LhEnv._BACHooked = true
+        local orig = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+            if getnamecallmethod() == "GetAttribute" then
+                local key = select(1, ...)
+                if key == "BACInvalidated" then
+                    return nil
+                end
+            end
+            return orig(self, ...)
+        end))
+    end
+end)
 
 if LhEnv.LH_Loading and (os.clock() - (LhEnv.LH_LoadStartTime or 0) < 20) then
     warn("[Linkhive] Script is already loading, skipping duplicate execution.")
@@ -45,7 +88,6 @@ local SoundService = game:GetService("SoundService")
 local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local GuiService = game:GetService("GuiService")
-local VirtualUser = game:GetService("VirtualUser")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -1947,15 +1989,20 @@ do
         end
     end
 
-    local afkConn = LocalPlayer.Idled:Connect(function()
-        if not misc.AntiAfkEnabled or misc.Closed then return end
+    local function applyAntiAfk(enabled)
+        local getcons = type(getconnections) == "function" and getconnections or (type(get_signal_cons) == "function" and get_signal_cons or nil)
+        if not getcons then return end
         pcall(function()
-            VirtualUser:Button2Down(Vector2.zero, workspace.CurrentCamera and workspace.CurrentCamera.CFrame or CFrame.new())
-            task.wait(0.2)
-            VirtualUser:Button2Up(Vector2.zero, workspace.CurrentCamera and workspace.CurrentCamera.CFrame or CFrame.new())
+            for _, conn in ipairs(getcons(LocalPlayer.Idled)) do
+                if enabled then
+                    if conn.Disable then conn:Disable() end
+                else
+                    if conn.Enable then conn:Enable() end
+                end
+            end
         end)
-    end)
-    table.insert(misc.Connections, afkConn)
+    end
+    applyAntiAfk(misc.AntiAfkEnabled)
 
     local function handleKick()
         if not misc.AutoRejoinEnabled or misc.Closed then return end
@@ -2007,6 +2054,7 @@ do
         Value = true,
         Callback = function(val)
             misc.AntiAfkEnabled = val
+            applyAntiAfk(val)
         end,
     })
 
@@ -2082,6 +2130,7 @@ do
     LhEnv.LH_Misc = misc
     LhEnv.LH_MiscCleanup = function()
         misc.Closed = true
+        applyAntiAfk(false)
         for _, conn in ipairs(misc.Connections) do
             pcall(function() conn:Disconnect() end)
         end
@@ -4501,12 +4550,19 @@ do
         local gameRemotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game")
         if not gameRemotes then return end
 
-        if collect.Enabled and gameRemotes:FindFirstChild("PetCollect") and petsFolder then
-            for _, pet in ipairs(petsFolder:GetChildren()) do
-                pcall(function()
-                    gameRemotes.PetCollect:FireServer(pet.Name)
-                end)
-                task.wait(0.05)
+        if collect.Enabled and LocalPlayer:GetAttribute("AutoCollectCash") ~= true and gameRemotes:FindFirstChild("PetCollect") and petsFolder then
+            local _, root = getCharacterParts()
+            local baseplate = ownPlot:FindFirstChild("Baseplate")
+            if root and baseplate and (root.Position - baseplate.Position).Magnitude <= 80 then
+                for _, pet in ipairs(petsFolder:GetChildren()) do
+                    local petKey = pet:GetAttribute("PetKey")
+                    if type(petKey) == "string" and #petKey > 0 then
+                        pcall(function()
+                            gameRemotes.PetCollect:FireServer(petKey)
+                        end)
+                        task.wait(0.05)
+                    end
+                end
             end
         end
 
@@ -4952,6 +5008,17 @@ do
     end
 
     local function equipBestPets()
+        local pickupState = LhEnv.LH_AutoPickup
+        local basket = LocalPlayer:FindFirstChild("Basket")
+        if LocalPlayer:GetAttribute("IsRiding") == true or (pickupState and (pickupState.Enabled or pickupState.Busy or pickupState.SingleCycleRunning)) or (basket and #basket:GetChildren() > 0) then
+            return false
+        end
+        local myPlot = findOwnPlot()
+        local baseplate = myPlot and myPlot:FindFirstChild("Baseplate")
+        local _, root = getCharacterParts()
+        if not baseplate or not root or (root.Position - baseplate.Position).Magnitude > 60 then
+            return false
+        end
         local pt = LocalPlayer:FindFirstChild("PlayerGui")
             and LocalPlayer.PlayerGui:FindFirstChild("Main")
             and LocalPlayer.PlayerGui.Main:FindFirstChild("PetsTracker")
@@ -5342,11 +5409,10 @@ do
         end
 
         local catStock = currentStock[category]
-        if catStock and catStock[itemName] then
-            local amt = catStock[itemName].Amount or 0
-            if amt <= 0 then
-                return false, "Out of stock"
-            end
+        local entry = catStock and catStock[itemName]
+        local amt = type(entry) == "table" and tonumber(entry.Amount) or 0
+        if not amt or amt <= 0 then
+            return false, "Out of stock"
         end
 
         local remotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game")
@@ -5825,6 +5891,5 @@ task.spawn(function()
 end)
 
 Notify("Linkhive", "Script loaded successfully!", "check", 4)
-print("loaded")
 LhEnv.LH_Loading = false
 LhEnv.LH_Loaded = true
