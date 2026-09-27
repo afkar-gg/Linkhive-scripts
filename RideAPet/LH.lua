@@ -1,49 +1,5 @@
 local LhEnv = getgenv and getgenv() or _G
 
-pcall(function()
-    if type(getgc) ~= "function" or type(debug) ~= "table" or type(debug.getupvalues) ~= "function" then
-        return
-    end
-    local getrawmt = type(getrawmetatable) == "function" and getrawmetatable or function() return nil end
-    local isc = type(iscclosure) == "function" and iscclosure or function() return false end
-    for _, fn in ipairs(getgc(false)) do
-        if type(fn) == "function" and not isc(fn) and debug.info(fn, "s") == "ReplicatedFirst.LocalScript" then
-            local ok, upvs = pcall(debug.getupvalues, fn)
-            if ok and type(upvs) == "table" then
-                for _, uv in next, upvs do
-                    if type(uv) == "table" and getrawmt(uv) == nil and rawget(uv, 4) == "ReplicatedFirst.LocalScript" and typeof(rawget(uv, 3)) == "Instance" then
-                        local u0 = rawget(uv, 0)
-                        local u2 = rawget(uv, 2)
-                        if type(u0) == "table" and getrawmt(u0) == nil and type(rawget(u0, 1)) == "table" and getrawmt(rawget(u0, 1)) == nil then
-                            rawset(rawget(u0, 1), 2, nil)
-                        end
-                        if type(u2) == "table" and getrawmt(u2) == nil and type(rawget(u2, 1)) == "table" and getrawmt(rawget(u2, 1)) == nil then
-                            rawset(rawget(u2, 1), 2, nil)
-                        end
-                        rawset(uv, 0, { [1] = {}, [3] = 2 })
-                        rawset(uv, 2, { [1] = {}, [3] = 2 })
-                    end
-                end
-            end
-        end
-    end
-end)
-
-pcall(function()
-    if not LhEnv._BACHooked and type(hookmetamethod) == "function" and type(getrawmetatable) == "function" and type(newcclosure) == "function" then
-        LhEnv._BACHooked = true
-        local orig = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-            if getnamecallmethod() == "GetAttribute" then
-                local key = select(1, ...)
-                if key == "BACInvalidated" then
-                    return nil
-                end
-            end
-            return orig(self, ...)
-        end))
-    end
-end)
-
 if LhEnv.LH_Loading and (os.clock() - (LhEnv.LH_LoadStartTime or 0) < 20) then
     warn("[Linkhive] Script is already loading, skipping duplicate execution.")
     return
@@ -2004,8 +1960,13 @@ do
     end
     applyAntiAfk(misc.AntiAfkEnabled)
 
+    local isRejoining = false
     local function handleKick()
-        if not misc.AutoRejoinEnabled or misc.Closed then return end
+        if isRejoining or not misc.AutoRejoinEnabled or misc.Closed then return end
+        local msg = ""
+        pcall(function() msg = GuiService:GetErrorMessage() end)
+        if type(msg) == "string" and #msg == 0 then return end
+        isRejoining = true
         Notify("Auto Rejoin", string.format("Disconnected/Kicked. Rejoining in %d seconds...", misc.RejoinDelay), "rotate-cw", misc.RejoinDelay)
         task.wait(misc.RejoinDelay)
         if not misc.Closed then
