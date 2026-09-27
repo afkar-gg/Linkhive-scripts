@@ -2858,9 +2858,10 @@ do
         Mythic = 20,
         Mythical = 20,
         Divine = 20,
-        Ethereal = 20,
+        Ethereal = 38,
         Secret = 20,
         Robux = 20,
+        ["Volcanic Egg"] = 38,
     }
 
     pcall(function()
@@ -3296,6 +3297,33 @@ do
         end
     end
 
+    local function isVolcanicEgg(name)
+        if not name then return false end
+        local lower = string.lower(tostring(name))
+        return lower:find("volcan", 1, true) ~= nil or lower:find("volkaris", 1, true) ~= nil
+    end
+
+    local function getVolcanoWaypoints()
+        local v = Workspace:FindFirstChild("Volcano")
+        local entPart = v and v:FindFirstChild("VolcanoEntrance")
+        local valPart = v and v:FindFirstChild("VolcanoValidate")
+        local entPos = (entPart and entPart.Position) or Vector3.new(-4939.836, 41284.703, -3679.983)
+        local valPos = (valPart and valPart.Position) or Vector3.new(-4966.714, 41282.770, -3656.444)
+        return entPos + Vector3.new(0, 3, 0), valPos + Vector3.new(0, 3, 0)
+    end
+
+    local function getValidationDelay()
+        local pingSec = 0.1
+        pcall(function()
+            local stats = game:GetService("Stats")
+            local pingItem = stats and stats.Network and stats.Network.ServerStatsItem and stats.Network.ServerStatsItem:FindFirstChild("Data Ping")
+            if pingItem then
+                pingSec = pingItem:GetValue() / 1000
+            end
+        end)
+        return math.clamp(pingSec + 0.20, 0.35, 1.2)
+    end
+
     local function parseEggPos(posVal)
         if typeof(posVal) == "Vector3" then return posVal end
         if type(posVal) ~= "string" then return nil end
@@ -3373,12 +3401,19 @@ do
 
     local function canDeliverBeforeBreak(eggName, eggPos, ownBaseplate)
         if not ownBaseplate or not eggPos then return true end
+        local isVolcano = isVolcanicEgg(eggName)
         local vertAbovePlot = eggPos.Y - ownBaseplate.Position.Y
-        if vertAbovePlot > 250 or vertAbovePlot < -100 then
-            return false
+        if isVolcano then
+            if vertAbovePlot > 1500 or vertAbovePlot < -200 then
+                return false
+            end
+        else
+            if vertAbovePlot > 250 or vertAbovePlot < -100 then
+                return false
+            end
         end
         local rarity = eggRarityMap[eggName] or "Common"
-        local breakSec = eggBreakTimers[rarity] or 20
+        local breakSec = eggBreakTimers[eggName] or eggBreakTimers[rarity] or (isVolcano and 38 or 20)
         local returnDest = getClosestPointOnBaseplate(ownBaseplate, eggPos)
         local returnDist = ((eggPos - returnDest) * Vector3.new(1, 0, 1)).Magnitude
         local _, _, hum = getCharacterParts()
@@ -3529,6 +3564,7 @@ do
         local reusableRemotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Reusable")
         local gameMessageRemote = reusableRemotes and reusableRemotes:FindFirstChild("GameMessage")
 
+        local targetEggName = nil
         if getCarriedEggCount() == 0 then
             pickup.Status = "Searching for world eggs..."
             if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
@@ -3544,11 +3580,33 @@ do
             end
 
             local eggName = targetEgg.Name
-            pickup.Status = "Moving to egg: " .. eggName
-            if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
-
+            targetEggName = eggName
+            local isVolcano = isVolcanicEgg(eggName)
             local destPos = (activeEntry and parseEggPos(activeEntry:GetAttribute("Position"))) or targetPart.Position
-            local reached = moveTo(destPos, 6.5)
+            local reached = false
+
+            if isVolcano then
+                local entPos, valPos = getVolcanoWaypoints()
+                local vDelay = getValidationDelay()
+
+                pickup.Status = "Mimicking volcanic entrance..."
+                if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+
+                moveTo(entPos, 6.0)
+                task.wait(vDelay)
+
+                moveTo(valPos, 6.0)
+                task.wait(vDelay)
+
+                pickup.Status = "Moving to egg: " .. eggName
+                if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+                reached = moveTo(destPos, 6.5)
+                task.wait(vDelay)
+            else
+                pickup.Status = "Moving to egg: " .. eggName
+                if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+                reached = moveTo(destPos, 6.5)
+            end
             if not reached then
                 if activeEntry then
                     unreachableEggs[activeEntry.Name] = os.clock() + 45
@@ -3623,6 +3681,10 @@ do
                         end
                         local dropEnds = tonumber(activeEntry:GetAttribute("DropEndsAt")) or 0
                         if hDist <= 14 and Workspace:GetServerTimeNow() >= dropEnds then
+                            local prompt = targetEgg and targetEgg:FindFirstChildOfClass("ProximityPrompt", true)
+                            if prompt and type(fireproximityprompt) == "function" then
+                                pcall(fireproximityprompt, prompt)
+                            end
                             pcall(function()
                                 pickupRemote:FireServer(activeEntry.Name)
                             end)
@@ -3684,6 +3746,20 @@ do
                     serverReturnedEgg = true
                 end
             end)
+        end
+
+        if isVolcanicEgg(carriedEggName) or isVolcanicEgg(targetEggName) then
+            local entPos, valPos = getVolcanoWaypoints()
+            local vDelay = getValidationDelay()
+
+            pickup.Status = "Mimicking volcanic exit door..."
+            if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
+
+            moveTo(valPos, 6.0)
+            task.wait(vDelay)
+
+            moveTo(entPos, 6.0)
+            task.wait(vDelay)
         end
 
         pickup.Status = "Returning to ranch..."
