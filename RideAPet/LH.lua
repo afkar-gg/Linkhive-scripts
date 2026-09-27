@@ -3479,9 +3479,9 @@ do
         pickup.Status = "Returning to ranch..."
         if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
 
-        local _, curRoot = getCharacterParts()
-        local returnPos = getClosestPointOnBaseplate(ownBaseplate, curRoot and curRoot.Position or ownBaseplate.Position)
-        local returned = moveTo(returnPos, 8.0)
+        local baseplateCenter = ownBaseplate.CFrame:PointToWorldSpace(Vector3.new(0, 0, 0))
+        local returnPos = Vector3.new(baseplateCenter.X, ownBaseplate.Position.Y + 3.0, baseplateCenter.Z)
+        local returned = moveTo(returnPos, 3.5)
         if not returned or pickup.Closed or (not pickup.Enabled and not forceOnce) then
             if depConn then depConn:Disconnect() end
             if msgConn then msgConn:Disconnect() end
@@ -3494,8 +3494,9 @@ do
         if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
 
         local claimedTool = nil
-        local claimDeadline = os.clock() + 3.5
+        local claimDeadline = os.clock() + 6.0
         local lastClaimFire = 0
+        local lastRepositionTime = 0
 
         while os.clock() < claimDeadline and not pickup.Closed and (pickup.Enabled or forceOnce) do
             claimedTool = findNewClaimedEggTool(beforeInvIds, carriedEggName)
@@ -3514,20 +3515,26 @@ do
                 break
             end
 
-            if claimRemote and os.clock() - lastClaimFire >= 0.3 then
+            if claimRemote and os.clock() - lastClaimFire >= 0.25 then
                 local _, rPart = getCharacterParts()
                 if rPart then
-                    local ids = {}
-                    for _, item in ipairs(bChildren) do
-                        if not item:GetAttribute("Delivering") then
+                    local distToCenter = (Vector3.new(rPart.Position.X, returnPos.Y, rPart.Position.Z) - returnPos).Magnitude
+                    if distToCenter > 4.5 and os.clock() - lastRepositionTime > 1.0 then
+                        lastRepositionTime = os.clock()
+                        moveTo(returnPos, 3.5)
+                        _, rPart = getCharacterParts()
+                    end
+                    if rPart then
+                        local ids = {}
+                        for _, item in ipairs(bChildren) do
                             table.insert(ids, item.Name)
                         end
-                    end
-                    if #ids > 0 then
-                        lastClaimFire = os.clock()
-                        pcall(function()
-                            claimRemote:FireServer(Workspace:GetServerTimeNow(), rPart.Position, ids)
-                        end)
+                        if #ids > 0 then
+                            lastClaimFire = os.clock()
+                            pcall(function()
+                                claimRemote:FireServer(Workspace:GetServerTimeNow(), rPart.Position, ids)
+                            end)
+                        end
                     end
                 end
             end
