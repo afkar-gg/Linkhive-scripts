@@ -49,87 +49,6 @@ local VirtualUser = game:GetService("VirtualUser")
 
 local LocalPlayer = Players.LocalPlayer
 
--- BAC bypass: intercept EggArrivalClaim/EggPickup fires and suppress BACInvalidated
-do
-    local _hookmetamethod = type(hookmetamethod) == "function" and hookmetamethod
-    local _getrawmetatable = type(getrawmetatable) == "function" and getrawmetatable
-    local _setreadonly = type(setreadonly) == "function" and setreadonly
-
-    if _hookmetamethod and _getrawmetatable then
-        local edr = nil
-        local edrLoaded = false
-
-        local function getEDR()
-            if edrLoaded then return edr end
-            edrLoaded = true
-            pcall(function()
-                edr = require(ReplicatedStorage:WaitForChild("GameServices", 5):WaitForChild("EggDeliveryRules", 5))
-            end)
-            return edr
-        end
-
-        local function getOwnBaseplate()
-            local plots = Workspace:FindFirstChild("Plots")
-            if not plots then return nil end
-            for _, plot in ipairs(plots:GetChildren()) do
-                local owner = plot:FindFirstChild("Data") and plot.Data:FindFirstChild("Owner")
-                if owner and owner.Value == LocalPlayer then
-                    return plot:FindFirstChild("Baseplate")
-                end
-            end
-            return nil
-        end
-
-        local origNamecall
-        origNamecall = _hookmetamethod(game, "__namecall", function(self, ...)
-            local method = namecallmethod()
-            if method == "FireServer" then
-                local name = typeof(self) == "Instance" and self.Name
-                if name == "EggArrivalClaim" then
-                    local args = { ... }
-                    local claimedPos = args[2]
-                    if typeof(claimedPos) == "Vector3" then
-                        local rules = getEDR()
-                        local bp = getOwnBaseplate()
-                        if rules and bp and not rules.Contains(bp, claimedPos) then
-                            return
-                        end
-                    end
-                elseif name == "EggPickup" then
-                    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                    local activeId = ...
-                    if hrp and type(activeId) == "string" then
-                        local activeEggs = ReplicatedStorage:FindFirstChild("ServerData") and ReplicatedStorage.ServerData:FindFirstChild("ActiveEggs")
-                        if activeEggs then
-                            local entry = activeEggs:FindFirstChild(activeId)
-                            if entry then
-                                local posStr = entry:GetAttribute("Position")
-                                local x, y, z = type(posStr) == "string" and posStr:match("([^,]+),%s*([^,]+),%s*([^,]+)")
-                                if x then
-                                    local eggPos = Vector3.new(tonumber(x), tonumber(y), tonumber(z))
-                                    local flatDist = ((eggPos - hrp.Position) * Vector3.new(1, 0, 1)).Magnitude
-                                    if flatDist > 18 then
-                                        return
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-            return origNamecall(self, ...)
-        end)
-
-        LocalPlayer:GetAttributeChangedSignal("BACInvalidated"):Connect(function()
-            if LocalPlayer:GetAttribute("BACInvalidated") == true then
-                task.defer(function()
-                    pcall(function() LocalPlayer:SetAttribute("BACInvalidated", nil) end)
-                end)
-            end
-        end)
-    end
-end
-
 local isfile = type(isfile) == "function" and isfile or function() return false end
 local readfile = type(readfile) == "function" and readfile or function() return "" end
 local writefile = type(writefile) == "function" and writefile or function() end
@@ -1142,6 +1061,10 @@ local function teleportToPlot()
         pcall(function() rem:FireServer() end)
         return true
     end
+    local basket = LocalPlayer:FindFirstChild("Basket")
+    if basket and #basket:GetChildren() > 0 then
+        return false
+    end
     local myPlot = findOwnPlot()
     if not myPlot then return false end
     local baseplate = myPlot:FindFirstChild("Baseplate")
@@ -1527,6 +1450,8 @@ do
         Value = { Min = 16, Max = 800, Default = 20 },
         Callback = function(val)
             movement.WalkSpeed = val
+            if val == 20 and not movement.WalkSpeedModified then return end
+            movement.WalkSpeedModified = (val ~= 20)
             local _, _, hum = getCharacterParts()
             local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
             if hum and (not isRiding or val > hum.WalkSpeed) then
@@ -1542,8 +1467,10 @@ do
         Value = { Min = 50, Max = 500, Default = 73 },
         Callback = function(val)
             movement.JumpPower = val
+            if val == 73 and not movement.JumpPowerModified then return end
+            movement.JumpPowerModified = (val ~= 73)
             local _, _, hum = getCharacterParts()
-            if hum and val ~= 73 then
+            if hum then
                 hum.UseJumpPower = true
                 hum.JumpPower = val
             end
@@ -1622,8 +1549,8 @@ do
         local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
         if hum and not isRiding then
             pcall(function()
-                hum.WalkSpeed = 20
-                hum.JumpPower = 73
+                if movement.WalkSpeedModified then hum.WalkSpeed = 20 end
+                if movement.JumpPowerModified then hum.JumpPower = 73 end
             end)
         end
         if LhEnv.LH_LocalMovement == movement then LhEnv.LH_LocalMovement = nil end
@@ -2385,6 +2312,25 @@ do
         end))
     end
 
+    local function hideVisualTree(group, rootInst, skipMountedPet)
+        local mountedModel = nil
+        if skipMountedPet then
+            local char = LocalPlayer.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            local joint = hrp and hrp:FindFirstChild("PetMountJoint")
+            mountedModel = joint and joint.Part1 and joint.Part1.Parent
+        end
+        for _, desc in ipairs(rootInst:GetDescendants()) do
+            if not (mountedModel and desc:IsDescendantOf(mountedModel)) then
+                if desc:IsA("BasePart") then
+                    setProp(group, desc, "LocalTransparencyModifier", 1)
+                elseif desc:IsA("Decal") or desc:IsA("Texture") then
+                    setProp(group, desc, "Transparency", 1)
+                end
+            end
+        end
+    end
+
     local function applyHidePets(enabled)
         perf.HidePets = enabled == true
         if not perf.HidePets then
@@ -2393,17 +2339,22 @@ do
         end
         for _, child in ipairs(Workspace:GetChildren()) do
             if PET_RENDER_NAMES[child.Name] then
-                hideInstance(groups.Pets, child)
+                hideVisualTree(groups.Pets, child, true)
+                table.insert(groups.Pets.Connections, child.DescendantAdded:Connect(function(desc)
+                    if perf.Closed or not perf.HidePets then return end
+                    local char = LocalPlayer.Character
+                    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                    local joint = hrp and hrp:FindFirstChild("PetMountJoint")
+                    local mountedModel = joint and joint.Part1 and joint.Part1.Parent
+                    if mountedModel and desc:IsDescendantOf(mountedModel) then return end
+                    if desc:IsA("BasePart") then
+                        setProp(groups.Pets, desc, "LocalTransparencyModifier", 1)
+                    elseif desc:IsA("Decal") or desc:IsA("Texture") then
+                        setProp(groups.Pets, desc, "Transparency", 1)
+                    end
+                end))
             end
         end
-        table.insert(groups.Pets.Connections, Workspace.ChildAdded:Connect(function(child)
-            if perf.Closed or not perf.HidePets then return end
-            if PET_RENDER_NAMES[child.Name] then
-                task.defer(function()
-                    if perf.HidePets then hideInstance(groups.Pets, child) end
-                end)
-            end
-        end))
     end
 
     local function applyHideMapDetail(enabled)
@@ -2414,25 +2365,17 @@ do
         end
         for _, child in ipairs(Workspace:GetChildren()) do
             if not PROTECTED_NAMES[child.Name] and isDecorativeName(child.Name) then
-                hideInstance(groups.MapDetail, child)
+                hideVisualTree(groups.MapDetail, child, false)
             end
         end
         local objects = Workspace:FindFirstChild("__OBJECTS")
         if objects then
             for _, child in ipairs(objects:GetChildren()) do
                 if isDecorativeName(child.Name) then
-                    hideInstance(groups.MapDetail, child)
+                    hideVisualTree(groups.MapDetail, child, false)
                 end
             end
         end
-        table.insert(groups.MapDetail.Connections, Workspace.ChildAdded:Connect(function(child)
-            if perf.Closed or not perf.HideMapDetail then return end
-            if not PROTECTED_NAMES[child.Name] and isDecorativeName(child.Name) then
-                task.defer(function()
-                    if perf.HideMapDetail then hideInstance(groups.MapDetail, child) end
-                end)
-            end
-        end))
     end
 
     local function isOtherCharacter(model)
@@ -2890,10 +2833,12 @@ do
         SortOrder = "Rarest First",
         WeightCondition = "Any Weight",
         TargetWeight = 1.0,
+        ReturningToRanch = false,
     }
 
     local petAgingMod = nil
     local mutationsMod = nil
+    local edrOrigContains = nil
     local unreachableEggs = {}
     local eggBreakTimers = {
         Common = 20,
@@ -2938,6 +2883,9 @@ do
             local rcgMod = gs and gs:FindFirstChild("RideCollisionGuard")
             local rcg = rcgMod and require(rcgMod)
             if type(rcg) == "table" then
+                if type(isreadonly) == "function" and type(setreadonly) == "function" and isreadonly(rcg) then
+                    pcall(setreadonly, rcg, false)
+                end
                 if type(rcg.Attach) == "function" then
                     if not rcg._lhOrigAttach then
                         rcg._lhOrigAttach = rcg.Attach
@@ -2963,6 +2911,27 @@ do
                     end
                 end
                 collisionGuardHooked = true
+            end
+        end)
+        pcall(function()
+            local gs = ReplicatedStorage:FindFirstChild("GameServices")
+            local edrMod = gs and gs:FindFirstChild("EggDeliveryRules")
+            local edr = edrMod and require(edrMod)
+            if type(edr) == "table" and type(edr.Contains) == "function" then
+                if type(isreadonly) == "function" and type(setreadonly) == "function" and isreadonly(edr) then
+                    pcall(setreadonly, edr, false)
+                end
+                if not edr._lhOrigContains then
+                    edr._lhOrigContains = edr.Contains
+                end
+                edrOrigContains = edr._lhOrigContains
+                edr.Contains = function(baseplate, pos)
+                    local p = LhEnv.LH_AutoPickup
+                    if p and not p.Closed and p.ReturningToRanch then
+                        return false
+                    end
+                    return edr._lhOrigContains(baseplate, pos)
+                end
             end
         end)
     end
@@ -3489,9 +3458,19 @@ do
 
                 if os.clock() >= holdWaitUntil then
                     if pickupRemote and activeEntry and activeEntry.Parent then
-                        pcall(function()
-                            pickupRemote:FireServer(activeEntry.Name)
-                        end)
+                        local _, curR = getCharacterParts()
+                        local hDist = curR and ((destPos - curR.Position) * Vector3.new(1, 0, 1)).Magnitude or 999
+                        if hDist > 14 then
+                            moveTo(destPos, 6.0)
+                            _, curR = getCharacterParts()
+                            hDist = curR and ((destPos - curR.Position) * Vector3.new(1, 0, 1)).Magnitude or 999
+                        end
+                        local dropEnds = tonumber(activeEntry:GetAttribute("DropEndsAt")) or 0
+                        if hDist <= 14 and Workspace:GetServerTimeNow() >= dropEnds then
+                            pcall(function()
+                                pickupRemote:FireServer(activeEntry.Name)
+                            end)
+                        end
                     end
                     holdWaitUntil = os.clock() + 0.5
                 end
@@ -3556,8 +3535,10 @@ do
 
         local baseplateCenter = ownBaseplate.CFrame:PointToWorldSpace(Vector3.new(0, 0, 0))
         local returnPos = Vector3.new(baseplateCenter.X, ownBaseplate.Position.Y + 3.0, baseplateCenter.Z)
+        pickup.ReturningToRanch = true
         local returned = moveTo(returnPos, 3.5)
         if not returned or pickup.Closed or (not pickup.Enabled and not forceOnce) then
+            pickup.ReturningToRanch = false
             if depConn then depConn:Disconnect() end
             if msgConn then msgConn:Disconnect() end
             pickup.Busy = false
@@ -3565,12 +3546,15 @@ do
             return
         end
 
+        task.wait(0.25)
+        pickup.ReturningToRanch = false
+
         pickup.Status = "Claiming egg from basket..."
         if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
 
         local claimedTool = nil
         local claimDeadline = os.clock() + 6.0
-        local lastClaimFire = 0
+        local lastClaimFire = os.clock() - 0.4
         local lastRepositionTime = 0
 
         while os.clock() < claimDeadline and not pickup.Closed and (pickup.Enabled or forceOnce) do
@@ -3590,19 +3574,22 @@ do
                 break
             end
 
-            if claimRemote and os.clock() - lastClaimFire >= 0.25 then
+            if claimRemote and os.clock() - lastClaimFire >= 1.0 then
                 local _, rPart = getCharacterParts()
                 if rPart then
                     local distToCenter = (Vector3.new(rPart.Position.X, returnPos.Y, rPart.Position.Z) - returnPos).Magnitude
                     if distToCenter > 4.5 and os.clock() - lastRepositionTime > 1.0 then
                         lastRepositionTime = os.clock()
                         moveTo(returnPos, 3.5)
+                        task.wait(0.2)
                         _, rPart = getCharacterParts()
                     end
-                    if rPart then
+                    if rPart and (not edrOrigContains or edrOrigContains(ownBaseplate, rPart.Position)) then
                         local ids = {}
                         for _, item in ipairs(bChildren) do
-                            table.insert(ids, item.Name)
+                            if not item:GetAttribute("Delivering") then
+                                table.insert(ids, item.Name)
+                            end
                         end
                         if #ids > 0 then
                             lastClaimFire = os.clock()
@@ -4865,6 +4852,12 @@ do
     end
 
     local function executePetSell()
+        local pickupState = LhEnv.LH_AutoPickup
+        local basket = LocalPlayer:FindFirstChild("Basket")
+        if (pickupState and (pickupState.Busy or pickupState.SingleCycleRunning)) or (basket and #basket:GetChildren() > 0) then
+            return
+        end
+
         local richie = Workspace:FindFirstChild("Stalls") and Workspace.Stalls:FindFirstChild("Sell") and Workspace.Stalls.Sell:FindFirstChild("Richie")
         local richieRoot = richie and richie:FindFirstChild("HumanoidRootPart")
         local prompt = richieRoot and richieRoot:FindFirstChildWhichIsA("ProximityPrompt")
@@ -5330,6 +5323,10 @@ do
                 end
             end)
         end
+        local shopStockRemote = remotes and remotes:FindFirstChild("ShopStock")
+        if shopStockRemote then
+            shopStockRemote:FireServer()
+        end
     end)
 
     local function getPlayerCash()
@@ -5366,13 +5363,6 @@ do
     end
 
     local function runPurchaseCycle()
-        local remotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game")
-        local shopStockRemote = remotes and remotes:FindFirstChild("ShopStock")
-        if shopStockRemote then
-            pcall(function() shopStockRemote:FireServer() end)
-        end
-        task.wait(0.2)
-
         local cash = getPlayerCash()
         if autoShop.BuyGearsEnabled then
             for gearName, enabled in pairs(autoShop.SelectedGears) do
@@ -5612,6 +5602,12 @@ do
     end
 
     local function executeFeedCycle()
+        local pickupState = LhEnv.LH_AutoPickup
+        local basket = LocalPlayer:FindFirstChild("Basket")
+        if (pickupState and (pickupState.Busy or pickupState.SingleCycleRunning)) or (basket and #basket:GetChildren() > 0) then
+            return false, "AutoPickup busy"
+        end
+
         local foodTools = getPlayerFoodTools()
         if #foodTools == 0 then
             autoFeed.Status = "No foods in inventory"
