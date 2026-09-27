@@ -1291,15 +1291,97 @@ do
         Closed = false,
         InstantPrompt = false,
         Input = { Forward = 0, Back = 0, Left = 0, Right = 0, Up = 0, Down = 0 },
+        PetTrack = nil,
+        PetTrackName = nil,
+        PetInstance = nil,
     }
+
+    local function getRiddenPet()
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local joint = hrp and hrp:FindFirstChild("PetMountJoint")
+        if joint and joint:IsA("Motor6D") and joint.Part1 then
+            return joint.Part1.Parent
+        end
+        return nil
+    end
+
+    local function stopPetTrack()
+        if movement.PetTrack then
+            pcall(function()
+                movement.PetTrack:Stop(0.2)
+                movement.PetTrack:Destroy()
+            end)
+            movement.PetTrack = nil
+            movement.PetTrackName = nil
+            movement.PetInstance = nil
+        end
+    end
+
+    local function updatePetFlightAnimation(pet, isMoving, flySpeed)
+        if not pet or not pet.Parent then
+            stopPetTrack()
+            return
+        end
+
+        local animController = pet:FindFirstChildOfClass("AnimationController")
+        local animator = animController and animController:FindFirstChildOfClass("Animator")
+        if not animator then
+            stopPetTrack()
+            return
+        end
+
+        if not isMoving then
+            if movement.PetTrack and movement.PetTrack.IsPlaying then
+                movement.PetTrack:Stop(0.2)
+            end
+            return
+        end
+
+        local anims = pet:FindFirstChild("Animations")
+        local moveAnim = anims and (anims:FindFirstChild("Fly") or anims:FindFirstChild("Run") or anims:FindFirstChild("Walk"))
+        if not moveAnim then
+            stopPetTrack()
+            return
+        end
+
+        if movement.PetInstance ~= pet or movement.PetTrackName ~= moveAnim.Name or not movement.PetTrack then
+            stopPetTrack()
+            local ok, track = pcall(function()
+                return animator:LoadAnimation(moveAnim)
+            end)
+            if ok and track then
+                track.Priority = Enum.AnimationPriority.Action4
+                track.Looped = true
+                movement.PetTrack = track
+                movement.PetTrackName = moveAnim.Name
+                movement.PetInstance = pet
+            end
+        end
+
+        if movement.PetTrack then
+            if not movement.PetTrack.IsPlaying then
+                movement.PetTrack:Play(0.15)
+            end
+            local speedMult = math.clamp(flySpeed / 60, 0.8, 3.5)
+            movement.PetTrack:AdjustSpeed(speedMult)
+        end
+    end
 
     local function destroyFlyBodies(restorePlatformStand)
         if movement.FlyVelocity then pcall(function() movement.FlyVelocity:Destroy() end) end
         if movement.FlyGyro then pcall(function() movement.FlyGyro:Destroy() end) end
+        stopPetTrack()
         if restorePlatformStand and movement.FlyHumanoid and movement.FlyHumanoid.Parent then
-            movement.FlyHumanoid.PlatformStand = movement.PreviousPlatformStand == true
-            if not movement.FlyHumanoid.PlatformStand then
+            local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
+            if isRiding then
+                movement.FlyHumanoid.PlatformStand = false
                 pcall(function() movement.FlyHumanoid:ChangeState(Enum.HumanoidStateType.Running) end)
+            else
+                movement.FlyHumanoid.PlatformStand = movement.PreviousPlatformStand == true
+                if not movement.FlyHumanoid.PlatformStand then
+                    pcall(function() movement.FlyHumanoid:ChangeState(Enum.HumanoidStateType.Running) end)
+                end
             end
         end
         movement.FlyVelocity = nil
@@ -1334,8 +1416,19 @@ do
             movement.FlyVelocity = velocity
             movement.FlyGyro = gyro
         end
-        humanoid.Sit = false
-        humanoid.PlatformStand = true
+
+        local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
+        if isRiding then
+            humanoid.PlatformStand = false
+            humanoid.Sit = false
+            if humanoid:GetState() ~= Enum.HumanoidStateType.Running then
+                pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.Running) end)
+            end
+        else
+            humanoid.Sit = false
+            humanoid.PlatformStand = true
+        end
+
         return movement.FlyVelocity, movement.FlyGyro
     end
 
@@ -1376,19 +1469,52 @@ do
             local velocity, gyro = ensureFlyBodies(root, humanoid)
             local camera = Workspace.CurrentCamera
             if not camera then return end
+
             local input = movement.Input
-            local forward = input.Forward - input.Back
-            local sideways = input.Right - input.Left
-            local vertical = input.Up - input.Down
-            local direction = camera.CFrame.LookVector * forward
-                + camera.CFrame.RightVector * sideways
-                + Vector3.yAxis * vertical
-            velocity.Velocity = direction.Magnitude > 0
-                and direction.Unit * movement.FlySpeed or Vector3.zero
+            local keyboardMoving = (input.Forward ~= 0 or input.Back ~= 0 or input.Left ~= 0 or input.Right ~= 0)
+
+            local forward, sideways, vertical
+            if keyboardMoving then
+                forward = input.Forward - input.Back
+                sideways = input.Right - input.Left
+                vertical = input.Up - input.Down
+            else
+                local moveDir = humanoid.MoveDirection
+                vertical = input.Up - input.Down
+                if moveDir.Magnitude > 0.05 then
+                    local camLook = camera.CFrame.LookVector
+                    local camRight = camera.CFrame.RightVector
+                    local flatLook = Vector3.new(camLook.X, 0, camLook.Z)
+                    flatLook = flatLook.Magnitude > 0.001 and flatLook.Unit or Vector3.zAxis
+                    local flatRight = Vector3.new(camRight.X, 0, camRight.Z)
+                    flatRight = flatRight.Magnitude > 0.001 and flatRight.Unit or Vector3.xAxis
+
+                    forward = moveDir:Dot(flatLook)
+                    sideways = moveDir:Dot(flatRight)
+                else
+                    forward = 0
+                    sideways = 0
+                end
+            end
+
+            local direction = (camera.CFrame.LookVector * forward)
+                + (camera.CFrame.RightVector * sideways)
+                + (Vector3.yAxis * vertical)
+
+            local isMoving = direction.Magnitude > 0.05
+            velocity.Velocity = isMoving and direction.Unit * movement.FlySpeed or Vector3.zero
             gyro.CFrame = CFrame.lookAt(root.Position, root.Position + camera.CFrame.LookVector)
+
+            local riddenPet = getRiddenPet()
+            if riddenPet then
+                updatePetFlightAnimation(riddenPet, isMoving, movement.FlySpeed)
+            else
+                stopPetTrack()
+            end
             return
         end
 
+        stopPetTrack()
         destroyFlyBodies(true)
         local isRiding = LocalPlayer:GetAttribute("IsRiding") == true
         if movement.WalkSpeed and movement.WalkSpeed > 20 and (not isRiding or movement.WalkSpeed > humanoid.WalkSpeed) and humanoid.WalkSpeed ~= movement.WalkSpeed then
@@ -1405,6 +1531,14 @@ do
         local char = LocalPlayer.Character
         if char then
             for _, p in ipairs(char:GetDescendants()) do
+                if p:IsA("BasePart") and p.CanCollide then
+                    p.CanCollide = false
+                end
+            end
+        end
+        local pet = getRiddenPet()
+        if pet then
+            for _, p in ipairs(pet:GetDescendants()) do
                 if p:IsA("BasePart") and p.CanCollide then
                     p.CanCollide = false
                 end
