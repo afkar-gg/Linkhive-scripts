@@ -3148,16 +3148,122 @@ do
         return reached
     end
 
-    local function tweenTo(targetPos, _speed)
-        return walkToTarget(targetPos, 6.5)
+    local function tweenTo(targetPos, speed, arrivalRadius)
+        ensureMountedFastestPet()
+        local _, root, humanoid = getCharacterParts()
+        if not root or not humanoid or humanoid.Health <= 0 then return false end
+
+        local radius = tonumber(arrivalRadius) or 6.5
+        local dest = targetPos + Vector3.new(0, 3, 0)
+        local startPos = root.Position
+        local totalDist = (dest - startPos).Magnitude
+
+        if totalDist <= radius then
+            return true
+        end
+
+        local spd = tonumber(speed) or tonumber(pickup.TweenSpeed) or 240
+        spd = math.clamp(spd, 40, 500)
+        local duration = math.max(totalDist / spd, 0.1)
+
+        local activeControl = { Cancelled = false }
+        function activeControl:Cancel()
+            self.Cancelled = true
+        end
+        pickup.ActiveTween = activeControl
+
+        local noclipConn = nil
+        noclipConn = RunService.Stepped:Connect(function()
+            local c = LocalPlayer.Character
+            if c then
+                for _, part in ipairs(c:GetDescendants()) do
+                    if part:IsA("BasePart") and part.CanCollide then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end)
+
+        local startTime = os.clock()
+        local reached = false
+
+        while not activeControl.Cancelled and not pickup.Closed and (pickup.Enabled or pickup.SingleCycleRunning) do
+            _, root, humanoid = getCharacterParts()
+            if not root or not humanoid or humanoid.Health <= 0 then
+                break
+            end
+
+            local elapsed = os.clock() - startTime
+            local alpha = math.clamp(elapsed / duration, 0, 1)
+
+            local currentPos = startPos:Lerp(dest, alpha)
+            root.CFrame = CFrame.new(currentPos)
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end)
+
+            if (root.Position - dest).Magnitude <= radius or alpha >= 1 then
+                reached = true
+                break
+            end
+
+            RunService.Heartbeat:Wait()
+        end
+
+        if noclipConn then
+            noclipConn:Disconnect()
+            noclipConn = nil
+        end
+
+        if root then
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+
+        if pickup.ActiveTween == activeControl then
+            pickup.ActiveTween = nil
+        end
+
+        return reached
     end
 
-    local function teleportTo(pos)
-        return walkToTarget(pos, 6.5)
+    local function teleportTo(pos, arrivalRadius)
+        ensureMountedFastestPet()
+        local _, root, humanoid = getCharacterParts()
+        if not root or not humanoid or humanoid.Health <= 0 then return false end
+
+        local radius = tonumber(arrivalRadius) or 6.5
+        local dest = pos + Vector3.new(0, 3, 0)
+        root.CFrame = CFrame.new(dest)
+        pcall(function()
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end)
+        task.wait(0.4)
+
+        _, root, humanoid = getCharacterParts()
+        if root then
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end)
+            return (root.Position - dest).Magnitude <= math.max(radius, 14)
+        end
+        return false
     end
 
     local function moveTo(pos, arrivalRadius)
-        return walkToTarget(pos, arrivalRadius or 6.5)
+        local mode = pickup.MovementMode or "Tween"
+        if mode == "Instant Teleport" then
+            return teleportTo(pos, arrivalRadius)
+        elseif mode == "Tween" then
+            return tweenTo(pos, pickup.TweenSpeed, arrivalRadius)
+        else
+            return walkToTarget(pos, arrivalRadius)
+        end
     end
 
     local function parseEggPos(posVal)
@@ -3238,7 +3344,7 @@ do
     local function canDeliverBeforeBreak(eggName, eggPos, ownBaseplate)
         if not ownBaseplate or not eggPos then return true end
         local vertAbovePlot = eggPos.Y - ownBaseplate.Position.Y
-        if vertAbovePlot > 55 or vertAbovePlot < -35 then
+        if vertAbovePlot > 250 or vertAbovePlot < -100 then
             return false
         end
         local rarity = eggRarityMap[eggName] or "Common"
@@ -3248,8 +3354,18 @@ do
         local _, _, hum = getCharacterParts()
         local currentSpd = (hum and hum.WalkSpeed) or 20
         local _, bestPetSpd = findFastestPetTool()
-        local effectiveSpd = math.max(currentSpd, pickup.AutoMountPet and bestPetSpd or 20, 20) * 0.88
-        local neededSec = returnDist / math.max(effectiveSpd, 18)
+        local effectiveSpd = math.max(currentSpd, pickup.AutoMountPet and bestPetSpd or 20, 20)
+
+        local mode = pickup.MovementMode or "Tween"
+        local travelSpd = 240
+        if mode == "Instant Teleport" then
+            travelSpd = 500
+        elseif mode == "Tween" then
+            travelSpd = math.max(pickup.TweenSpeed or 240, effectiveSpd)
+        else
+            travelSpd = effectiveSpd * 0.88
+        end
+        local neededSec = returnDist / math.max(travelSpd, 18)
         return neededSec <= (breakSec - 1.5)
     end
 
@@ -3428,7 +3544,7 @@ do
                 end
             end
 
-            task.wait(0.12)
+            task.wait(0.35)
 
             pickup.Status = "Picking up: " .. eggName
             if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
@@ -3556,7 +3672,7 @@ do
             return
         end
 
-        task.wait(0.25)
+        task.wait(0.35)
         pickup.ReturningToRanch = false
 
         pickup.Status = "Claiming egg from basket..."
@@ -3616,7 +3732,7 @@ do
         if depConn then depConn:Disconnect() end
         if msgConn then msgConn:Disconnect() end
 
-        if (claimedTool or depositedByServer) and not pickup.Closed and (pickup.Enabled or forceOnce) then
+        if (claimedTool or depositedByServer or (getCarriedEggCount() == 0 and not serverReturnedEgg)) and not pickup.Closed and (pickup.Enabled or forceOnce) then
             pickup.EggsPickedUp = pickup.EggsPickedUp + 1
             pickup.Status = "Delivered " .. carriedEggName .. "!"
             if pickup.StatusLabel then
