@@ -49,6 +49,87 @@ local VirtualUser = game:GetService("VirtualUser")
 
 local LocalPlayer = Players.LocalPlayer
 
+-- BAC bypass: intercept EggArrivalClaim/EggPickup fires and suppress BACInvalidated
+do
+    local _hookmetamethod = type(hookmetamethod) == "function" and hookmetamethod
+    local _getrawmetatable = type(getrawmetatable) == "function" and getrawmetatable
+    local _setreadonly = type(setreadonly) == "function" and setreadonly
+
+    if _hookmetamethod and _getrawmetatable then
+        local edr = nil
+        local edrLoaded = false
+
+        local function getEDR()
+            if edrLoaded then return edr end
+            edrLoaded = true
+            pcall(function()
+                edr = require(ReplicatedStorage:WaitForChild("GameServices", 5):WaitForChild("EggDeliveryRules", 5))
+            end)
+            return edr
+        end
+
+        local function getOwnBaseplate()
+            local plots = Workspace:FindFirstChild("Plots")
+            if not plots then return nil end
+            for _, plot in ipairs(plots:GetChildren()) do
+                local owner = plot:FindFirstChild("Data") and plot.Data:FindFirstChild("Owner")
+                if owner and owner.Value == LocalPlayer then
+                    return plot:FindFirstChild("Baseplate")
+                end
+            end
+            return nil
+        end
+
+        local origNamecall
+        origNamecall = _hookmetamethod(game, "__namecall", function(self, ...)
+            local method = namecallmethod()
+            if method == "FireServer" then
+                local name = typeof(self) == "Instance" and self.Name
+                if name == "EggArrivalClaim" then
+                    local args = { ... }
+                    local claimedPos = args[2]
+                    if typeof(claimedPos) == "Vector3" then
+                        local rules = getEDR()
+                        local bp = getOwnBaseplate()
+                        if rules and bp and not rules.Contains(bp, claimedPos) then
+                            return
+                        end
+                    end
+                elseif name == "EggPickup" then
+                    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    local activeId = ...
+                    if hrp and type(activeId) == "string" then
+                        local activeEggs = ReplicatedStorage:FindFirstChild("ServerData") and ReplicatedStorage.ServerData:FindFirstChild("ActiveEggs")
+                        if activeEggs then
+                            local entry = activeEggs:FindFirstChild(activeId)
+                            if entry then
+                                local posStr = entry:GetAttribute("Position")
+                                local x, y, z = type(posStr) == "string" and posStr:match("([^,]+),%s*([^,]+),%s*([^,]+)")
+                                if x then
+                                    local eggPos = Vector3.new(tonumber(x), tonumber(y), tonumber(z))
+                                    local flatDist = ((eggPos - hrp.Position) * Vector3.new(1, 0, 1)).Magnitude
+                                    if flatDist > 18 then
+                                        return
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+            return origNamecall(self, ...)
+        end)
+
+        LocalPlayer:GetAttributeChangedSignal("BACInvalidated"):Connect(function()
+            if LocalPlayer:GetAttribute("BACInvalidated") == true then
+                task.defer(function()
+                    pcall(function() LocalPlayer:SetAttribute("BACInvalidated", nil) end)
+                end)
+            end
+        end)
+    end
+end
+
 local isfile = type(isfile) == "function" and isfile or function() return false end
 local readfile = type(readfile) == "function" and readfile or function() return "" end
 local writefile = type(writefile) == "function" and writefile or function() end
