@@ -34,6 +34,7 @@ if LhEnv.LH_Running then
     if type(LhEnv.LH_PerformanceCleanup) == "function" then pcall(LhEnv.LH_PerformanceCleanup) end
     if type(LhEnv.LH_AntiCleanup) == "function" then pcall(LhEnv.LH_AntiCleanup) end
     if type(LhEnv.LH_MiscCleanup) == "function" then pcall(LhEnv.LH_MiscCleanup) end
+    if type(LhEnv.LH_WebhookCleanup) == "function" then pcall(LhEnv.LH_WebhookCleanup) end
     if type(LhEnv.LH_WindowCleanup) == "function" then pcall(LhEnv.LH_WindowCleanup) end
 end
 LhEnv.LH_Running = true
@@ -452,6 +453,8 @@ task.wait(UI_BUILD_DELAY)
 local MiscTab = FeaturesSection:Tab({ Title = "Misc", Icon = "boxes" })
 task.wait(UI_BUILD_DELAY)
 local LocalPlayerTab = FeaturesSection:Tab({ Title = "Local", Icon = "user" })
+task.wait(UI_BUILD_DELAY)
+local WebhookTab = FeaturesSection:Tab({ Title = "Webhook", Icon = "bell" })
 task.wait(UI_BUILD_DELAY)
 
 Window:Divider()
@@ -6318,6 +6321,516 @@ do
         autoFeed.Closed = true
         autoFeed.Enabled = false
         if LhEnv.LH_AutoFeed == autoFeed then LhEnv.LH_AutoFeed = nil end
+    end)
+end
+task.wait(UI_BUILD_DELAY)
+
+do
+    local WEBHOOK_CONFIG_FILE = DATA_FOLDER .. "/WebhookConfig.json"
+
+    local webhookState = {
+        Enabled = false,
+        Url = "",
+        UserId = "",
+        PingMode = "None",
+        NotifyEggs = true,
+        NotifyRadars = true,
+        NotifyFoods = true,
+        NotifyTools = true,
+        SelectedEggs = { ["All Eggs"] = true },
+        SelectedEggRarities = { ["All Rarities"] = true },
+        SelectedRadars = { ["All Radars"] = true },
+        SelectedFoods = { ["All Foods"] = true },
+        MinEggWeight = 0,
+    }
+
+    local savedCfg = ReadJson(WEBHOOK_CONFIG_FILE, nil)
+    if type(savedCfg) == "table" then
+        for k, v in pairs(savedCfg) do
+            webhookState[k] = v
+        end
+    end
+
+    local saveWebhookConfig = MV_OMIT(function()
+        WriteJson(WEBHOOK_CONFIG_FILE, webhookState)
+    end)
+
+    local radarNamesList = {
+        "All Radars",
+        "Advanced Radar",
+        "Jewel Radar",
+        "Royal Radar",
+        "Magic Radar",
+        "Angelic Radar",
+        "Eternal Radar",
+    }
+
+    local foodNamesList = {
+        "All Foods",
+        "Grass",
+        "Bone",
+        "Meat",
+        "Magic Apple",
+        "Dragonfruit",
+    }
+
+    local sendDiscordWebhook = MV_OMIT(function(payload)
+        local url = string.gsub(webhookState.Url or "", "^%s*(.-)%s*$", "%1")
+        if url == "" then return false, "Webhook URL is empty" end
+        if not (url:find("^https://.*discord.*%.com/api/webhooks/") or url:find("^https://discordapp%.com/api/webhooks/")) then
+            return false, "Invalid Discord webhook URL"
+        end
+        if not httpRequest then return false, "HTTP request function unavailable" end
+
+        local encOk, bodyStr = pcall(HttpService.JSONEncode, HttpService, payload)
+        if not encOk or not bodyStr then return false, "JSON encode failed" end
+
+        local reqOk, reqRes = pcall(httpRequest, {
+            Url = url,
+            Method = "POST",
+            Headers = { ["Content-Type"] = "application/json" },
+            Body = bodyStr,
+        })
+        if not reqOk then return false, "Request error: " .. tostring(reqRes) end
+        local status = reqRes and (reqRes.StatusCode or reqRes.Status)
+        if status and status >= 200 and status < 300 then
+            return true, "Success"
+        else
+            return false, "Discord returned code " .. tostring(status)
+        end
+    end)
+
+    local formatDiscordMessage = MV_OMIT(function(itemData)
+        local pingContent = nil
+        if webhookState.PingMode == "User ID" and webhookState.UserId and webhookState.UserId ~= "" then
+            pingContent = string.format("<@%s>", webhookState.UserId)
+        elseif webhookState.PingMode == "@here" then
+            pingContent = "@here"
+        elseif webhookState.PingMode == "@everyone" then
+            pingContent = "@everyone"
+        end
+
+        local fields = {
+            { name = "Item Name", value = string.format("`%s`", itemData.name or "Unknown"), inline = true },
+            { name = "Category", value = string.format("`%s`", itemData.category or "Item"), inline = true },
+        }
+
+        if itemData.rarity then
+            table.insert(fields, { name = "Rarity", value = string.format("`%s`", tostring(itemData.rarity)), inline = true })
+        end
+        if itemData.weight then
+            table.insert(fields, { name = "Weight", value = string.format("`%.2f`", tonumber(itemData.weight) or 1.0), inline = true })
+        end
+
+        local playerName = LocalPlayer and LocalPlayer.Name or "Unknown"
+        local playerDisplayName = LocalPlayer and LocalPlayer.DisplayName or playerName
+        table.insert(fields, { name = "Player", value = string.format("%s (`%s`)", playerDisplayName, playerName), inline = false })
+
+        local payload = {
+            username = "Linkhive — Ride A Pet",
+            avatar_url = "https://raw.githubusercontent.com/afkar-gg/sc/refs/heads/main/Linkhive/icon.png",
+            embeds = {
+                {
+                    title = "Item Acquired!",
+                    description = string.format("Acquired **%s** (%s)", itemData.name or "Item", itemData.category or "Item"),
+                    color = 16429844,
+                    fields = fields,
+                    footer = {
+                        text = "Linkhive Ride A Pet Automation",
+                    },
+                    timestamp = DateTime.now():ToIsoDate(),
+                }
+            }
+        }
+        if pingContent then
+            payload.content = pingContent
+        end
+        return payload
+    end)
+
+    local dispatchItemWebhook = MV_OMIT(function(itemData)
+        if not webhookState.Enabled then return end
+        local payload = formatDiscordMessage(itemData)
+        task.spawn(MV_OMIT(function()
+            sendDiscordWebhook(payload)
+        end))
+    end)
+
+    local seenItemInstances = setmetatable({}, { __mode = "k" })
+    local isInitializing = true
+
+    local categorizeTool = MV_OMIT(function(tool)
+        if not (tool and tool:IsA("Tool")) then return nil end
+
+        local rawName = tool.Name or ""
+        local eggInvId = tool:GetAttribute("EggInventoryId")
+        local eggAttr = tool:GetAttribute("EggName")
+
+        if eggInvId or eggAttr or rawName:find("Egg", 1, true) then
+            local eggName = eggAttr or rawName
+            local baseName = eggName:match("^(.-)%s*%[") or eggName
+            baseName = baseName:gsub("%s*Egg$", "") .. " Egg"
+            local rarity = eggRarityMap and (eggRarityMap[baseName] or eggRarityMap[eggName]) or "Common"
+            local weight = tonumber(tool:GetAttribute("Weight")) or 1.0
+            return {
+                category = "Egg",
+                name = baseName,
+                rawName = rawName,
+                rarity = rarity,
+                weight = weight,
+            }
+        end
+
+        for _, radarName in ipairs(radarNamesList) do
+            if radarName ~= "All Radars" and (rawName == radarName or rawName:find(radarName, 1, true)) then
+                return {
+                    category = "Radar",
+                    name = rawName,
+                }
+            end
+        end
+        if rawName:find("Radar", 1, true) then
+            return {
+                category = "Radar",
+                name = rawName,
+            }
+        end
+
+        for _, foodName in ipairs(foodNamesList) do
+            if foodName ~= "All Foods" and (rawName == foodName or rawName:find(foodName, 1, true)) then
+                return {
+                    category = "Food",
+                    name = rawName,
+                }
+            end
+        end
+        if tool:HasTag("Food") or (FoodsData and FoodsData[rawName]) then
+            return {
+                category = "Food",
+                name = rawName,
+            }
+        end
+
+        return {
+            category = "Tool",
+            name = rawName,
+        }
+    end)
+
+    local checkAndNotifyTool = MV_OMIT(function(tool)
+        if not (tool and tool:IsA("Tool")) then return end
+        if seenItemInstances[tool] then return end
+        seenItemInstances[tool] = true
+
+        if isInitializing then return end
+
+        local itemData = categorizeTool(tool)
+        if not itemData then return end
+
+        if itemData.category == "Egg" then
+            if not webhookState.NotifyEggs then return end
+            if not webhookState.SelectedEggs["All Eggs"] and not webhookState.SelectedEggs[itemData.name] and not webhookState.SelectedEggs[itemData.rawName] then
+                return
+            end
+            if not webhookState.SelectedEggRarities["All Rarities"] and not webhookState.SelectedEggRarities[itemData.rarity] then
+                return
+            end
+            if (webhookState.MinEggWeight or 0) > 0 and (itemData.weight or 0) < webhookState.MinEggWeight then
+                return
+            end
+            dispatchItemWebhook(itemData)
+        elseif itemData.category == "Radar" then
+            if not webhookState.NotifyRadars then return end
+            if not webhookState.SelectedRadars["All Radars"] and not webhookState.SelectedRadars[itemData.name] then
+                return
+            end
+            dispatchItemWebhook(itemData)
+        elseif itemData.category == "Food" then
+            if not webhookState.NotifyFoods then return end
+            if not webhookState.SelectedFoods["All Foods"] and not webhookState.SelectedFoods[itemData.name] then
+                return
+            end
+            dispatchItemWebhook(itemData)
+        elseif itemData.category == "Tool" then
+            if not webhookState.NotifyTools then return end
+            dispatchItemWebhook(itemData)
+        end
+    end)
+
+    local connections = {}
+
+    local bindContainer = MV_OMIT(function(container)
+        if not container then return end
+        for _, child in ipairs(container:GetChildren()) do
+            if child:IsA("Tool") then
+                seenItemInstances[child] = true
+            end
+        end
+        local conn = container.ChildAdded:Connect(MV_OMIT(function(child)
+            task.defer(MV_OMIT(function()
+                checkAndNotifyTool(child)
+            end))
+        end))
+        table.insert(connections, conn)
+    end)
+
+    local setupInventoryListeners = MV_OMIT(function()
+        for _, conn in ipairs(connections) do
+            pcall(function() conn:Disconnect() end)
+        end
+        table.clear(connections)
+
+        local bp = LocalPlayer:FindFirstChild("Backpack")
+        if bp then bindContainer(bp) end
+
+        if LocalPlayer.Character then
+            bindContainer(LocalPlayer.Character)
+        end
+
+        local charConn = LocalPlayer.CharacterAdded:Connect(MV_OMIT(function(char)
+            task.wait(0.2)
+            bindContainer(char)
+            local freshBp = LocalPlayer:FindFirstChild("Backpack")
+            if freshBp then bindContainer(freshBp) end
+        end))
+        table.insert(connections, charConn)
+    end)
+
+    setupInventoryListeners()
+    task.delay(1.5, MV_OMIT(function()
+        isInitializing = false
+    end))
+
+    local settingsSection = WebhookTab:Section({
+        Title = "Discord Webhook Settings",
+        Icon = "settings",
+        Box = true,
+        BoxBorder = true,
+        Opened = true,
+    })
+
+    settingsSection:Input({
+        Title = "Webhook URL",
+        Placeholder = "https://discord.com/api/webhooks/...",
+        Value = webhookState.Url or "",
+        Callback = MV_OMIT(function(val)
+            webhookState.Url = val or ""
+            saveWebhookConfig()
+        end),
+    })
+
+    settingsSection:Dropdown({
+        Title = "Ping Mode",
+        Values = { "None", "User ID", "@here", "@everyone" },
+        Value = webhookState.PingMode or "None",
+        Callback = MV_OMIT(function(val)
+            webhookState.PingMode = val or "None"
+            saveWebhookConfig()
+        end),
+    })
+
+    settingsSection:Input({
+        Title = "Discord User ID (Optional Ping)",
+        Placeholder = "Enter Discord User ID for <@id>",
+        Value = webhookState.UserId or "",
+        Callback = MV_OMIT(function(val)
+            webhookState.UserId = val or ""
+            saveWebhookConfig()
+        end),
+    })
+
+    settingsSection:Toggle({
+        Title = "Enable Notifications",
+        Value = webhookState.Enabled or false,
+        Callback = MV_OMIT(function(val)
+            webhookState.Enabled = val
+            saveWebhookConfig()
+        end),
+    })
+
+    settingsSection:Button({
+        Title = "Test Webhook",
+        Icon = "send",
+        Callback = MV_OMIT(function()
+            local testData = {
+                category = "Test",
+                name = "Test Notification",
+                rarity = "Legendary",
+                weight = 13.37,
+            }
+            local payload = formatDiscordMessage(testData)
+            task.spawn(MV_OMIT(function()
+                local ok, err = sendDiscordWebhook(payload)
+                if ok then
+                    Notify("Webhook", "Test webhook sent successfully!", "check", 4)
+                else
+                    Notify("Webhook", "Failed: " .. tostring(err), "triangle-alert", 5)
+                end
+            end))
+        end),
+    })
+    task.wait(UI_BUILD_DELAY)
+
+    local filterSection = WebhookTab:Section({
+        Title = "Item Filters",
+        Icon = "filter",
+        Box = true,
+        BoxBorder = true,
+        Opened = true,
+    })
+
+    filterSection:Toggle({
+        Title = "Notify on Eggs",
+        Value = webhookState.NotifyEggs,
+        Callback = MV_OMIT(function(val)
+            webhookState.NotifyEggs = val
+            saveWebhookConfig()
+        end),
+    })
+
+    local initialEggSelection = {}
+    for k, v in pairs(webhookState.SelectedEggs or {}) do
+        if v then table.insert(initialEggSelection, k) end
+    end
+    if #initialEggSelection == 0 then initialEggSelection = { "All Eggs" } end
+
+    filterSection:Dropdown({
+        Title = "Egg Types Filter",
+        Values = eggTypes,
+        Value = initialEggSelection,
+        Multi = true,
+        AllowNone = true,
+        Callback = MV_OMIT(function(val)
+            local map = {}
+            if type(val) == "table" then
+                for _, item in ipairs(val) do map[item] = true end
+            elseif type(val) == "string" and val ~= "" then
+                map[val] = true
+            end
+            if next(map) == nil then map["All Eggs"] = true end
+            webhookState.SelectedEggs = map
+            saveWebhookConfig()
+        end),
+    })
+
+    local initialRaritySelection = {}
+    for k, v in pairs(webhookState.SelectedEggRarities or {}) do
+        if v then table.insert(initialRaritySelection, k) end
+    end
+    if #initialRaritySelection == 0 then initialRaritySelection = { "All Rarities" } end
+
+    filterSection:Dropdown({
+        Title = "Egg Rarities Filter",
+        Values = eggRarities,
+        Value = initialRaritySelection,
+        Multi = true,
+        AllowNone = true,
+        Callback = MV_OMIT(function(val)
+            local map = {}
+            if type(val) == "table" then
+                for _, item in ipairs(val) do map[item] = true end
+            elseif type(val) == "string" and val ~= "" then
+                map[val] = true
+            end
+            if next(map) == nil then map["All Rarities"] = true end
+            webhookState.SelectedEggRarities = map
+            saveWebhookConfig()
+        end),
+    })
+
+    filterSection:Slider({
+        Title = "Min Egg Weight",
+        Step = 1,
+        Value = { Min = 0, Max = 100, Default = tonumber(webhookState.MinEggWeight) or 0 },
+        Callback = MV_OMIT(function(val)
+            webhookState.MinEggWeight = tonumber(val) or 0
+            saveWebhookConfig()
+        end),
+    })
+
+    filterSection:Toggle({
+        Title = "Notify on Radars",
+        Value = webhookState.NotifyRadars,
+        Callback = MV_OMIT(function(val)
+            webhookState.NotifyRadars = val
+            saveWebhookConfig()
+        end),
+    })
+
+    local initialRadarSelection = {}
+    for k, v in pairs(webhookState.SelectedRadars or {}) do
+        if v then table.insert(initialRadarSelection, k) end
+    end
+    if #initialRadarSelection == 0 then initialRadarSelection = { "All Radars" } end
+
+    filterSection:Dropdown({
+        Title = "Radar Filter",
+        Values = radarNamesList,
+        Value = initialRadarSelection,
+        Multi = true,
+        AllowNone = true,
+        Callback = MV_OMIT(function(val)
+            local map = {}
+            if type(val) == "table" then
+                for _, item in ipairs(val) do map[item] = true end
+            elseif type(val) == "string" and val ~= "" then
+                map[val] = true
+            end
+            if next(map) == nil then map["All Radars"] = true end
+            webhookState.SelectedRadars = map
+            saveWebhookConfig()
+        end),
+    })
+
+    filterSection:Toggle({
+        Title = "Notify on Foods",
+        Value = webhookState.NotifyFoods,
+        Callback = MV_OMIT(function(val)
+            webhookState.NotifyFoods = val
+            saveWebhookConfig()
+        end),
+    })
+
+    local initialFoodSelection = {}
+    for k, v in pairs(webhookState.SelectedFoods or {}) do
+        if v then table.insert(initialFoodSelection, k) end
+    end
+    if #initialFoodSelection == 0 then initialFoodSelection = { "All Foods" } end
+
+    filterSection:Dropdown({
+        Title = "Food Filter",
+        Values = foodNamesList,
+        Value = initialFoodSelection,
+        Multi = true,
+        AllowNone = true,
+        Callback = MV_OMIT(function(val)
+            local map = {}
+            if type(val) == "table" then
+                for _, item in ipairs(val) do map[item] = true end
+            elseif type(val) == "string" and val ~= "" then
+                map[val] = true
+            end
+            if next(map) == nil then map["All Foods"] = true end
+            webhookState.SelectedFoods = map
+            saveWebhookConfig()
+        end),
+    })
+
+    filterSection:Toggle({
+        Title = "Notify on Other Tools",
+        Value = webhookState.NotifyTools,
+        Callback = MV_OMIT(function(val)
+            webhookState.NotifyTools = val
+            saveWebhookConfig()
+        end),
+    })
+
+    LhEnv.LH_WebhookCleanup = MV_OMIT(function()
+        for _, conn in ipairs(connections) do
+            pcall(function() conn:Disconnect() end)
+        end
+        table.clear(connections)
+        table.clear(seenItemInstances)
     end)
 end
 task.wait(UI_BUILD_DELAY)
