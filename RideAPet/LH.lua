@@ -3533,7 +3533,7 @@ do
         return Vector3.new(worldPos.X, baseplate.Position.Y + 3.0, worldPos.Z)
     end
 
-    local function canDeliverBeforeBreak(eggName, eggPos, ownBaseplate)
+    local function canDeliverBeforeBreak(eggName, eggPos, ownBaseplate, precalculatedSpeed)
         if not ownBaseplate or not eggPos then return true end
         local isVolcano = isVolcanicEgg(eggName)
         local vertAbovePlot = eggPos.Y - ownBaseplate.Position.Y
@@ -3550,10 +3550,16 @@ do
         local breakSec = eggBreakTimers[eggName] or eggBreakTimers[rarity] or (isVolcano and 38 or 20)
         local returnDest = getClosestPointOnBaseplate(ownBaseplate, eggPos)
         local returnDist = ((eggPos - returnDest) * Vector3.new(1, 0, 1)).Magnitude
-        local _, _, hum = getCharacterParts()
-        local currentSpd = (hum and hum.WalkSpeed) or 20
-        local _, bestPetSpd = findFastestPetTool()
-        local effectiveSpd = math.max(currentSpd, pickup.AutoMountPet and bestPetSpd or 20, 20)
+
+        local effectiveSpd
+        if precalculatedSpeed then
+            effectiveSpd = precalculatedSpeed
+        else
+            local _, _, hum = getCharacterParts()
+            local currentSpd = (hum and hum.WalkSpeed) or 20
+            local _, bestPetSpd = findFastestPetTool()
+            effectiveSpd = math.max(currentSpd, pickup.AutoMountPet and bestPetSpd or 20, 20)
+        end
 
         local mode = pickup.MovementMode or "Tween"
         local travelSpd = 240
@@ -3574,20 +3580,77 @@ do
         local eggs = re:GetChildren()
         if #eggs == 0 then return nil, nil, nil end
 
-        local _, root = getCharacterParts()
+        local _, root, hum = getCharacterParts()
         local candidates = {}
         local activeEggsFolder = ReplicatedStorage:FindFirstChild("ServerData") and ReplicatedStorage.ServerData:FindFirstChild("ActiveEggs")
         local now = os.clock()
+
+        local _, bestPetSpd = findFastestPetTool()
+        local currentSpd = (hum and hum.WalkSpeed) or 20
+        local precomputedSpeed = math.max(currentSpd, pickup.AutoMountPet and bestPetSpd or 20, 20)
+
+        local activeByEggName = nil
+        if activeEggsFolder then
+            activeByEggName = {}
+            for _, active in ipairs(activeEggsFolder:GetChildren()) do
+                local expireAt = unreachableEggs[active.Name]
+                if not expireAt or now >= expireAt then
+                    if isServerEggAvailable(active) then
+                        local eggName = active:GetAttribute("Egg")
+                        if eggName then
+                            local pos = parseEggPos(active:GetAttribute("Position"))
+                            if pos then
+                                local list = activeByEggName[eggName]
+                                if not list then
+                                    list = {}
+                                    activeByEggName[eggName] = list
+                                end
+                                table.insert(list, {
+                                    active = active,
+                                    pos = pos,
+                                    weight = tonumber(active:GetAttribute("Weight")) or 1.0,
+                                })
+                            end
+                        end
+                    end
+                end
+            end
+        end
 
         for _, egg in ipairs(eggs) do
             local expireEgg = unreachableEggs[egg]
             if not expireEgg or now >= expireEgg then
                 local part = egg:FindFirstChild("Handle") or egg:FindFirstChild("Sphere.002") or egg:FindFirstChild("EggBase") or egg:FindFirstChildWhichIsA("BasePart")
                 if part then
-                    local activeEntry, weight = findActiveEggEntry(egg, part)
-                    if (not activeEggsFolder or activeEntry ~= nil) and matchesEggFilter(egg.Name, part, egg, activeEntry, weight) then
-                        local pos = (activeEntry and parseEggPos(activeEntry:GetAttribute("Position"))) or part.Position
-                        if canDeliverBeforeBreak(egg.Name, pos, ownBaseplate) then
+                    local eggName = egg.Name
+                    local activeEntry = nil
+                    local weight = 1.0
+                    local pos = part.Position
+
+                    if activeByEggName then
+                        local activeList = activeByEggName[eggName]
+                        if activeList then
+                            local closestDist = math.huge
+                            local partPos = part.Position
+                            for _, item in ipairs(activeList) do
+                                local d = (partPos - item.pos).Magnitude
+                                if d < closestDist then
+                                    closestDist = d
+                                    activeEntry = item.active
+                                    weight = item.weight
+                                    pos = item.pos
+                                    if d <= 2 then break end
+                                end
+                            end
+                            if closestDist > 25 then
+                                activeEntry = nil
+                                pos = part.Position
+                            end
+                        end
+                    end
+
+                    if (not activeEggsFolder or activeEntry ~= nil) and matchesEggFilter(eggName, part, egg, activeEntry, weight) then
+                        if canDeliverBeforeBreak(eggName, pos, ownBaseplate, precomputedSpeed) then
                             table.insert(candidates, {
                                 egg = egg,
                                 part = part,

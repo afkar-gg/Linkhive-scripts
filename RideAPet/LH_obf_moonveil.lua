@@ -339,6 +339,7 @@ local windowTitle = gradient(
     Color3.fromHex("#000000")
 )
 
+--[[
 local KEYS_URL = "https://raw.githubusercontent.com/afkar-gg/sc/refs/heads/main/hi/a"
 
 local function fetchRemoteKeys()
@@ -371,6 +372,7 @@ local function fetchRemoteKeys()
 end
 
 local validKeys = fetchRemoteKeys()
+--]]
 
 local Window = WindUI:CreateWindow({
     Title = windowTitle,
@@ -383,6 +385,7 @@ local Window = WindUI:CreateWindow({
     Icon = "rbxassetid://95796400321273",
     BackgroundImageTransparency = SelectedBackgroundTransparency,
     Background = SelectedBackgroundImage,
+--[[
     KeySystem = {
         Title = "Linkhive - Key System",
         Note = "Enter key to continue.",
@@ -407,6 +410,7 @@ local Window = WindUI:CreateWindow({
             return false
         end,
     },
+--]]
 })
 
 local UI_BUILD_DELAY = 0.08
@@ -1260,7 +1264,7 @@ local getPingSeconds = MV_OMIT(function()
     return ping
 end)
 
-local function getEggRarityRank(egg)
+local getEggRarityRank = MV_OMIT(function(egg)
     if not egg then return 0 end
     local eggName = type(egg) == "string" and egg or egg.Name
     local r = (type(egg) ~= "string" and egg:GetAttribute("Rarity")) or eggRarityMap[eggName]
@@ -1281,7 +1285,7 @@ local function getEggRarityRank(egg)
         if rank then return (rank * 100) + typeIdx end
     end
     return typeIdx
-end
+end)
 
 do
     local movement = {
@@ -2924,7 +2928,7 @@ end
 task.wait(UI_BUILD_DELAY)
 
 
-local function isServerEggAvailable(egg)
+local isServerEggAvailable = MV_OMIT(function(egg)
     if not egg then return false end
     local privateTo = egg:GetAttribute("PrivateTo")
     if privateTo and privateTo ~= LocalPlayer.UserId then
@@ -2963,7 +2967,7 @@ local function isServerEggAvailable(egg)
         end
     end
     return true
-end
+end)
 
 do
     local pickup = {
@@ -3090,7 +3094,7 @@ do
 
     patchRideCollisionGuard()
 
-    local function getMutationSpeedMult(mutationName)
+    local getMutationSpeedMult = MV_OMIT(function(mutationName)
         if type(mutationName) == "string" and type(mutationsMod) == "table" then
             local mInfo = mutationsMod[mutationName]
             if type(mInfo) == "table" then
@@ -3098,9 +3102,9 @@ do
             end
         end
         return 1
-    end
+    end)
 
-    local function getPetRealSpeed(tool)
+    local getPetRealSpeed = MV_OMIT(function(tool)
         if not tool or not tool:IsA("Tool") then return 0 end
         local isPet = false
         pcall(function() isPet = tool:HasTag("Pet") end)
@@ -3118,9 +3122,9 @@ do
             end
         end
         return baseSpeed
-    end
+    end)
 
-    local function findFastestPetTool()
+    local findFastestPetTool = MV_OMIT(function()
         local bestTool = nil
         local bestSpeed = 0
         local bestKey = nil
@@ -3142,10 +3146,10 @@ do
         scan(LocalPlayer.Character)
         scan(LocalPlayer:FindFirstChild("Backpack"))
         return bestTool, bestSpeed, bestKey
-    end
+    end)
 
     local guardRemountedOnce = false
-    local function ensureMountedFastestPet()
+    local ensureMountedFastestPet = MV_OMIT(function()
         if not pickup.AutoMountPet then return end
         patchRideCollisionGuard()
 
@@ -3202,18 +3206,18 @@ do
                 end
             end
         end
-    end
+    end)
 
-    local function getBasketFolder()
+    local getBasketFolder = MV_OMIT(function()
         return LocalPlayer:FindFirstChild("Basket")
-    end
+    end)
 
-    local function getCarriedEggCount()
+    local getCarriedEggCount = MV_OMIT(function()
         local b = getBasketFolder()
         return b and #b:GetChildren() or 0
-    end
+    end)
 
-    local function walkToTarget(targetPos, arrivalRadius)
+    local walkToTarget = MV_OMIT(function(targetPos, arrivalRadius)
         ensureMountedFastestPet()
         local _, root, humanoid = getCharacterParts()
         if not root or not humanoid then return false end
@@ -3288,7 +3292,7 @@ do
         end
 
         return reached
-    end
+    end)
 
     local tweenTo = MV_OMIT(function(targetPos, speed, arrivalRadius)
         ensureMountedFastestPet()
@@ -3438,22 +3442,22 @@ do
         end
     end)
 
-    local function isVolcanicEgg(name)
+    local isVolcanicEgg = MV_OMIT(function(name)
         if not name then return false end
         local lower = string.lower(tostring(name))
         return lower:find("volcan", 1, true) ~= nil or lower:find("volkaris", 1, true) ~= nil
-    end
+    end)
 
-    local function getVolcanoWaypoints()
+    local getVolcanoWaypoints = MV_OMIT(function()
         local v = Workspace:FindFirstChild("Volcano")
         local entPart = v and v:FindFirstChild("VolcanoEntrance")
         local valPart = v and v:FindFirstChild("VolcanoValidate")
         local entPos = (entPart and entPart.Position) or Vector3.new(-4939.836, 41284.703, -3679.983)
         local valPos = (valPart and valPart.Position) or Vector3.new(-4966.714, 41282.770, -3656.444)
         return entPos + Vector3.new(0, 3, 0), valPos + Vector3.new(0, 3, 0)
-    end
+    end)
 
-    local function getValidationDelay()
+    local getValidationDelay = MV_OMIT(function()
         local pingSec = 0.1
         pcall(function()
             local stats = game:GetService("Stats")
@@ -3463,25 +3467,35 @@ do
             end
         end)
         return math.clamp(pingSec + 0.20, 0.35, 1.2)
-    end
+    end)
 
-    local function parseEggPos(posVal)
+    local parseEggPos = MV_OMIT(function(posVal)
         if typeof(posVal) == "Vector3" then return posVal end
         if type(posVal) ~= "string" then return nil end
+        local parts = string.split(posVal, ",")
+        if #parts == 3 then
+            local x = tonumber(parts[1])
+            local y = tonumber(parts[2])
+            local z = tonumber(parts[3])
+            if x and y and z then
+                return Vector3.new(x, y, z)
+            end
+        end
         local x, y, z = posVal:match("([^,]+),%s*([^,]+),%s*([^,]+)")
         if x and y and z then
             return Vector3.new(tonumber(x), tonumber(y), tonumber(z))
         end
         return nil
-    end
+    end)
 
-    local function findActiveEggEntry(eggModel, targetPart)
+    local findActiveEggEntry = MV_OMIT(function(eggModel, targetPart)
         local activeEggs = ReplicatedStorage:FindFirstChild("ServerData") and ReplicatedStorage.ServerData:FindFirstChild("ActiveEggs")
         if not activeEggs or not targetPart then return nil, 1.0 end
         local closestDist = math.huge
         local closestActive = nil
         local closestWeight = 1.0
         local now = os.clock()
+        local partPos = targetPart.Position
         for _, active in ipairs(activeEggs:GetChildren()) do
             local expireAt = unreachableEggs[active.Name]
             if not expireAt or now >= expireAt then
@@ -3489,11 +3503,12 @@ do
                 if eggName == eggModel.Name and isServerEggAvailable(active) then
                     local pos = parseEggPos(active:GetAttribute("Position"))
                     if pos then
-                        local d = (targetPart.Position - pos).Magnitude
+                        local d = (partPos - pos).Magnitude
                         if d < closestDist then
                             closestDist = d
                             closestActive = active
                             closestWeight = tonumber(active:GetAttribute("Weight")) or 1.0
+                            if d <= 2 then break end
                         end
                     end
                 end
@@ -3503,9 +3518,9 @@ do
             return closestActive, closestWeight
         end
         return nil, 1.0
-    end
+    end)
 
-    local function matchesEggFilter(eggName, targetPart, eggModel, activeEntry, weightVal)
+    local matchesEggFilter = MV_OMIT(function(eggName, targetPart, eggModel, activeEntry, weightVal)
         if pickup.TargetEggRarities and next(pickup.TargetEggRarities) ~= nil and not pickup.TargetEggRarities["All Rarities"] then
             local r = eggRarityMap[eggName]
             if not r or not pickup.TargetEggRarities[r] then
@@ -3527,9 +3542,9 @@ do
             end
         end
         return true
-    end
+    end)
 
-    local function getClosestPointOnBaseplate(baseplate, fromPos)
+    local getClosestPointOnBaseplate = MV_OMIT(function(baseplate, fromPos)
         if not baseplate then return Vector3.zero end
         local localPos = baseplate.CFrame:PointToObjectSpace(fromPos)
         local halfX = math.max((baseplate.Size.X / 2) - 4, 2)
@@ -3538,9 +3553,9 @@ do
         local clampedZ = math.clamp(localPos.Z, -halfZ, halfZ)
         local worldPos = baseplate.CFrame:PointToWorldSpace(Vector3.new(clampedX, 0, clampedZ))
         return Vector3.new(worldPos.X, baseplate.Position.Y + 3.0, worldPos.Z)
-    end
+    end)
 
-    local function canDeliverBeforeBreak(eggName, eggPos, ownBaseplate)
+    local canDeliverBeforeBreak = MV_OMIT(function(eggName, eggPos, ownBaseplate, precalculatedSpeed)
         if not ownBaseplate or not eggPos then return true end
         local isVolcano = isVolcanicEgg(eggName)
         local vertAbovePlot = eggPos.Y - ownBaseplate.Position.Y
@@ -3557,10 +3572,16 @@ do
         local breakSec = eggBreakTimers[eggName] or eggBreakTimers[rarity] or (isVolcano and 38 or 20)
         local returnDest = getClosestPointOnBaseplate(ownBaseplate, eggPos)
         local returnDist = ((eggPos - returnDest) * Vector3.new(1, 0, 1)).Magnitude
-        local _, _, hum = getCharacterParts()
-        local currentSpd = (hum and hum.WalkSpeed) or 20
-        local _, bestPetSpd = findFastestPetTool()
-        local effectiveSpd = math.max(currentSpd, pickup.AutoMountPet and bestPetSpd or 20, 20)
+
+        local effectiveSpd
+        if precalculatedSpeed then
+            effectiveSpd = precalculatedSpeed
+        else
+            local _, _, hum = getCharacterParts()
+            local currentSpd = (hum and hum.WalkSpeed) or 20
+            local _, bestPetSpd = findFastestPetTool()
+            effectiveSpd = math.max(currentSpd, pickup.AutoMountPet and bestPetSpd or 20, 20)
+        end
 
         local mode = pickup.MovementMode or "Tween"
         local travelSpd = 240
@@ -3573,28 +3594,85 @@ do
         end
         local neededSec = returnDist / math.max(travelSpd, 18)
         return neededSec <= (breakSec - 1.5)
-    end
+    end)
 
-    local function getTargetEgg(ownBaseplate)
+    local getTargetEgg = MV_OMIT(function(ownBaseplate)
         local re = Workspace:FindFirstChild("RenderedEggs")
         if not re then return nil, nil, nil end
         local eggs = re:GetChildren()
         if #eggs == 0 then return nil, nil, nil end
 
-        local _, root = getCharacterParts()
+        local _, root, hum = getCharacterParts()
         local candidates = {}
         local activeEggsFolder = ReplicatedStorage:FindFirstChild("ServerData") and ReplicatedStorage.ServerData:FindFirstChild("ActiveEggs")
         local now = os.clock()
+
+        local _, bestPetSpd = findFastestPetTool()
+        local currentSpd = (hum and hum.WalkSpeed) or 20
+        local precomputedSpeed = math.max(currentSpd, pickup.AutoMountPet and bestPetSpd or 20, 20)
+
+        local activeByEggName = nil
+        if activeEggsFolder then
+            activeByEggName = {}
+            for _, active in ipairs(activeEggsFolder:GetChildren()) do
+                local expireAt = unreachableEggs[active.Name]
+                if not expireAt or now >= expireAt then
+                    if isServerEggAvailable(active) then
+                        local eggName = active:GetAttribute("Egg")
+                        if eggName then
+                            local pos = parseEggPos(active:GetAttribute("Position"))
+                            if pos then
+                                local list = activeByEggName[eggName]
+                                if not list then
+                                    list = {}
+                                    activeByEggName[eggName] = list
+                                end
+                                table.insert(list, {
+                                    active = active,
+                                    pos = pos,
+                                    weight = tonumber(active:GetAttribute("Weight")) or 1.0,
+                                })
+                            end
+                        end
+                    end
+                end
+            end
+        end
 
         for _, egg in ipairs(eggs) do
             local expireEgg = unreachableEggs[egg]
             if not expireEgg or now >= expireEgg then
                 local part = egg:FindFirstChild("Handle") or egg:FindFirstChild("Sphere.002") or egg:FindFirstChild("EggBase") or egg:FindFirstChildWhichIsA("BasePart")
                 if part then
-                    local activeEntry, weight = findActiveEggEntry(egg, part)
-                    if (not activeEggsFolder or activeEntry ~= nil) and matchesEggFilter(egg.Name, part, egg, activeEntry, weight) then
-                        local pos = (activeEntry and parseEggPos(activeEntry:GetAttribute("Position"))) or part.Position
-                        if canDeliverBeforeBreak(egg.Name, pos, ownBaseplate) then
+                    local eggName = egg.Name
+                    local activeEntry = nil
+                    local weight = 1.0
+                    local pos = part.Position
+
+                    if activeByEggName then
+                        local activeList = activeByEggName[eggName]
+                        if activeList then
+                            local closestDist = math.huge
+                            local partPos = part.Position
+                            for _, item in ipairs(activeList) do
+                                local d = (partPos - item.pos).Magnitude
+                                if d < closestDist then
+                                    closestDist = d
+                                    activeEntry = item.active
+                                    weight = item.weight
+                                    pos = item.pos
+                                    if d <= 2 then break end
+                                end
+                            end
+                            if closestDist > 25 then
+                                activeEntry = nil
+                                pos = part.Position
+                            end
+                        end
+                    end
+
+                    if (not activeEggsFolder or activeEntry ~= nil) and matchesEggFilter(eggName, part, egg, activeEntry, weight) then
+                        if canDeliverBeforeBreak(eggName, pos, ownBaseplate, precomputedSpeed) then
                             table.insert(candidates, {
                                 egg = egg,
                                 part = part,
@@ -3628,9 +3706,9 @@ do
         end
 
         return nil, nil, nil
-    end
+    end)
 
-    local function snapshotEggInventoryIds()
+    local snapshotEggInventoryIds = MV_OMIT(function()
         local ids = {}
         local function scan(container)
             if not container then return end
@@ -3646,9 +3724,9 @@ do
         scan(LocalPlayer:FindFirstChild("Backpack"))
         scan(LocalPlayer.Character)
         return ids
-    end
+    end)
 
-    local function findNewClaimedEggTool(beforeIds, eggName)
+    local findNewClaimedEggTool = MV_OMIT(function(beforeIds, eggName)
         local function scan(container)
             if not container then return nil end
             for _, item in ipairs(container:GetChildren()) do
@@ -3662,9 +3740,9 @@ do
             return nil
         end
         return scan(LocalPlayer:FindFirstChild("Backpack")) or scan(LocalPlayer.Character)
-    end
+    end)
 
-    local function executePickupCycle(forceOnce)
+    local executePickupCycle = MV_OMIT(function(forceOnce)
         if pickup.Busy or pickup.Closed then return end
         if not pickup.Enabled and not forceOnce then return end
         pickup.Busy = true
@@ -3997,7 +4075,7 @@ do
         task.wait(pickup.CycleDelay)
         pickup.Busy = false
         pickup.SingleCycleRunning = false
-    end
+    end)
 
     task.spawn(MV_OMIT(function()
         while not pickup.Closed do
@@ -4183,7 +4261,7 @@ do
 
     local isEggAvailable = isServerEggAvailable
 
-    local function getActiveServerEggs()
+    local getActiveServerEggs = MV_OMIT(function()
         local found = {}
         local renderedCounts = {}
         local re = Workspace:FindFirstChild("RenderedEggs")
@@ -4216,9 +4294,9 @@ do
             end
         end
         return found
-    end
+    end)
 
-    local function checkMatchingEggs()
+    local checkMatchingEggs = MV_OMIT(function()
         local eggs = getActiveServerEggs()
         local matches = {}
         local p = LhEnv.LH_AutoPickup
@@ -4242,9 +4320,9 @@ do
             end
         end
         return matches
-    end
+    end)
 
-    local function executeServerHop()
+    local executeServerHop = MV_OMIT(function()
         if hop.Busy then return end
         hop.Busy = true
         hop.Status = "Finding server..."
@@ -4293,7 +4371,7 @@ do
         task.delay(10, function()
             hop.Busy = false
         end)
-    end
+    end)
 
     task.spawn(MV_OMIT(function()
         task.wait(hop.ScanDelay)
@@ -4463,7 +4541,7 @@ do
         HatchedCount = 0,
     }
 
-    local function hatchReadyEggs()
+    local hatchReadyEggs = MV_OMIT(function()
         local ownPlot = findOwnPlot()
         if not ownPlot then return end
         local eggsFolder = ownPlot:FindFirstChild("Eggs")
@@ -4486,7 +4564,7 @@ do
                 end
             end
         end
-    end
+    end)
 
     task.spawn(MV_OMIT(function()
         while not hatch.Closed do
