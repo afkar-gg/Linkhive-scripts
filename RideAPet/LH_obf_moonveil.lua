@@ -3006,7 +3006,7 @@ do
         Ethereal = 38,
         Secret = 20,
         Robux = 20,
-        ["Volcanic Egg"] = 38,
+        ["Volcanic Egg"] = 20,
     }
 
     pcall(function()
@@ -3448,13 +3448,94 @@ do
         return lower:find("volcan", 1, true) ~= nil or lower:find("volkaris", 1, true) ~= nil
     end)
 
-    local getVolcanoWaypoints = MV_OMIT(function()
+    local getVolcanoPortalParts = MV_OMIT(function()
         local v = Workspace:FindFirstChild("Volcano")
         local entPart = v and v:FindFirstChild("VolcanoEntrance")
         local valPart = v and v:FindFirstChild("VolcanoValidate")
-        local entPos = (entPart and entPart.Position) or Vector3.new(-4939.836, 41284.703, -3679.983)
-        local valPos = (valPart and valPart.Position) or Vector3.new(-4966.714, 41282.770, -3656.444)
-        return entPos + Vector3.new(0, 3, 0), valPos + Vector3.new(0, 3, 0)
+        return entPart, valPart
+    end)
+
+    local getVolcanoEnterWaypoints = MV_OMIT(function()
+        local entPart, valPart = getVolcanoPortalParts()
+        local entCF = (entPart and entPart.CFrame) or CFrame.new(-4939.836, 41284.703, -3679.983)
+        local valCF = (valPart and valPart.CFrame) or CFrame.new(-4966.714, 41282.770, -3656.444)
+        return {
+            entCF * CFrame.new(0, 0, -20),
+            entCF * CFrame.new(0, 0, -5),
+            entCF * CFrame.new(0, 0, 5),
+            entCF * CFrame.new(0, 0, 15),
+            valCF * CFrame.new(0, 0, -5),
+            valCF * CFrame.new(0, 0, 5),
+            valCF * CFrame.new(0, 0, 20),
+        }
+    end)
+
+    local getVolcanoExitWaypoints = MV_OMIT(function()
+        local entPart, valPart = getVolcanoPortalParts()
+        local entCF = (entPart and entPart.CFrame) or CFrame.new(-4939.836, 41284.703, -3679.983)
+        local valCF = (valPart and valPart.CFrame) or CFrame.new(-4966.714, 41282.770, -3656.444)
+        return {
+            valCF * CFrame.new(0, 0, 20),
+            valCF * CFrame.new(0, 0, 5),
+            valCF * CFrame.new(0, 0, -5),
+            entCF * CFrame.new(0, 0, 15),
+            entCF * CFrame.new(0, 0, 5),
+            entCF * CFrame.new(0, 0, -5),
+            entCF * CFrame.new(0, 0, -20),
+        }
+    end)
+
+    local traverseVolcanoPortal = MV_OMIT(function(waypoints, isEntering)
+        local _, root = getCharacterParts()
+        if not root then return false end
+        ensureMountedFastestPet()
+        _, root = getCharacterParts()
+        local stepWait = 0.25
+
+        for _, destCF in ipairs(waypoints) do
+            if pickup.Closed or (not pickup.Enabled and not pickup.SingleCycleRunning) then
+                return false
+            end
+            local joint = root:FindFirstChild("PetMountJoint")
+            local petSeat = joint and joint.Part1
+            local pet = petSeat and petSeat.Parent
+            local petRoot = pet and pet:FindFirstChild("RootPart")
+
+            if petRoot then
+                local offset = destCF.Position - root.Position
+                petRoot.CFrame = petRoot.CFrame + offset
+                pcall(function()
+                    petRoot.AssemblyLinearVelocity = destCF.LookVector * (isEntering and -18 or 18)
+                    petRoot.AssemblyAngularVelocity = Vector3.zero
+                end)
+            else
+                root.CFrame = destCF
+                pcall(function()
+                    root.AssemblyLinearVelocity = destCF.LookVector * (isEntering and -18 or 18)
+                    root.AssemblyAngularVelocity = Vector3.zero
+                end)
+            end
+            task.wait(stepWait)
+        end
+
+        if root then
+            pcall(function()
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end)
+        end
+
+        if isEntering then
+            local deadline = os.clock() + 3.0
+            while os.clock() < deadline and not pickup.Closed and (pickup.Enabled or pickup.SingleCycleRunning) do
+                if LocalPlayer:GetAttribute("InVolcano") == true or LocalPlayer:GetAttribute("VolcanoValidated") == true then
+                    return true
+                end
+                task.wait(0.1)
+            end
+            return LocalPlayer:GetAttribute("InVolcano") == true or LocalPlayer:GetAttribute("VolcanoValidated") == true
+        end
+        return true
     end)
 
     local getValidationDelay = MV_OMIT(function()
@@ -3569,7 +3650,7 @@ do
             end
         end
         local rarity = eggRarityMap[eggName] or "Common"
-        local breakSec = eggBreakTimers[eggName] or eggBreakTimers[rarity] or (isVolcano and 38 or 20)
+        local breakSec = eggBreakTimers[eggName] or (isVolcano and 20) or eggBreakTimers[rarity] or 20
         local returnDest = getClosestPointOnBaseplate(ownBaseplate, eggPos)
         local returnDist = ((eggPos - returnDest) * Vector3.new(1, 0, 1)).Magnitude
 
@@ -3588,7 +3669,8 @@ do
         if mode == "Instant Teleport" then
             travelSpd = 500
         elseif mode == "Tween" then
-            travelSpd = math.max(pickup.TweenSpeed or 240, effectiveSpd)
+            local baseSpeed = math.max(pickup.TweenSpeed or 240, effectiveSpd)
+            travelSpd = isVolcano and math.max(baseSpeed, 450) or baseSpeed
         else
             travelSpd = effectiveSpd * 0.88
         end
@@ -3805,22 +3887,18 @@ do
             local reached = false
 
             if isVolcano then
-                local entPos, valPos = getVolcanoWaypoints()
-                local vDelay = getValidationDelay()
-
                 pickup.Status = "Mimicking volcanic entrance..."
                 if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
 
-                moveTo(entPos, 6.0)
-                task.wait(vDelay)
-
-                moveTo(valPos, 6.0)
-                task.wait(vDelay)
+                local entered = traverseVolcanoPortal(getVolcanoEnterWaypoints(), true)
+                if not entered then
+                    entered = traverseVolcanoPortal(getVolcanoEnterWaypoints(), true)
+                end
 
                 pickup.Status = "Moving to egg: " .. eggName
                 if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
                 reached = moveTo(destPos, 6.5)
-                task.wait(vDelay)
+                task.wait(getValidationDelay())
             else
                 pickup.Status = "Moving to egg: " .. eggName
                 if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
@@ -3967,18 +4045,12 @@ do
             end))
         end
 
-        if isVolcanicEgg(carriedEggName) or isVolcanicEgg(targetEggName) then
-            local entPos, valPos = getVolcanoWaypoints()
-            local vDelay = getValidationDelay()
-
+        local isCarryingVolcano = isVolcanicEgg(carriedEggName) or isVolcanicEgg(targetEggName)
+        if isCarryingVolcano then
             pickup.Status = "Mimicking volcanic exit door..."
             if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
 
-            moveTo(valPos, 6.0)
-            task.wait(vDelay)
-
-            moveTo(entPos, 6.0)
-            task.wait(vDelay)
+            traverseVolcanoPortal(getVolcanoExitWaypoints(), false)
         end
 
         pickup.Status = "Returning to ranch..."
@@ -3987,7 +4059,8 @@ do
         local baseplateCenter = ownBaseplate.CFrame:PointToWorldSpace(Vector3.new(0, 0, 0))
         local returnPos = Vector3.new(baseplateCenter.X, ownBaseplate.Position.Y + 3.0, baseplateCenter.Z)
         pickup.ReturningToRanch = true
-        local returned = moveTo(returnPos, 3.5)
+        local returnSpeed = isCarryingVolcano and math.max(pickup.TweenSpeed or 240, 450) or pickup.TweenSpeed
+        local returned = (pickup.MovementMode == "Tween" and tweenTo(returnPos, returnSpeed, 3.5)) or moveTo(returnPos, 3.5)
         if not returned or pickup.Closed or (not pickup.Enabled and not forceOnce) then
             pickup.ReturningToRanch = false
             if depConn then depConn:Disconnect() end
