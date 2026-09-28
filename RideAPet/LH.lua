@@ -1703,7 +1703,9 @@ task.wait(UI_BUILD_DELAY)
 do
     local esp = {
         Closed = false,
+        Eggs = false,
         UsedEggs = false,
+        EggFilter = { ["All Eggs"] = true },
         UsedEggFilter = { ["All Eggs"] = true },
         OwnEggs = false,
         Players = false,
@@ -1729,7 +1731,8 @@ do
         local handle = egg:FindFirstChild("Handle") or egg:FindFirstChildWhichIsA("BasePart")
         if not handle then return end
 
-        local key = "Egg_" .. tostring(egg:GetAttribute("EggKey") or egg:GetDebugId())
+        local key = "Egg_" .. tostring(egg:GetAttribute("EggKey") or (pcall(function() return egg:GetDebugId() end) and egg:GetDebugId()) or tostring(egg))
+        if esp.Cache[key] and esp.Cache[key].Parent == esp.Container then return end
         removeEsp(key)
 
         local bb = Instance.new("BillboardGui")
@@ -1746,7 +1749,13 @@ do
         label.Font = Enum.Font.GothamBold
         label.TextColor3 = isOwn and Color3.fromRGB(100, 255, 100) or Color3.fromRGB(255, 200, 50)
         label.TextStrokeTransparency = 0.2
-        label.Text = egg.Name .. (isOwn and " [Own]" or " [" .. ownerName .. "]")
+        if isOwn then
+            label.Text = egg.Name .. " [Own]"
+        elseif ownerName and ownerName ~= "" and ownerName ~= "Unknown" then
+            label.Text = egg.Name .. " [" .. ownerName .. "]"
+        else
+            label.Text = egg.Name
+        end
         label.Parent = bb
 
         local distLabel = Instance.new("TextLabel")
@@ -1834,15 +1843,19 @@ do
         end)
     end
 
-    local function isUsedEggAllowed(eggName)
-        if not esp.UsedEggFilter or next(esp.UsedEggFilter) == nil or esp.UsedEggFilter["All Eggs"] then
+    local function isEggAllowed(eggName)
+        local filter = esp.EggFilter or esp.UsedEggFilter
+        if not filter or next(filter) == nil or filter["All Eggs"] then
             return true
         end
-        return esp.UsedEggFilter[eggName] == true
+        return filter[eggName] == true
     end
+    local isUsedEggAllowed = isEggAllowed
 
     local function refreshEsp()
         if esp.Closed then return end
+        local isEggsOn = esp.Eggs or esp.UsedEggs
+
         local plots = Workspace:FindFirstChild("Plots")
         if plots then
             for _, plot in ipairs(plots:GetChildren()) do
@@ -1853,19 +1866,51 @@ do
                 local eggs = plot:FindFirstChild("Eggs")
                 if eggs then
                     for _, egg in ipairs(eggs:GetChildren()) do
-                        local eggKey = "Egg_" .. tostring(egg:GetAttribute("EggKey") or egg:GetDebugId())
+                        local eggKey = "Egg_" .. tostring(egg:GetAttribute("EggKey") or (pcall(function() return egg:GetDebugId() end) and egg:GetDebugId()) or tostring(egg))
                         if isOwn and esp.OwnEggs then
                             createEggEsp(egg, true, ownerName)
-                        elseif not isOwn and esp.UsedEggs then
-                            if isUsedEggAllowed(egg.Name) then
-                                createEggEsp(egg, false, ownerName)
-                            else
-                                removeEsp(eggKey)
-                            end
+                        elseif isEggsOn and isEggAllowed(egg.Name) then
+                            createEggEsp(egg, isOwn, ownerName)
                         else
                             removeEsp(eggKey)
                         end
                     end
+                end
+            end
+        end
+
+        local renderedEggs = Workspace:FindFirstChild("RenderedEggs")
+        if renderedEggs then
+            for _, egg in ipairs(renderedEggs:GetChildren()) do
+                local eggKey = "Egg_" .. tostring(egg:GetAttribute("EggKey") or (pcall(function() return egg:GetDebugId() end) and egg:GetDebugId()) or tostring(egg))
+                if isEggsOn and isEggAllowed(egg.Name) then
+                    createEggEsp(egg, false, nil)
+                else
+                    removeEsp(eggKey)
+                end
+            end
+        end
+
+        local worldEggs = Workspace:FindFirstChild("Eggs")
+        if worldEggs then
+            for _, egg in ipairs(worldEggs:GetChildren()) do
+                local eggKey = "Egg_" .. tostring(egg:GetAttribute("EggKey") or (pcall(function() return egg:GetDebugId() end) and egg:GetDebugId()) or tostring(egg))
+                if isEggsOn and isEggAllowed(egg.Name) then
+                    createEggEsp(egg, false, nil)
+                else
+                    removeEsp(eggKey)
+                end
+            end
+        end
+
+        for _, specialName in ipairs({ "AsteroidEgg", "AdminEgg" }) do
+            local special = Workspace:FindFirstChild(specialName)
+            if special and special:IsA("Model") and (special:FindFirstChild("Handle") or special:FindFirstChildWhichIsA("BasePart")) then
+                local eggKey = "Egg_" .. tostring(special:GetAttribute("EggKey") or (pcall(function() return special:GetDebugId() end) and special:GetDebugId()) or special.Name)
+                if isEggsOn and isEggAllowed(special.Name) then
+                    createEggEsp(special, false, nil)
+                else
+                    removeEsp(eggKey)
                 end
             end
         end
@@ -1883,7 +1928,7 @@ do
 
     task.spawn(function()
         while not esp.Closed do
-            if esp.UsedEggs or esp.OwnEggs or esp.Players then
+            if esp.Eggs or esp.UsedEggs or esp.OwnEggs or esp.Players then
                 pcall(refreshEsp)
             end
             task.wait(2)
@@ -1893,24 +1938,24 @@ do
     local espSection = LocalPlayerTab:Section({ Title = "ESP Visuals", Icon = "eye", Box = true, BoxBorder = true, Opened = true })
 
     espSection:Toggle({
-        Title = "Used Eggs ESP",
-        Flag = "ESP_UsedEggs",
+        Title = "Eggs ESP",
+        Flag = "ESP_Eggs",
         Value = false,
         Callback = function(val)
+            esp.Eggs = val
             esp.UsedEggs = val
             if not val then
                 for k in pairs(esp.Cache) do
                     if k:find("^Egg_") and not esp.OwnEggs then removeEsp(k) end
                 end
-            else
-                pcall(refreshEsp)
             end
+            pcall(refreshEsp)
         end,
     })
 
     espSection:Dropdown({
-        Title = "Used Eggs Filter",
-        Flag = "ESP_UsedEggFilter",
+        Title = "Eggs Filter",
+        Flag = "ESP_EggFilter",
         Values = eggTypes,
         Value = { "All Eggs" },
         Multi = true,
@@ -1923,6 +1968,7 @@ do
                 map[val] = true
             end
             if next(map) == nil then map["All Eggs"] = true end
+            esp.EggFilter = map
             esp.UsedEggFilter = map
             pcall(refreshEsp)
         end,
@@ -1936,11 +1982,10 @@ do
             esp.OwnEggs = val
             if not val then
                 for k in pairs(esp.Cache) do
-                    if k:find("^Egg_") and not esp.UsedEggs then removeEsp(k) end
+                    if k:find("^Egg_") and not (esp.Eggs or esp.UsedEggs) then removeEsp(k) end
                 end
-            else
-                pcall(refreshEsp)
             end
+            pcall(refreshEsp)
         end,
     })
 
