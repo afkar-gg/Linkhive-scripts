@@ -417,8 +417,8 @@ local Window = WindUI:CreateWindow({
 local UI_BUILD_DELAY = 0.08
 
 Window:Tag({
-    Title = "Freemium",
-    Color = Color3.fromHex("#585858"),
+    Title = "Keyless",
+    Color = Color3.fromHex("#ffa600"),
     Radius = 8,
 })
 Window:DisableTopbarButtons({"Fullscreen"})
@@ -4700,7 +4700,7 @@ do
         local equippedTool = char and char:FindFirstChildOfClass("Tool")
         local candidates = {}
 
-        local function checkTool(tool)
+        local checkTool = MV_OMIT(function(tool)
             if not (tool:IsA("Tool") and tool:GetAttribute("EggInventoryId")) then return end
             local rawName = tool:GetAttribute("EggName") or tool.Name
             local baseName = rawName:match("^(.-)%s*%[") or rawName
@@ -4729,7 +4729,7 @@ do
                 name = baseName,
                 equipped = (tool == equippedTool)
             })
-        end
+        end)
 
         if equippedTool then
             checkTool(equippedTool)
@@ -4744,13 +4744,14 @@ do
 
         if #candidates == 0 then return nil end
 
-        table.sort(candidates, function(a, b)
+        local sortOrder = place.SortOrder
+        table.sort(candidates, MV_OMIT(function(a, b)
             if a.equipped ~= b.equipped then
                 return a.equipped
             end
-            if place.SortOrder == "Lightest First" then
+            if sortOrder == "Lightest First" then
                 return a.weight < b.weight
-            elseif place.SortOrder == "Heaviest First" then
+            elseif sortOrder == "Heaviest First" then
                 return a.weight > b.weight
             else
                 if a.rank ~= b.rank then
@@ -4758,7 +4759,7 @@ do
                 end
                 return a.weight > b.weight
             end
-        end)
+        end))
 
         return candidates[1].tool
     end)
@@ -6096,7 +6097,7 @@ do
         StatusLabel = nil,
     }
 
-    local function getPlayerFoodTools()
+    local getPlayerFoodTools = MV_OMIT(function()
         local tools = {}
         local bp = LocalPlayer:FindFirstChild("Backpack")
         if bp then
@@ -6119,9 +6120,9 @@ do
             end
         end
         return tools
-    end
+    end)
 
-    local function getTargetPets()
+    local getTargetPets = MV_OMIT(function()
         local targets = {}
         local myPlot = findOwnPlot()
         if autoFeed.TargetMode ~= "Equipped / Riding Pet Only" and myPlot and myPlot:FindFirstChild("Pets") then
@@ -6143,9 +6144,9 @@ do
             end
         end
         return targets
-    end
+    end)
 
-    local function executeFeedCycle()
+    local executeFeedCycle = MV_OMIT(function()
         local pickupState = LhEnv.LH_AutoPickup
         local basket = LocalPlayer:FindFirstChild("Basket")
         if (pickupState and (pickupState.Busy or pickupState.SingleCycleRunning)) or (basket and #basket:GetChildren() > 0) then
@@ -6190,19 +6191,20 @@ do
             return false, "No target pets"
         end
 
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
         local fedCount = 0
+        local foodIndex = 1
+        local totalAvailableFoods = #foodTools
 
         for _, target in ipairs(targets) do
             if autoFeed.Closed or (not autoFeed.Enabled and not autoFeed.SingleFeedRunning) then break end
-            local currentFoods = getPlayerFoodTools()
-            if #currentFoods == 0 then break end
-            local foodTool = currentFoods[1]
-
-            if foodTool.Parent ~= char and hum then
-                hum:EquipTool(foodTool)
-                task.wait(0.06)
+            if foodIndex > totalAvailableFoods then break end
+            local foodTool = foodTools[foodIndex]
+            if not (foodTool and foodTool.Parent) then
+                foodTools = getPlayerFoodTools()
+                totalAvailableFoods = #foodTools
+                foodIndex = 1
+                foodTool = foodTools[1]
+                if not foodTool then break end
             end
 
             if target.Mounted then
@@ -6211,17 +6213,19 @@ do
                 feedRemote:FireServer(target.Key, foodTool.Name)
             end
 
+            foodIndex = foodIndex + 1
             autoFeed.PetsFed = autoFeed.PetsFed + 1
             fedCount = fedCount + 1
-            autoFeed.Status = "Feeding: " .. target.Name
-            if autoFeed.StatusLabel then
-                autoFeed.StatusLabel:SetTitle("Status: " .. autoFeed.Status)
-                autoFeed.StatusLabel:SetDesc(string.format("Total Fed: %d | Remaining Foods: %d", autoFeed.PetsFed, #currentFoods))
-            end
-            task.wait(0.12)
+            task.wait(0.08)
+        end
+
+        autoFeed.Status = string.format("Fed %d pets", fedCount)
+        if autoFeed.StatusLabel then
+            autoFeed.StatusLabel:SetTitle("Status: " .. autoFeed.Status)
+            autoFeed.StatusLabel:SetDesc(string.format("Total Fed: %d | Remaining Foods: %d", autoFeed.PetsFed, math.max(0, totalAvailableFoods - fedCount)))
         end
         return true, string.format("Fed %d pets", fedCount)
-    end
+    end)
 
     task.spawn(MV_OMIT(function()
         while not autoFeed.Closed do
@@ -6427,7 +6431,7 @@ do
         table.insert(fields, { name = "Player", value = string.format("%s (`%s`)", playerDisplayName, playerName), inline = false })
 
         local payload = {
-            username = "Linkhive — Ride A Pet",
+            username = "Linkhive - Ride A Pet",
             avatar_url = "https://raw.githubusercontent.com/afkar-gg/sc/refs/heads/main/Linkhive/icon.png",
             embeds = {
                 {
