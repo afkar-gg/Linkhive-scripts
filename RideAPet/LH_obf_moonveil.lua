@@ -5,8 +5,6 @@ if not MV_OBFUSCATED then
     end
     MV_OMIT = function(f) return f end
 end
-
-print("hi")
 local LhEnv = getgenv and getgenv() or _G
 
 if LhEnv.LH_Loading and (os.clock() - (LhEnv.LH_LoadStartTime or 0) < 20) then
@@ -6217,6 +6215,5 @@ task.spawn(MV_OMIT(function()
 end))
 
 Notify("Linkhive", "Script loaded successfully!", "check", 4)
-print("loaded")
 LhEnv.LH_Loading = false
 LhEnv.LH_Loaded = true
