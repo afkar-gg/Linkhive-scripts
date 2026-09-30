@@ -1295,21 +1295,11 @@ local function releaseAllMovementKeys()
             keyrelease(0x20)
         end)
     end
-    local char = getChar()
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum then
-        pcall(function() hum:Move(Vector3.zero, false) end)
-    end
 end
 
-local function unthrottleGameSpeed(desiredSpeed)
+local function unthrottleGameSpeed()
     if slowToggleRF then
         pcall(function() slowToggleRF:InvokeServer(false) end)
-    end
-    local char = getChar()
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum and desiredSpeed then
-        pcall(function() hum.WalkSpeed = desiredSpeed end)
     end
 end
 
@@ -1317,14 +1307,14 @@ local function findEggProximityPrompt(egg)
     if not egg then return nil end
     local eggPos = egg.Position
     local bestPrompt, bestDist = nil, 16
-    for _, prompt in ipairs(Workspace:GetDescendants()) do
-        if prompt:IsA("ProximityPrompt") and (prompt.Name == "CarryAreaEgg" or (prompt.ActionText and prompt.ActionText:lower():find("steal"))) then
-            local anchor = prompt.Parent
-            if anchor and anchor:IsA("BasePart") then
-                local dist = (anchor.Position - eggPos).Magnitude
-                if dist < bestDist then
+    for _, child in ipairs(Workspace:GetChildren()) do
+        if child.Name == "SmartPromptPart" and child:IsA("BasePart") then
+            local dist = (child.Position - eggPos).Magnitude
+            if dist < bestDist then
+                local pp = child:FindFirstChild("CarryAreaEgg")
+                if pp then
                     bestDist = dist
-                    bestPrompt = prompt
+                    bestPrompt = pp
                 end
             end
         end
@@ -1335,19 +1325,14 @@ end
 local function fireEggProximityPrompt(egg)
     if not egg then return false end
     local prompt = findEggProximityPrompt(egg)
-    if prompt then
-        prompt.Enabled = true
-        if type(fireproximityprompt) == "function" then
-            pcall(fireproximityprompt, prompt, 0)
-        end
+    if prompt and type(fireproximityprompt) == "function" then
+        pcall(fireproximityprompt, prompt)
+        return true
     end
     if carryRF then
         pcall(function()
             carryRF:InvokeServer({ Uid = egg.Uid, FirstAreaSlotKey = egg.SlotKey })
         end)
-    end
-    if not isCarryingEgg() and EggState and EggState.CarryFieldEgg then
-        pcall(EggState.CarryFieldEgg, egg.Uid, egg.SlotKey)
     end
     return isCarryingEgg()
 end
@@ -1362,16 +1347,9 @@ local function walkToPointLegit(targetPos, timeout, stopDistance)
     if not hum or not hrp then return false end
 
     local vim = game:GetService("VirtualInputManager")
-    local cam = Workspace.CurrentCamera
     local lastPos = hrp.Position
     local stuckTicks = 0
     local lastJump = 0
-
-    if vim then
-        pcall(function() vim:SendKeyEvent(true, Enum.KeyCode.W, false, game) end)
-    elseif type(keypress) == "function" then
-        pcall(keypress, 0x57)
-    end
 
     while ScriptRunning and (os.clock() - startTime < timeout) do
         local curHRP = getHRP()
@@ -1383,14 +1361,6 @@ local function walkToPointLegit(targetPos, timeout, stopDistance)
 
         if flatDist <= stopDistance then
             break
-        end
-
-        if cam then
-            local camPos = cam.CFrame.Position
-            local lookTarget = Vector3.new(targetPos.X, camPos.Y, targetPos.Z)
-            if (lookTarget - camPos).Magnitude > 0.05 then
-                cam.CFrame = CFrame.lookAt(camPos, lookTarget)
-            end
         end
 
         hum:MoveTo(targetPos)
@@ -1420,7 +1390,6 @@ local function walkToPointLegit(targetPos, timeout, stopDistance)
         RunService.Heartbeat:Wait()
     end
 
-    releaseAllMovementKeys()
     local finalHRP = getHRP()
     return finalHRP and (Vector3.new(targetPos.X - finalHRP.Position.X, 0, targetPos.Z - finalHRP.Position.Z).Magnitude <= (stopDistance + 3))
 end
@@ -1483,7 +1452,6 @@ do
     local ActiveCarriedSlotKey = nil
     local stealState = {
         Enabled = false,
-        LegitSpeed = 250,
         TweenSpeed = 120,
         LoopDelay = 0.5,
         MovementMode = "Legit",
@@ -1521,7 +1489,7 @@ do
             stealState.Enabled = val
             if val then
                 if stealState.MovementMode == "Legit" then
-                    unthrottleGameSpeed(stealState.LegitSpeed)
+                    unthrottleGameSpeed()
                 end
                 setStatus("Running — scanning for eggs...")
             else
@@ -1608,20 +1576,7 @@ do
         Callback = function(val)
             stealState.MovementMode = val
             if stealState.Enabled and val == "Legit" then
-                unthrottleGameSpeed(stealState.LegitSpeed)
-            end
-        end,
-    })
-
-    stealSection:Slider({
-        Title = "Legit Walk Speed (studs/sec)",
-        Value = { Min = 30, Max = 500, Default = 250 },
-        Step = 5,
-        Flag = "Steal_LegitSpeed",
-        Callback = function(val)
-            stealState.LegitSpeed = val
-            if stealState.Enabled and stealState.MovementMode == "Legit" then
-                unthrottleGameSpeed(val)
+                unthrottleGameSpeed()
             end
         end,
     })
@@ -1669,7 +1624,7 @@ do
                 local egg = eggs[1]
                 local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
                 if stealState.MovementMode == "Legit" then
-                    unthrottleGameSpeed(stealState.LegitSpeed)
+                    unthrottleGameSpeed()
                     routeToLegit(targetPos, false)
                     task.wait(0.05)
                     fireEggProximityPrompt(egg)
@@ -1825,7 +1780,7 @@ do
 
     task.spawn(function()
         while stealLoop and ScriptRunning do
-            task.wait(stealState.LoopDelay)
+            task.wait(stealState.LoopDelay + math.random() * 0.3)
 
             if stealState.Enabled then
                 local carried, tool = isCarryingEgg()
@@ -1840,7 +1795,6 @@ do
                         if targetPart then
                             local destPos = targetPart.Position + Vector3.new(0, 1.5, 0)
                             if stealState.MovementMode == "Legit" then
-                                unthrottleGameSpeed(stealState.LegitSpeed)
                                 routeToLegit(destPos, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
                                 task.wait(0.05)
                             elseif stealState.MovementMode == "Instant Teleport" then
@@ -1876,7 +1830,6 @@ do
                         setStatus(string.format("Targeting: %s (%.0f studs)", egg.Name, egg.Distance))
                         local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
                         if stealState.MovementMode == "Legit" then
-                            unthrottleGameSpeed(stealState.LegitSpeed)
                             routeToLegit(targetPos, false)
                             task.wait(0.05)
                             fireEggProximityPrompt(egg)
@@ -1900,6 +1853,7 @@ do
                     end
                 end
             end
+
 
             if stealState.AutoHatch and hatchRF and completeHatchRF then
                 if EggState and EggState.ReadOwnedEggs then
