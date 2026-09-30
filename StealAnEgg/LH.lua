@@ -940,18 +940,18 @@ local function getLocalPlot()
     for _, plot in ipairs(PlotsFolder:GetChildren()) do
         local sign = plot:FindFirstChild("PlotSign")
         if sign then
-            local yourBase = sign:FindFirstChild("YourBase")
-            if yourBase and yourBase:IsA("BillboardGui") and yourBase.Enabled then
-                return plot
-            end
-            local pps = sign:FindFirstChild("PlayerPlotSign")
-            local pName = pps and pps:FindFirstChild("Frame") and pps.Frame:FindFirstChild("PlayerName")
-            if pName and (pName.Text == myName or pName.Text == myDisplay or (myDisplay ~= "" and pName.Text:find(myDisplay, 1, true)) or (myName ~= "" and pName.Text:find(myName, 1, true))) then
-                return plot
+            local pName = sign:FindFirstChild("PlayerName")
+            if pName and pName:IsA("TextLabel") then
+                local txt = pName.Text
+                if txt == myName or txt == myDisplay
+                    or (myDisplay ~= "" and txt:find(myDisplay, 1, true))
+                    or (myName ~= "" and txt:find(myName, 1, true)) then
+                    return plot
+                end
             end
         end
     end
-    return PlotsFolder:FindFirstChild("1") or PlotsFolder:GetChildren()[1]
+    return nil
 end
 
 local function parseCFrame(val)
@@ -1337,116 +1337,122 @@ local function fireEggProximityPrompt(egg)
     return isCarryingEgg()
 end
 
-local function walkToPointLegit(targetPos, timeout, stopDistance)
-    stopDistance = stopDistance or 4
-    timeout = timeout or 8
-    local startTime = os.clock()
+local PathfindingService = game:GetService("PathfindingService")
+local _pfPath = nil
+
+local function pathfindTo(targetPos, stopDistance, timeout)
+    stopDistance = stopDistance or 3.5
+    timeout = timeout or 30
     local char = getChar()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local hrp = getHRP()
     if not hum or not hrp then return false end
 
-    local vim = game:GetService("VirtualInputManager")
-    local lastPos = hrp.Position
-    local stuckTicks = 0
-    local lastJump = 0
+    if not _pfPath then
+        _pfPath = PathfindingService:CreatePath({
+            AgentRadius = 2,
+            AgentHeight = 5,
+            AgentCanJump = true,
+            AgentCanClimb = false,
+            WaypointSpacing = 4,
+        })
+    end
 
-    while ScriptRunning and (os.clock() - startTime < timeout) do
+    local ok, err = pcall(function()
+        _pfPath:ComputeAsync(hrp.Position, targetPos)
+    end)
+
+    local waypoints = {}
+    if ok and _pfPath.Status == Enum.PathStatus.Success then
+        waypoints = _pfPath:GetWaypoints()
+    else
+        -- Fallback: direct MoveTo if no navmesh path
+        waypoints = { { Position = targetPos, Action = Enum.PathWaypointAction.Walk } }
+    end
+
+    local startTime = os.clock()
+    for i, wp in ipairs(waypoints) do
+        if not ScriptRunning then break end
+        if os.clock() - startTime > timeout then break end
+
+        local wpPos = wp.Position
         local curHRP = getHRP()
         if not curHRP then break end
 
-        local curPos = curHRP.Position
-        local diff = targetPos - curPos
-        local flatDist = Vector3.new(diff.X, 0, diff.Z).Magnitude
+        local flatDist = Vector3.new(wpPos.X - curHRP.Position.X, 0, wpPos.Z - curHRP.Position.Z).Magnitude
+        if i == #waypoints and flatDist <= stopDistance then break end
 
-        if flatDist <= stopDistance then
-            break
+        if wp.Action == Enum.PathWaypointAction.Jump then
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
         end
 
-        hum:MoveTo(targetPos)
+        hum:MoveTo(wpPos)
 
-        if (curPos - lastPos).Magnitude < 0.25 then
-            stuckTicks = stuckTicks + 1
-            if stuckTicks > 8 and (os.clock() - lastJump > 1.0) then
-                lastJump = os.clock()
-                if vim then
-                    pcall(function()
-                        vim:SendKeyEvent(true, Enum.KeyCode.Space, false, game)
-                        task.wait(0.04)
-                        vim:SendKeyEvent(false, Enum.KeyCode.Space, false, game)
-                    end)
-                elseif type(keypress) == "function" then
-                    pcall(keypress, 0x20)
-                    task.wait(0.04)
-                    pcall(keyrelease, 0x20)
+        local moved = false
+        local wpStart = os.clock()
+        local lastWpPos = curHRP.Position
+        local stuckT = 0
+
+        while ScriptRunning and not moved do
+            RunService.Heartbeat:Wait()
+            local nowHRP = getHRP()
+            if not nowHRP then moved = true break end
+            local nowPos = nowHRP.Position
+            local toDest = Vector3.new(wpPos.X - nowPos.X, 0, wpPos.Z - nowPos.Z).Magnitude
+
+            if toDest <= (i == #waypoints and stopDistance or 2.5) then
+                moved = true
+            elseif os.clock() - wpStart > 4 then
+                -- Waypoint timed out — jump and move on
+                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+                task.wait(0.1)
+                moved = true
+            else
+                if (nowPos - lastWpPos).Magnitude < 0.1 then
+                    stuckT = stuckT + RunService.Heartbeat:Wait()
+                    if stuckT > 1.5 then
+                        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+                        task.wait(0.15)
+                        stuckT = 0
+                    end
+                else
+                    stuckT = 0
                 end
-                stuckTicks = 0
+                lastWpPos = nowPos
             end
-        else
-            stuckTicks = 0
         end
-        lastPos = curPos
 
-        RunService.Heartbeat:Wait()
+        if i == #waypoints then
+            local doneHRP = getHRP()
+            if doneHRP then
+                local finalDist = Vector3.new(targetPos.X - doneHRP.Position.X, 0, targetPos.Z - doneHRP.Position.Z).Magnitude
+                if finalDist <= stopDistance + 2 then break end
+            end
+        end
     end
 
     local finalHRP = getHRP()
-    return finalHRP and (Vector3.new(targetPos.X - finalHRP.Position.X, 0, targetPos.Z - finalHRP.Position.Z).Magnitude <= (stopDistance + 3))
+    return finalHRP and (Vector3.new(targetPos.X - finalHRP.Position.X, 0, targetPos.Z - finalHRP.Position.Z).Magnitude <= stopDistance + 3)
 end
 
 local function routeToLegit(targetPos, checkGuard, eggUid, slotKey)
-    local hrp = getHRP()
-    if not hrp then return false end
-    local gx, gz = getGateway()
-    local myPos = hrp.Position
-    local points = {}
+    if not ScriptRunning then return false end
+    pathfindTo(targetPos, 3.5, 30)
 
-    local inSafeZone = myPos.X < (gx - 5)
-    local targetInSafeZone = targetPos.X < (gx - 5)
-
-    if inSafeZone and not targetInSafeZone then
-        local safeY = math.max(myPos.Y, 68)
-        table.insert(points, Vector3.new(525, safeY, gz))
-        table.insert(points, Vector3.new(gx + 6, safeY, gz))
-        table.insert(points, Vector3.new(targetPos.X, safeY, gz))
-        table.insert(points, targetPos)
-    elseif not inSafeZone and targetInSafeZone then
-        local arenaY = math.max(myPos.Y, targetPos.Y, 68)
-        table.insert(points, Vector3.new(myPos.X, arenaY, gz))
-        table.insert(points, Vector3.new(gx + 6, arenaY, gz))
-        table.insert(points, Vector3.new(525, arenaY, gz))
-        table.insert(points, targetPos)
-    else
-        table.insert(points, targetPos)
-    end
-
-    for idx, pt in ipairs(points) do
-        if not ScriptRunning then break end
-        local isLast = (idx == #points)
-        local stopDist = isLast and 3.5 or 5
-        walkToPointLegit(pt, 12, stopDist)
-
-        if checkGuard and dropRF and carryRF and eggUid then
-            local currentHRP = getHRP()
-            if currentHRP then
-                local guard = getNearbyGuard(currentHRP.Position, 22)
-                if guard then
-                    pcall(function() dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
-                    task.wait(0.05)
-                    local fwd = Vector3.new(currentHRP.Position.X - 8, currentHRP.Position.Y, currentHRP.Position.Z)
-                    walkToPointLegit(fwd, 1.5, 2)
-                    task.wait(0.05)
-                    fireEggProximityPrompt({ Uid = eggUid, SlotKey = slotKey, Position = currentHRP.Position })
-                    local char = getChar()
-                    local hum = char and char:FindFirstChildOfClass("Humanoid")
-                    if hum then pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end) end
-                end
+    if checkGuard and dropRF and eggUid then
+        local currentHRP = getHRP()
+        if currentHRP then
+            local guard = getNearbyGuard(currentHRP.Position, 22)
+            if guard then
+                pcall(function() dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
+                task.wait(0.1)
+                fireEggProximityPrompt({ Uid = eggUid, SlotKey = slotKey, Position = currentHRP.Position })
             end
         end
     end
-    releaseAllMovementKeys()
     return true
 end
+
 
 do
     local ActiveCarriedSlotKey = nil
@@ -1625,11 +1631,11 @@ do
                 local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
                 if stealState.MovementMode == "Legit" then
                     unthrottleGameSpeed()
-                    routeToLegit(targetPos, false)
+                    pathfindTo(targetPos, 3.5, 30)
                     task.wait(0.05)
                     fireEggProximityPrompt(egg)
                     local t0 = os.clock()
-                    while not isCarryingEgg() and (os.clock() - t0 < 1.2) do
+                    while not isCarryingEgg() and (os.clock() - t0 < 1.5) do
                         fireEggProximityPrompt(egg)
                         task.wait(0.15)
                     end
@@ -1643,12 +1649,23 @@ do
                     task.wait(0.08)
                     fireEggProximityPrompt(egg)
                 end
-                ActiveCarriedUid = egg.Uid
-                ActiveCarriedSlotKey = egg.SlotKey
-                Notify("Steal An Egg", "Pickup fired for: " .. tostring(egg.Name), "check", 2)
+                if isCarryingEgg() then
+                    ActiveCarriedUid = egg.Uid
+                    ActiveCarriedSlotKey = egg.SlotKey
+                    -- Return to base
+                    local plot = getLocalPlot()
+                    local sp = plot and (plot:FindFirstChild("SpawnPoint") or plot:FindFirstChild("TreadmillBottom") or plot:FindFirstChild("CenterPoint"))
+                    if sp and stealState.MovementMode == "Legit" then
+                        pathfindTo(sp.Position + Vector3.new(0, 1.5, 0), 3.5, 30)
+                    end
+                    Notify("Steal An Egg", "Picked up: " .. tostring(egg.Name), "check", 2)
+                else
+                    Notify("Steal An Egg", "Pickup fired for: " .. tostring(egg.Name), "info", 2)
+                end
             end)
         end,
     })
+
     task.wait(UI_BUILD_DELAY)
 
     local placeSection = MainTab:Section({ Title = "Auto Place Egg", Icon = "map-pin", Box = true, BoxBorder = true, Opened = true })
@@ -1785,26 +1802,26 @@ do
             if stealState.Enabled then
                 local carried, tool = isCarryingEgg()
 
-                if carried and stealState.AutoPlace then
+                if carried then
+                    -- Always return to base after picking up an egg
                     local plot = getLocalPlot()
-                    if plot then
-                        local targetPart = plot:FindFirstChild("TreadmillBottom")
-                            or plot:FindFirstChild("CenterPoint")
-                            or plot:FindFirstChild("SpawnPoint")
-                            or plot:FindFirstChildWhichIsA("BasePart")
-                        if targetPart then
-                            local destPos = targetPart.Position + Vector3.new(0, 1.5, 0)
-                            if stealState.MovementMode == "Legit" then
-                                routeToLegit(destPos, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
-                                task.wait(0.05)
-                            elseif stealState.MovementMode == "Instant Teleport" then
-                                local hrp = getHRP()
-                                if hrp then hrp.CFrame = CFrame.new(destPos + Vector3.new(0, 1.5, 0)) end
-                            else
-                                routeTo(destPos + Vector3.new(0, 1.5, 0), stealState.TweenSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
-                            end
+                    local spawnPt = plot and (plot:FindFirstChild("SpawnPoint") or plot:FindFirstChild("TreadmillBottom") or plot:FindFirstChild("CenterPoint"))
+                    if spawnPt then
+                        local destPos = spawnPt.Position + Vector3.new(0, 1.5, 0)
+                        setStatus("Returning to base...")
+                        if stealState.MovementMode == "Legit" then
+                            routeToLegit(destPos, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
                             task.wait(0.1)
+                        elseif stealState.MovementMode == "Instant Teleport" then
+                            local hrp = getHRP()
+                            if hrp then hrp.CFrame = CFrame.new(destPos) end
+                            task.wait(0.05)
+                        else
+                            routeTo(destPos, stealState.TweenSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
+                            task.wait(0.05)
                         end
+                    end
+                    if stealState.AutoPlace then
                         local uid = ActiveCarriedUid or (tool and (tool:GetAttribute("Uid") or tool:GetAttribute("EggUid") or tool.Name))
                         if placeRF then
                             pcall(function()
@@ -1820,6 +1837,14 @@ do
                         pcall(function()
                             placeStatusPara:SetDesc(string.format("Eggs placed this session: %d", stealState.EggsStolen))
                         end)
+                    else
+                        setStatus("Egg carried — at base. Enable Auto Place to place it.")
+                        -- Wait until egg is gone or script stopped
+                        while ScriptRunning and stealState.Enabled and isCarryingEgg() do
+                            task.wait(0.5)
+                        end
+                        ActiveCarriedUid = nil
+                        ActiveCarriedSlotKey = nil
                     end
                 elseif not carried then
                     local eggs = getGroundEggs(stealState)
@@ -1834,7 +1859,7 @@ do
                             task.wait(0.05)
                             fireEggProximityPrompt(egg)
                             local t0 = os.clock()
-                            while not isCarryingEgg() and (os.clock() - t0 < 1.2) do
+                            while not isCarryingEgg() and (os.clock() - t0 < 1.5) do
                                 fireEggProximityPrompt(egg)
                                 task.wait(0.15)
                             end
@@ -1848,11 +1873,14 @@ do
                             task.wait(0.08)
                             fireEggProximityPrompt(egg)
                         end
-                        ActiveCarriedUid = egg.Uid
-                        ActiveCarriedSlotKey = egg.SlotKey
+                        if isCarryingEgg() then
+                            ActiveCarriedUid = egg.Uid
+                            ActiveCarriedSlotKey = egg.SlotKey
+                        end
                     end
                 end
             end
+
 
 
             if stealState.AutoHatch and hatchRF and completeHatchRF then
