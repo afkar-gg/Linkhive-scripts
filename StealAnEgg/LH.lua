@@ -1,8 +1,6 @@
-print("hi")
 local LhEnv = getgenv and getgenv() or _G
 
 if LhEnv.LH_SAE_Loading and (os.clock() - (LhEnv.LH_SAE_LoadStartTime or 0) < 20) then
-    warn("[Linkhive] Script is already loading, skipping duplicate execution.")
     return
 end
 LhEnv.LH_SAE_Loading = true
@@ -14,6 +12,7 @@ if LhEnv.LH_SAE_Running then
     if type(LhEnv.LH_SAE_StealCleanup) == "function" then pcall(LhEnv.LH_SAE_StealCleanup) end
     if type(LhEnv.LH_SAE_HatchCleanup) == "function" then pcall(LhEnv.LH_SAE_HatchCleanup) end
     if type(LhEnv.LH_SAE_DefenseCleanup) == "function" then pcall(LhEnv.LH_SAE_DefenseCleanup) end
+    if type(LhEnv.LH_SAE_BypassCleanup) == "function" then pcall(LhEnv.LH_SAE_BypassCleanup) end
     if type(LhEnv.LH_SAE_MovementCleanup) == "function" then pcall(LhEnv.LH_SAE_MovementCleanup) end
     if type(LhEnv.LH_SAE_MiscCleanup) == "function" then pcall(LhEnv.LH_SAE_MiscCleanup) end
     if type(LhEnv.LH_SAE_StatsCleanup) == "function" then pcall(LhEnv.LH_SAE_StatsCleanup) end
@@ -21,6 +20,52 @@ if LhEnv.LH_SAE_Running then
 end
 LhEnv.LH_SAE_Running = true
 LhEnv.LH_SAE_RunToken = entryToken
+
+local function installAntiCheatBypass()
+    local getupvals = (debug and debug.getupvalues) or getupvalues
+    local setrawmt = setrawmetatable or (debug and debug.setmetatable) or setmetatable
+    if type(filtergc) ~= "function" or type(getupvals) ~= "function" or type(setrawmt) ~= "function" then
+        return false
+    end
+
+    local matches = filtergc("function", {
+        Constants = { "gmatch", "GetFullName" }
+    })
+    if type(matches) == "function" then
+        matches = { matches }
+    elseif type(matches) ~= "table" then
+        matches = {}
+    end
+
+    local patched = 0
+    for _, fn in ipairs(matches) do
+        local ok, upvals = pcall(getupvals, fn)
+        if ok and type(upvals) == "table" then
+            for _, uv in pairs(upvals) do
+                if typeof(uv) == "table" then
+                    pcall(setrawmt, uv, {
+                        __newindex = function() end,
+                    })
+                    patched = patched + 1
+                end
+            end
+        end
+    end
+    return patched > 0
+end
+
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+pcall(installAntiCheatBypass)
+task.spawn(function()
+    for _ = 1, 20 do
+        local ok, done = pcall(installAntiCheatBypass)
+        if ok and done then break end
+        task.wait(0.2)
+    end
+end)
 
 local Players = game:GetService("Players")
 local Workspace = game:GetService("Workspace")
@@ -502,9 +547,6 @@ EnableTabConfigTracking(LocalTab)
 EnableTabConfigTracking(MiscTab)
 EnableTabConfigTracking(SettingsTab)
 
--- ============================================================================
--- GAME REFERENCES & ANTI-CHEAT NEUTRALIZATION (Modern Architecture)
--- ============================================================================
 local Remotes = nil
 pcall(function()
     Remotes = require(ReplicatedStorage:WaitForChild("Shared", 5):WaitForChild("Remotes", 5))
@@ -530,20 +572,75 @@ local slowToggleGetRF = (Remotes and Remotes.Treadmill and Remotes.Treadmill.Ask
     or (NetFolder and NetFolder:FindFirstChild("RF/Treadmill/AskSlowToggle"))
 
 local EggState = nil
+local PlotState = nil
+local SaveModule = nil
+local AreaEggCycle = nil
+local TreadmillUtil = nil
+local AreaEggResetWall = nil
+local AreaEggResetConfig = nil
+
 pcall(function()
-    EggState = require(ReplicatedStorage:WaitForChild("Client", 5):WaitForChild("EggState", 5))
+    local clientFolder = ReplicatedStorage:WaitForChild("Client", 5)
+    if clientFolder then
+        EggState = require(clientFolder:WaitForChild("EggState", 5))
+        PlotState = require(clientFolder:WaitForChild("PlotState", 5))
+        AreaEggResetWall = require(clientFolder:WaitForChild("AreaEggResetWall", 5))
+    end
+end)
+
+pcall(function()
+    local sharedFolder = ReplicatedStorage:WaitForChild("Shared", 5)
+    if sharedFolder then
+        SaveModule = require(sharedFolder:WaitForChild("Save", 5))
+        local utilFolder = sharedFolder:WaitForChild("Util", 5)
+        if utilFolder then
+            AreaEggCycle = require(utilFolder:WaitForChild("AreaEggCycle", 5))
+            TreadmillUtil = require(utilFolder:WaitForChild("TreadmillUtil", 5))
+        end
+    end
+    local dataFolder = ReplicatedStorage:WaitForChild("Data", 5)
+    if dataFolder then
+        AreaEggResetConfig = require(dataFolder:WaitForChild("AreaEggResetCycle", 5))
+    end
 end)
 
 local RagdollModule = nil
 local RagdollJointsModule = nil
+local GuardRemotes = nil
 pcall(function()
     local sharedFolder = ReplicatedStorage:WaitForChild("Shared", 5)
+    if sharedFolder then
+        pcall(function()
+            GuardRemotes = require(sharedFolder:WaitForChild("Remotes", 5))
+        end)
+    end
     local modulesFolder = sharedFolder and sharedFolder:WaitForChild("Modules", 5)
     if modulesFolder then
         RagdollModule = require(modulesFolder:WaitForChild("Ragdoll", 5))
         RagdollJointsModule = require(modulesFolder:WaitForChild("RagdollJoints", 5))
     end
 end)
+
+local strikeBlocked = false
+local originalForestStrike = nil
+local function setGuardStrikeBlocked(blocked)
+    if not GuardRemotes or not GuardRemotes.GuardPatrol then return end
+    if blocked and not strikeBlocked then
+        local ok = pcall(function()
+            originalForestStrike = GuardRemotes.GuardPatrol.ForestStrike
+            GuardRemotes.GuardPatrol.ForestStrike = { FireServer = function() end }
+        end)
+        strikeBlocked = ok
+    elseif not blocked and strikeBlocked then
+        pcall(function()
+            if originalForestStrike ~= nil then
+                GuardRemotes.GuardPatrol.ForestStrike = originalForestStrike
+            end
+        end)
+        strikeBlocked = false
+        originalForestStrike = nil
+    end
+end
 
 local PlotsFolder = Workspace:FindFirstChild("Plots")
 local AreaEggSlotsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
@@ -552,6 +649,7 @@ local SmartPromptPart = Workspace:FindFirstChild("SmartPromptPart")
 local ScriptRunning = true
 local ActiveTween = nil
 local ActiveCarriedUid = nil
+local ActiveCarryState = { IsCarrying = false, Uid = nil }
 
 local function getChar()
     return LocalPlayer.Character
@@ -566,6 +664,22 @@ local function cancelActiveTween()
     if ActiveTween then
         pcall(function() ActiveTween:Cancel() end)
         ActiveTween = nil
+    end
+end
+
+local function removeTrapHitboxes()
+    for _, folderName in ipairs({ "__DEBRIS", "Transient" }) do
+        local container = Workspace:FindFirstChild(folderName)
+        if container then
+            for _, trap in ipairs(container:GetChildren()) do
+                if trap.Name == "PlayerTrap" then
+                    local hitbox = trap:FindFirstChild("Hitbox")
+                    if hitbox then
+                        pcall(function() hitbox:Destroy() end)
+                    end
+                end
+            end
+        end
     end
 end
 
@@ -622,7 +736,7 @@ local function applyAntiRagdollToCharacter(char)
         end))
 
         table.insert(antiRagdollConnections, hum:GetPropertyChangedSignal("PlatformStand"):Connect(function()
-            if antiRagdollEnabled and hum.PlatformStand then
+            if antiRagdollEnabled and hum.PlatformStand and not ActiveTween then
                 hum.PlatformStand = false
             end
         end))
@@ -799,38 +913,35 @@ local function setAntiRagdoll(enabled)
     end
 end
 
+local function getNaturalWalkSpeed()
+    local saveFn = SaveModule and (SaveModule.Peek or SaveModule.Get)
+    if type(saveFn) == "function" and TreadmillUtil and type(TreadmillUtil.SpeedPowerToWalkSpeed) == "function" then
+        local ok, save = pcall(saveFn)
+        local sp = ok and type(save) == "table" and tonumber(save.SpeedPower)
+        if sp and sp > 0 then
+            local okWs, ws = pcall(TreadmillUtil.SpeedPowerToWalkSpeed, sp)
+            if okWs and type(ws) == "number" and ws > 16 then
+                return ws
+            end
+        end
+    end
+    local char = getChar()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    return math.max((hum and hum.WalkSpeed) or 16, 16)
+end
+
 local function prepareCharacter(char)
     if not char then return end
     for _, item in ipairs(char:GetDescendants()) do
-        if item:IsA("LocalScript") and (item.Name:find("PushBack") or item.Name:find("AntiCollision") or item.Name == "BillboardUIReparent") then
+        if item:IsA("LocalScript") and item.Name:find("PushBack") then
             pcall(function()
                 item.Disabled = true
                 item:Destroy()
             end)
         end
     end
-
-    local hum = char:FindFirstChildOfClass("Humanoid")
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    if hum and hrp and hum:GetAttribute("LHSpeedBypassApplied") ~= true then
-        hum.Archivable = true
-        local ok, clone = pcall(function() return hum:Clone() end)
-        if ok and clone then
-            clone:SetAttribute("LHSpeedBypassApplied", true)
-            clone.Sit = false
-            clone.PlatformStand = false
-            clone.AutoRotate = true
-            hum:Destroy()
-            clone.Parent = char
-            if Workspace.CurrentCamera then
-                Workspace.CurrentCamera.CameraSubject = clone
-            end
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.AssemblyAngularVelocity = Vector3.zero
-            pcall(function() clone:ChangeState(Enum.HumanoidStateType.Running) end)
-        end
-    end
     hideOwnNametag()
+    removeTrapHitboxes()
     if antiRagdollEnabled then
         applyAntiRagdollToCharacter(char)
     end
@@ -850,22 +961,35 @@ if pg then
     end)
 end
 
+local trapAddedConn = Workspace.DescendantAdded:Connect(function(inst)
+    if inst.Name == "Hitbox" and inst.Parent and inst.Parent.Name == "PlayerTrap" then
+        task.defer(function()
+            if inst and inst.Parent then
+                pcall(function() inst:Destroy() end)
+            end
+        end)
+    elseif inst.Name == "PlayerTrap" then
+        task.defer(removeTrapHitboxes)
+    end
+end)
+
 if LocalPlayer.Character then
     task.spawn(prepareCharacter, LocalPlayer.Character)
 end
 local charConn = LocalPlayer.CharacterAdded:Connect(function(char)
-    task.wait(0.2)
+    char:WaitForChild("Humanoid", 8)
+    task.wait(0.25)
     prepareCharacter(char)
 end)
 
-LhEnv.LH_SAE_MovementCleanup = function()
+LhEnv.LH_SAE_BypassCleanup = function()
     if charConn then charConn:Disconnect() end
     if nametagConn then nametagConn:Disconnect() end
+    if trapAddedConn then trapAddedConn:Disconnect() end
     cancelActiveTween()
-    LhEnv.LH_SAE_MovementCleanup = nil
+    LhEnv.LH_SAE_BypassCleanup = nil
 end
 
--- Detection-safe tweening utilizing ObbyAntiTP PlatformStand grace & UGI kinematic suspension
 local function smoothTweenTo(targetCFrame, speed)
     local hrp = getHRP()
     local char = getChar()
@@ -886,7 +1010,7 @@ local function smoothTweenTo(targetCFrame, speed)
     local noclipConn = RunService.Stepped:Connect(function()
         local c = getChar()
         if not c then return end
-        for _, p in ipairs(c:GetChildren()) do
+        for _, p in ipairs(c:GetDescendants()) do
             if p:IsA("BasePart") then p.CanCollide = false end
         end
         if hrp and hrp.Parent then
@@ -928,7 +1052,29 @@ local function smoothTweenTo(targetCFrame, speed)
     return completed
 end
 
+local function getLocalPlotInfo()
+    if PlotState and type(PlotState.ResolvePlot) == "function" then
+        local ok, info = pcall(PlotState.ResolvePlot)
+        if ok and type(info) == "table" and info.PlotFolder then
+            return info
+        end
+    end
+    return nil
+end
+
 local function getLocalPlot()
+    local info = getLocalPlotInfo()
+    if info and info.PlotFolder then
+        return info.PlotFolder
+    end
+    if PlotState and type(PlotState.ResolveLocalSlot) == "function" then
+        local ok, slot = pcall(PlotState.ResolveLocalSlot)
+        if ok and slot ~= nil then
+            if not PlotsFolder then PlotsFolder = Workspace:FindFirstChild("Plots") end
+            local found = PlotsFolder and PlotsFolder:FindFirstChild(tostring(slot))
+            if found then return found end
+        end
+    end
     if not PlotsFolder then
         PlotsFolder = Workspace:FindFirstChild("Plots")
     end
@@ -940,13 +1086,14 @@ local function getLocalPlot()
     for _, plot in ipairs(PlotsFolder:GetChildren()) do
         local sign = plot:FindFirstChild("PlotSign")
         if sign then
-            local pName = sign:FindFirstChild("PlayerName")
-            if pName and pName:IsA("TextLabel") then
-                local txt = pName.Text
-                if txt == myName or txt == myDisplay
-                    or (myDisplay ~= "" and txt:find(myDisplay, 1, true))
-                    or (myName ~= "" and txt:find(myName, 1, true)) then
-                    return plot
+            for _, d in ipairs(sign:GetDescendants()) do
+                if d:IsA("TextLabel") then
+                    local txt = d.Text
+                    if txt == myName or txt == myDisplay
+                        or (myDisplay ~= "" and txt:find(myDisplay, 1, true))
+                        or (myName ~= "" and txt:find(myName, 1, true)) then
+                        return plot
+                    end
                 end
             end
         end
@@ -1062,12 +1209,144 @@ local function getEggRarityRank(category)
 end
 
 local function getGateway()
-    local world = Workspace:FindFirstChild("World")
-    local areas = world and world:FindFirstChild("Areas")
+    local objects = Workspace:FindFirstChild("__OBJECTS")
+    local areas = (objects and objects:FindFirstChild("Areas"))
+        or (Workspace:FindFirstChild("World") and Workspace.World:FindFirstChild("Areas"))
+    local gameplay = areas and areas:FindFirstChild("GameplayZ")
     local sep = areas and areas:FindFirstChild("SeparationLine")
-    local x = sep and sep.Position.X or 553
-    local z = sep and sep.Position.Z or -364.5
-    return x, z
+    local gx = (sep and sep.Position.X) or (gameplay and gameplay.Position.X) or 552.5
+    local gz = (sep and sep.Position.Z) or -364.5
+    return gx, gz
+end
+
+local function getSafePoint()
+    local _, gz = getGateway()
+    return Vector3.new(508.0, 68.5, gz)
+end
+
+local function getPlotTargetPos()
+    local info = getLocalPlotInfo()
+    if info then
+        if info.CenterPoint and info.CenterPoint:IsA("BasePart") then
+            return info.CenterPoint.Position + Vector3.new(0, 2.5, 0)
+        end
+        if typeof(info.RespawnPointCFrame) == "CFrame" then
+            return info.RespawnPointCFrame.Position + Vector3.new(0, 1.5, 0)
+        end
+        if info.PetArea and info.PetArea:IsA("BasePart") then
+            return info.PetArea.Position + Vector3.new(0, 2.5, 0)
+        end
+    end
+    local plot = getLocalPlot()
+    if plot then
+        local sp = plot:FindFirstChild("CenterPoint") or plot:FindFirstChild("GridCenter") or plot:FindFirstChild("SpawnPoint")
+        if sp and sp:IsA("BasePart") then
+            return sp.Position + Vector3.new(0, 2.0, 0)
+        end
+        local toUpdate = plot:FindFirstChild("ToUpdate")
+        local petArea = toUpdate and toUpdate:FindFirstChild("PetArea")
+        if petArea and petArea:IsA("BasePart") then
+            return petArea.Position + Vector3.new(0, 2.5, 0)
+        end
+    end
+    return getSafePoint()
+end
+
+local wallOpenSince = nil
+local function getCycleState(atTime)
+    if not AreaEggCycle or Workspace:GetAttribute("Event_AdminAbuse") == true then
+        return false, false, math.huge
+    end
+    local now = tonumber(atTime) or Workspace:GetServerTimeNow()
+    local okNight, night = pcall(AreaEggCycle.IsNightPhase, now)
+    local okSeconds, seconds = pcall(AreaEggCycle.SecondsUntilPhaseEnd, now)
+    seconds = okSeconds and tonumber(seconds) or math.huge
+    local okClose, close = pcall(AreaEggCycle.IsCloseToReset, seconds)
+    night = okNight and night == true
+    close = not night and okClose and close == true
+    return night, close, seconds
+end
+
+local function getDawnReadyIn(atTime)
+    if not AreaEggCycle then return 0 end
+    local now = tonumber(atTime) or Workspace:GetServerTimeNow()
+    local okIndex, periodIndex = pcall(AreaEggCycle.PeriodIndexAt, now)
+    local okStart, periodStart = false, nil
+    if okIndex then
+        okStart, periodStart = pcall(AreaEggCycle.PeriodStartTime, periodIndex)
+    end
+    if not okStart or type(periodStart) ~= "number" then return 0 end
+    local cfg = AreaEggResetConfig or {}
+    local dawnDelay = (tonumber(cfg.WallCountdownDelayAfterDayStartsSeconds) or 2)
+        + (tonumber(cfg.WallCountdownSeconds) or 3) + 0.75
+    return math.max(0, periodStart + dawnDelay - now)
+end
+
+local function refreshCycleState()
+    local night, close, seconds = getCycleState()
+    local nowClock = os.clock()
+    local sealed = false
+    if AreaEggResetWall and type(AreaEggResetWall.IsSealed) == "function" then
+        local okSealed, isSealed = pcall(AreaEggResetWall.IsSealed)
+        sealed = okSealed and isSealed == true
+    end
+    if night or sealed then
+        wallOpenSince = nil
+    else
+        wallOpenSince = wallOpenSince or nowClock
+    end
+    local wallStableIn = wallOpenSince and math.max(0, 0.5 - (nowClock - wallOpenSince)) or 0.5
+    local dayReadyIn = math.max(getDawnReadyIn(), wallStableIn)
+    local dayReady = not night and not close and not sealed and dayReadyIn <= 0
+    return night, close, seconds, dayReady, dayReadyIn
+end
+
+local function isTreadmillUiVisible()
+    local visible = false
+    pcall(function()
+        local pg = LocalPlayer:FindFirstChild("PlayerGui")
+        local elements = pg and pg:FindFirstChild("Elements")
+        local left = elements and elements:FindFirstChild("Left")
+        local tools = left and left:FindFirstChild("Tools")
+        local doubleSpeed = tools and tools:FindFirstChild("DoubleYourSpeed")
+        visible = doubleSpeed ~= nil and doubleSpeed.Visible == true
+    end)
+    return visible
+end
+
+local function treadmillUnderRoot()
+    local hrp = getHRP()
+    local plots = Workspace:FindFirstChild("Plots")
+    if not hrp or not plots then return nil end
+    for _, item in ipairs(plots:GetDescendants()) do
+        if item:IsA("BasePart") and item.Name == "TreadmillBottom" then
+            local localPos = item.CFrame:PointToObjectSpace(hrp.Position)
+            if math.abs(localPos.X) <= item.Size.X * 0.5 + 3
+                and math.abs(localPos.Z) <= item.Size.Z * 0.5 + 3
+                and localPos.Y >= -3
+                and localPos.Y <= item.Size.Y * 0.5 + 9
+            then
+                return item
+            end
+        end
+    end
+    return nil
+end
+
+local function escapeTreadmill()
+    local tm = treadmillUnderRoot()
+    local mounted = isTreadmillUiVisible()
+    if not mounted and not tm then return true end
+    local char = getChar()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hrp = getHRP()
+    if not hum or not hrp then return false end
+    hum.Sit = false
+    hum.PlatformStand = false
+    hum.Jump = true
+    pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
+    task.wait(0.15)
+    return true
 end
 
 local function getNearbyGuard(myPos, maxDist)
@@ -1114,10 +1393,51 @@ local function matchesEggFilter(egg, filterState)
     return true
 end
 
+local lastEggSyncAt = 0
+local fieldEggSyncBusy = false
+local function syncFieldEggsThrottled()
+    if EggState and type(EggState.SyncFieldEggs) == "function" and not fieldEggSyncBusy and (os.clock() - lastEggSyncAt >= 0.8) then
+        lastEggSyncAt = os.clock()
+        fieldEggSyncBusy = true
+        task.spawn(function()
+            pcall(EggState.SyncFieldEggs)
+            fieldEggSyncBusy = false
+        end)
+    end
+end
+
+local function eggStillAvailable(uid)
+    if not uid or not EggState or type(EggState.ReadFieldEggs) ~= "function" then
+        return true
+    end
+    local ok, data = pcall(EggState.ReadFieldEggs)
+    if not ok or type(data) ~= "table" then return true end
+    local records = type(data.Records) == "table" and data.Records or data
+    for _, record in pairs(records) do
+        if type(record) == "table" and record.Uid == uid then
+            return record.State == "Slot" or record.State == "Dropped"
+        end
+    end
+    return false
+end
+
+local function isOwnEgg(uid)
+    return tonumber(tostring(uid):match("^FirstAreaEgg_(-?%d+)_")) == LocalPlayer.UserId
+end
+
 local function getGroundEggs(filterState)
-    local list = {}
+    local allMatching = {}
+    local reachableMatching = {}
     local hrp = getHRP()
+    local char = getChar()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
     local origin = hrp and hrp.Position or Vector3.zero
+    local walkSpeed = math.max((hum and hum.WalkSpeed) or 16, 16)
+    local gx, gz = getGateway()
+    local _, _, secsLeft = getCycleState()
+    local isLegit = not filterState or filterState.MovementMode == "Legit"
+
+    syncFieldEggsThrottled()
     local slotsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
 
     local records = nil
@@ -1130,7 +1450,11 @@ local function getGroundEggs(filterState)
 
     if records and next(records) ~= nil then
         for _, record in pairs(records) do
-            if type(record) == "table" and (record.State == "Slot" or record.State == "Dropped") and type(record.Uid) == "string" then
+            if type(record) == "table"
+                and (record.State == "Slot" or record.State == "Dropped")
+                and type(record.Uid) == "string"
+                and not isOwnEgg(record.Uid)
+            then
                 local cf = parseCFrame(record.BottomCFrame) or parseCFrame(record.BoundsCFrame)
                 local pos = cf and cf.Position
                 local model = slotsFolder and slotsFolder:FindFirstChild(record.Uid)
@@ -1162,14 +1486,23 @@ local function getGroundEggs(filterState)
                         Name = string.format("%s [%s]", displayName, rarity),
                     }
                     if matchesEggFilter(entry, filterState) then
-                        table.insert(list, entry)
+                        table.insert(allMatching, entry)
+                        if isLegit then
+                            local gatePos = Vector3.new(gx, pos.Y, gz)
+                            local outDist = (origin.X < gx and ((origin - gatePos).Magnitude + (pos - gatePos).Magnitude)) or dist
+                            local backDist = (pos - gatePos).Magnitude + 45
+                            local estRoundTrip = (outDist + backDist) / walkSpeed + 6
+                            if estRoundTrip <= math.max(secsLeft, 18) then
+                                table.insert(reachableMatching, entry)
+                            end
+                        end
                     end
                 end
             end
         end
     elseif slotsFolder then
         for _, model in ipairs(slotsFolder:GetChildren()) do
-            if model:IsA("Model") then
+            if model:IsA("Model") and not isOwnEgg(model.Name) then
                 local hb = model:FindFirstChild("Hitbox") or model:FindFirstChildWhichIsA("BasePart")
                 if hb then
                     local dist = (hb.Position - origin).Magnitude
@@ -1192,13 +1525,15 @@ local function getGroundEggs(filterState)
                         Name = string.format("%s [%s]", displayName, rarity),
                     }
                     if matchesEggFilter(entry, filterState) then
-                        table.insert(list, entry)
+                        table.insert(allMatching, entry)
+                        table.insert(reachableMatching, entry)
                     end
                 end
             end
         end
     end
 
+    local list = (isLegit and #reachableMatching > 0) and reachableMatching or allMatching
     local sortOrder = filterState and filterState.SortOrder or "Rarest First"
     table.sort(list, function(a, b)
         if sortOrder == "Closest Distance" then
@@ -1213,15 +1548,94 @@ local function getGroundEggs(filterState)
 end
 
 local function isCarryingEgg()
-    local char = getChar()
-    if char then
-        for _, item in ipairs(char:GetChildren()) do
-            if item:IsA("Tool") and (item.Name:lower():find("egg") or item.Name:lower():find("parasite") or item:GetAttribute("Uid") or item:GetAttribute("EggUid")) then
-                return true, item
+    if EggState and type(EggState.ReadCarryState) == "function" then
+        local ok, state = pcall(EggState.ReadCarryState)
+        if ok and type(state) == "table" then
+            local carrying = state.IsCarrying == true or (state.Uid ~= nil and state.IsCarrying ~= false)
+            if carrying then
+                return true, state.Uid
+            end
+            return false, nil
+        end
+    end
+    if ActiveCarryState and ActiveCarryState.IsCarrying then
+        return true, ActiveCarryState.Uid
+    end
+    return false, nil
+end
+
+local function getInventoryCount()
+    local saveFn = SaveModule and (SaveModule.Peek or SaveModule.Get)
+    if type(saveFn) ~= "function" then return -1 end
+    local ok, save = pcall(saveFn)
+    local inv = ok and type(save) == "table" and save.EggInventory
+    if type(inv) ~= "table" then return -1 end
+    local c = 0
+    for _ in pairs(inv) do c = c + 1 end
+    return c
+end
+
+local function getOwnedEggRecords()
+    if EggState and type(EggState.SyncOwnedEggs) == "function" then
+        pcall(EggState.SyncOwnedEggs)
+    end
+    if EggState and type(EggState.ReadOwnerEggs) == "function" then
+        local ok, recs = pcall(EggState.ReadOwnerEggs, LocalPlayer.UserId)
+        if ok and type(recs) == "table" and next(recs) ~= nil then
+            return recs
+        end
+    end
+    local saveFn = SaveModule and (SaveModule.Peek or SaveModule.Get)
+    if type(saveFn) == "function" then
+        local ok, save = pcall(saveFn)
+        if ok and type(save) == "table" and type(save.EggInventory) == "table" then
+            return save.EggInventory
+        end
+    end
+    if EggState and type(EggState.ReadOwnedEggs) == "function" then
+        local ok, owned = pcall(EggState.ReadOwnedEggs)
+        if ok and type(owned) == "table" then
+            return type(owned.Records) == "table" and owned.Records or owned
+        end
+    end
+    return {}
+end
+
+local function computePlotPlacementSlots(records)
+    local info = getLocalPlotInfo()
+    local plot = (info and info.PlotFolder) or getLocalPlot()
+    local petArea = (info and info.PetArea) or (plot and plot:FindFirstChild("ToUpdate") and plot.ToUpdate:FindFirstChild("PetArea"))
+    local centerPoint = (info and info.CenterPoint) or (plot and plot:FindFirstChild("CenterPoint"))
+    if not petArea or not centerPoint then return {} end
+
+    local occupied = {}
+    for _, rec in pairs(records or {}) do
+        local placement = type(rec) == "table" and rec.Placement
+        local cf = type(placement) == "table" and placement.LocalCFrame
+        if typeof(cf) == "CFrame" then
+            table.insert(occupied, cf.Position)
+        end
+    end
+
+    local result = {}
+    local size = petArea.Size
+    for x = -size.X * 0.5 + 5, size.X * 0.5 - 5, 7 do
+        for z = -size.Z * 0.5 + 5, size.Z * 0.5 - 5, 7 do
+            local worldPos = petArea.CFrame:PointToWorldSpace(Vector3.new(x, 1, z))
+            local localCF = centerPoint.CFrame:ToObjectSpace(CFrame.new(worldPos))
+            local free = true
+            for _, pos in ipairs(occupied) do
+                if (pos - localCF.Position).Magnitude < 3 then
+                    free = false
+                    break
+                end
+            end
+            if free then
+                table.insert(result, localCF)
             end
         end
     end
-    return false, nil
+    return result
 end
 
 local function routeTo(targetPos, speed, checkGuard, eggUid, slotKey)
@@ -1236,15 +1650,15 @@ local function routeTo(targetPos, speed, checkGuard, eggUid, slotKey)
 
     if inSafeZone and not targetInSafeZone then
         local safeY = math.max(myPos.Y, 68)
-        table.insert(points, Vector3.new(525, safeY, gz))
-        table.insert(points, Vector3.new(gx + 4, safeY, gz))
+        table.insert(points, Vector3.new(520, safeY, gz))
+        table.insert(points, Vector3.new(gx + 6, safeY, gz))
         table.insert(points, Vector3.new(targetPos.X, safeY, gz))
         table.insert(points, targetPos)
     elseif not inSafeZone and targetInSafeZone then
         local arenaY = math.max(myPos.Y, targetPos.Y, 68)
         table.insert(points, Vector3.new(myPos.X, arenaY, gz))
-        table.insert(points, Vector3.new(gx + 4, arenaY, gz))
-        table.insert(points, Vector3.new(525, arenaY, gz))
+        table.insert(points, Vector3.new(gx + 6, arenaY, gz))
+        table.insert(points, Vector3.new(520, arenaY, gz))
         table.insert(points, targetPos)
     else
         table.insert(points, targetPos)
@@ -1254,20 +1668,16 @@ local function routeTo(targetPos, speed, checkGuard, eggUid, slotKey)
         local ok = smoothTweenTo(CFrame.new(pt), speed)
         if not ok and not ScriptRunning then return false end
 
-        if checkGuard and dropRF and carryRF and eggUid then
+        if checkGuard and eggUid then
             local currentHRP = getHRP()
             if currentHRP then
-                local guard = getNearbyGuard(currentHRP.Position, 22)
-                if guard then
-                    pcall(function() dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
-                    task.wait(0.05)
-                    local fwd = Vector3.new(currentHRP.Position.X - 8, currentHRP.Position.Y, currentHRP.Position.Z)
-                    smoothTweenTo(CFrame.new(fwd), speed)
-                    task.wait(0.05)
-                    pcall(function() carryRF:InvokeServer({ Uid = eggUid, FirstAreaSlotKey = slotKey }) end)
-                    local char = getChar()
-                    local hum = char and char:FindFirstChildOfClass("Humanoid")
-                    if hum then pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end) end
+                local guard = getNearbyGuard(currentHRP.Position, 20)
+                if guard and not isCarryingEgg() then
+                    if EggState and type(EggState.CarryFieldEgg) == "function" then
+                        pcall(EggState.CarryFieldEgg, eggUid, slotKey)
+                    elseif carryRF then
+                        pcall(function() carryRF:InvokeServer({ Uid = eggUid, FirstAreaSlotKey = slotKey }) end)
+                    end
                 end
             end
         end
@@ -1276,6 +1686,12 @@ local function routeTo(targetPos, speed, checkGuard, eggUid, slotKey)
 end
 
 local function releaseAllMovementKeys()
+    local char = getChar()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local hrp = getHRP()
+    if hum and hrp then
+        pcall(function() hum:MoveTo(hrp.Position) end)
+    end
     local vim = game:GetService("VirtualInputManager")
     if vim then
         pcall(function()
@@ -1297,23 +1713,39 @@ local function releaseAllMovementKeys()
     end
 end
 
+local lastSlowToggleCall = 0
 local function unthrottleGameSpeed()
-    if slowToggleRF then
-        pcall(function() slowToggleRF:InvokeServer(false) end)
+    local char = getChar()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    local natSpeed = getNaturalWalkSpeed()
+    if hum and (hum.WalkSpeed or 16) < natSpeed then
+        hum.WalkSpeed = natSpeed
+    end
+    if slowToggleRF and (os.clock() - lastSlowToggleCall >= 15) then
+        lastSlowToggleCall = os.clock()
+        task.spawn(function()
+            pcall(function() slowToggleRF:InvokeServer(false) end)
+        end)
     end
 end
 
 local function findEggProximityPrompt(egg)
-    if not egg then return nil end
+    if not egg or not egg.Position then return nil end
+    local hrp = getHRP()
+    if not hrp then return nil end
     local eggPos = egg.Position
-    local bestPrompt, bestDist = nil, 16
+    if (hrp.Position - eggPos).Magnitude > 14 then
+        return nil
+    end
+    local bestPrompt, bestDist = nil, 12
     for _, child in ipairs(Workspace:GetChildren()) do
         if child.Name == "SmartPromptPart" and child:IsA("BasePart") then
-            local dist = (child.Position - eggPos).Magnitude
-            if dist < bestDist then
+            local distToEgg = (child.Position - eggPos).Magnitude
+            local distToMe = (child.Position - hrp.Position).Magnitude
+            if distToEgg < bestDist and distToMe <= 14 then
                 local pp = child:FindFirstChild("CarryAreaEgg")
-                if pp then
-                    bestDist = dist
+                if pp and pp:IsA("ProximityPrompt") then
+                    bestDist = distToEgg
                     bestPrompt = pp
                 end
             end
@@ -1323,139 +1755,313 @@ local function findEggProximityPrompt(egg)
 end
 
 local function fireEggProximityPrompt(egg)
-    if not egg then return false end
-    local prompt = findEggProximityPrompt(egg)
-    if prompt and type(fireproximityprompt) == "function" then
-        pcall(fireproximityprompt, prompt)
-        return true
+    if not egg or not egg.Position then return false end
+    local hrp = getHRP()
+    local char = getChar()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp then return false end
+    local dist = (hrp.Position - egg.Position).Magnitude
+    if dist > 14 then
+        return false
     end
-    if carryRF then
-        pcall(function()
-            carryRF:InvokeServer({ Uid = egg.Uid, FirstAreaSlotKey = egg.SlotKey })
+
+    local flatToEgg = Vector3.new(egg.Position.X - hrp.Position.X, 0, egg.Position.Z - hrp.Position.Z)
+    if flatToEgg.Magnitude <= 4.5 then
+        if hum then
+            pcall(function() hum:MoveTo(hrp.Position) end)
+        end
+        hrp.AssemblyLinearVelocity = Vector3.new(0, hrp.AssemblyLinearVelocity.Y, 0)
+    elseif hum and flatToEgg.Magnitude > 0.05 then
+        pcall(function() hum:MoveTo(egg.Position) end)
+    end
+
+    if EggState and type(EggState.CarryFieldEgg) == "function" then
+        local ok, accepted = pcall(EggState.CarryFieldEgg, egg.Uid, egg.SlotKey)
+        if ok and accepted == true then
+            ActiveCarryState.IsCarrying = true
+            ActiveCarryState.Uid = egg.Uid
+            ActiveCarriedUid = egg.Uid
+            return true
+        end
+    elseif carryRF then
+        local ok, accepted = pcall(function()
+            return carryRF:InvokeServer({ Uid = egg.Uid, FirstAreaSlotKey = egg.SlotKey })
         end)
+        if ok and accepted == true then
+            ActiveCarryState.IsCarrying = true
+            ActiveCarryState.Uid = egg.Uid
+            ActiveCarriedUid = egg.Uid
+            return true
+        end
+    end
+
+    local prompt = findEggProximityPrompt(egg)
+    if prompt and prompt.Enabled and type(fireproximityprompt) == "function" then
+        pcall(fireproximityprompt, prompt)
     end
     return isCarryingEgg()
 end
 
 local PathfindingService = game:GetService("PathfindingService")
-local _pfPath = nil
 
-local function pathfindTo(targetPos, stopDistance, timeout)
-    stopDistance = stopDistance or 3.5
-    timeout = timeout or 30
+local function pathfindSegment(targetPos, stopDistance, timeout, shouldAbort)
+    stopDistance = stopDistance or 4.5
     local char = getChar()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     local hrp = getHRP()
     if not hum or not hrp then return false end
 
-    if not _pfPath then
-        _pfPath = PathfindingService:CreatePath({
-            AgentRadius = 2,
-            AgentHeight = 5,
-            AgentCanJump = true,
-            AgentCanClimb = false,
-            WaypointSpacing = 4,
-        })
+    local startDist = Vector3.new(targetPos.X - hrp.Position.X, 0, targetPos.Z - hrp.Position.Z).Magnitude
+    if startDist <= stopDistance then
+        return true
     end
 
-    local ok, err = pcall(function()
-        _pfPath:ComputeAsync(hrp.Position, targetPos)
+    local walkSpeed = math.max(hum.WalkSpeed or 16, 16)
+    timeout = timeout or math.max(12, (startDist / walkSpeed) * 2.5 + 6)
+
+    local path = PathfindingService:CreatePath({
+        AgentRadius = 2,
+        AgentHeight = 5,
+        AgentCanJump = true,
+        AgentCanClimb = false,
+        WaypointSpacing = 12,
+    })
+
+    local ok = pcall(function()
+        path:ComputeAsync(hrp.Position, targetPos)
     end)
 
     local waypoints = {}
-    if ok and _pfPath.Status == Enum.PathStatus.Success then
-        waypoints = _pfPath:GetWaypoints()
+    if ok and path.Status == Enum.PathStatus.Success then
+        waypoints = path:GetWaypoints()
     else
-        -- Fallback: direct MoveTo if no navmesh path
-        waypoints = { { Position = targetPos, Action = Enum.PathWaypointAction.Walk } }
+        local steps = math.max(1, math.ceil(startDist / 40))
+        for s = 1, steps do
+            local p = hrp.Position:Lerp(targetPos, s / steps)
+            table.insert(waypoints, { Position = p, Action = Enum.PathWaypointAction.Walk })
+        end
     end
 
     local startTime = os.clock()
     for i, wp in ipairs(waypoints) do
         if not ScriptRunning then break end
+        if shouldAbort and shouldAbort() then return false end
         if os.clock() - startTime > timeout then break end
 
-        local wpPos = wp.Position
+        local curChar = getChar()
+        hum = curChar and curChar:FindFirstChildOfClass("Humanoid")
         local curHRP = getHRP()
-        if not curHRP then break end
+        if not hum or not curHRP then return false end
 
-        local flatDist = Vector3.new(wpPos.X - curHRP.Position.X, 0, wpPos.Z - curHRP.Position.Z).Magnitude
-        if i == #waypoints and flatDist <= stopDistance then break end
+        if i > 1 then
+            local wpPos = wp.Position
+            local isLast = (i == #waypoints)
+            local reachRadius = isLast and stopDistance or math.clamp((hum.WalkSpeed or 16) * 0.08, 4.5, 16)
+            local flatDist = Vector3.new(wpPos.X - curHRP.Position.X, 0, wpPos.Z - curHRP.Position.Z).Magnitude
 
-        if wp.Action == Enum.PathWaypointAction.Jump then
-            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
-        end
-
-        hum:MoveTo(wpPos)
-
-        local moved = false
-        local wpStart = os.clock()
-        local lastWpPos = curHRP.Position
-        local stuckT = 0
-
-        while ScriptRunning and not moved do
-            RunService.Heartbeat:Wait()
-            local nowHRP = getHRP()
-            if not nowHRP then moved = true break end
-            local nowPos = nowHRP.Position
-            local toDest = Vector3.new(wpPos.X - nowPos.X, 0, wpPos.Z - nowPos.Z).Magnitude
-
-            if toDest <= (i == #waypoints and stopDistance or 2.5) then
-                moved = true
-            elseif os.clock() - wpStart > 4 then
-                -- Waypoint timed out — jump and move on
-                pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
-                task.wait(0.1)
-                moved = true
-            else
-                if (nowPos - lastWpPos).Magnitude < 0.1 then
-                    stuckT = stuckT + RunService.Heartbeat:Wait()
-                    if stuckT > 1.5 then
-                        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end)
-                        task.wait(0.15)
-                        stuckT = 0
-                    end
-                else
-                    stuckT = 0
+            if flatDist > reachRadius then
+                if wp.Action == Enum.PathWaypointAction.Jump then
+                    hum.Jump = true
                 end
-                lastWpPos = nowPos
+
+                hum:MoveTo(wpPos)
+
+                local wpStart = os.clock()
+                local wpMaxTime = math.max(3.5, (flatDist / math.max(hum.WalkSpeed or 16, 16)) * 3 + 2.5)
+                local lastCheckTime = os.clock()
+                local lastMoveToTime = os.clock()
+                local lastCheckPos = curHRP.Position
+
+                while ScriptRunning do
+                    RunService.Heartbeat:Wait()
+                    if shouldAbort and shouldAbort() then
+                        local stopHRP = getHRP()
+                        if stopHRP and hum then
+                            pcall(function() hum:MoveTo(stopHRP.Position) end)
+                        end
+                        return false
+                    end
+
+                    local nowHRP = getHRP()
+                    local nowChar = getChar()
+                    hum = nowChar and nowChar:FindFirstChildOfClass("Humanoid")
+                    if not nowHRP or not hum then return false end
+
+                    hum.Sit = false
+                    hum.PlatformStand = false
+                    local natWs = getNaturalWalkSpeed()
+                    if (hum.WalkSpeed or 16) < natWs then
+                        hum.WalkSpeed = natWs
+                    end
+
+                    local nowPos = nowHRP.Position
+                    local vecToWp = Vector3.new(wpPos.X - nowPos.X, 0, wpPos.Z - nowPos.Z)
+                    local toWp = vecToWp.Magnitude
+                    local toFinal = Vector3.new(targetPos.X - nowPos.X, 0, targetPos.Z - nowPos.Z).Magnitude
+
+                    if toFinal <= stopDistance or toWp <= reachRadius then
+                        break
+                    end
+
+                    if os.clock() - lastMoveToTime >= 0.2 then
+                        lastMoveToTime = os.clock()
+                        hum:MoveTo(wpPos)
+                    end
+
+                    if os.clock() - wpStart > wpMaxTime then
+                        hum.Jump = true
+                        break
+                    end
+
+                    if os.clock() - lastCheckTime >= 0.45 then
+                        local movedDist = (nowPos - lastCheckPos).Magnitude
+                        if movedDist < 1.5 then
+                            escapeTreadmill()
+                            hum.Jump = true
+                            hum:MoveTo(wpPos)
+                        end
+                        lastCheckPos = nowPos
+                        lastCheckTime = os.clock()
+                    end
+                end
             end
         end
 
-        if i == #waypoints then
-            local doneHRP = getHRP()
-            if doneHRP then
-                local finalDist = Vector3.new(targetPos.X - doneHRP.Position.X, 0, targetPos.Z - doneHRP.Position.Z).Magnitude
-                if finalDist <= stopDistance + 2 then break end
+        local checkHRP = getHRP()
+        if checkHRP then
+            local distToFinal = Vector3.new(targetPos.X - checkHRP.Position.X, 0, targetPos.Z - checkHRP.Position.Z).Magnitude
+            if distToFinal <= stopDistance then
+                pcall(function() hum:MoveTo(checkHRP.Position) end)
+                return true
             end
         end
     end
 
     local finalHRP = getHRP()
-    return finalHRP and (Vector3.new(targetPos.X - finalHRP.Position.X, 0, targetPos.Z - finalHRP.Position.Z).Magnitude <= stopDistance + 3)
+    if hum and finalHRP then
+        pcall(function() hum:MoveTo(finalHRP.Position) end)
+    end
+    if not finalHRP then return false end
+    local finalDist = Vector3.new(targetPos.X - finalHRP.Position.X, 0, targetPos.Z - finalHRP.Position.Z).Magnitude
+    return finalDist <= stopDistance + 4
 end
 
-local function routeToLegit(targetPos, checkGuard, eggUid, slotKey)
-    if not ScriptRunning then return false end
-    pathfindTo(targetPos, 3.5, 30)
+local function buildMacroCheckpoints(fromPos, targetPos)
+    local gx, gz = getGateway()
+    local checkpoints = {}
+    local inSafe = fromPos.X < (gx - 4)
+    local targetInSafe = targetPos.X < (gx - 4)
 
-    if checkGuard and dropRF and eggUid then
-        local currentHRP = getHRP()
-        if currentHRP then
-            local guard = getNearbyGuard(currentHRP.Position, 22)
-            if guard then
-                pcall(function() dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
-                task.wait(0.1)
-                fireEggProximityPrompt({ Uid = eggUid, SlotKey = slotKey, Position = currentHRP.Position })
+    local function appendChunked(startPt, endPt)
+        local delta = endPt - startPt
+        local flatDist = Vector3.new(delta.X, 0, delta.Z).Magnitude
+        local maxChunk = 1000
+        if flatDist > maxChunk then
+            local steps = math.ceil(flatDist / maxChunk)
+            for s = 1, steps - 1 do
+                local alpha = s / steps
+                local midX = startPt.X + delta.X * alpha
+                table.insert(checkpoints, Vector3.new(midX, 68.5, gz))
+            end
+        end
+        table.insert(checkpoints, endPt)
+    end
+
+    if inSafe and not targetInSafe then
+        local safeGate = getSafePoint()
+        local arenaGate = Vector3.new(gx + 10, 68.5, gz)
+        if (fromPos - safeGate).Magnitude > 12 then
+            table.insert(checkpoints, safeGate)
+        end
+        table.insert(checkpoints, arenaGate)
+        appendChunked(arenaGate, targetPos)
+    elseif not inSafe and targetInSafe then
+        local arenaGate = Vector3.new(gx + 8, 68.5, gz)
+        local safeGate = getSafePoint()
+        appendChunked(fromPos, arenaGate)
+        table.insert(checkpoints, safeGate)
+        if (targetPos - safeGate).Magnitude > 8 then
+            table.insert(checkpoints, targetPos)
+        end
+    else
+        appendChunked(fromPos, targetPos)
+    end
+
+    return checkpoints
+end
+
+local function pathfindTo(targetPos, stopDistance, timeout, shouldAbort)
+    stopDistance = stopDistance or 4.5
+    local hrp = getHRP()
+    if not hrp then return false end
+    escapeTreadmill()
+
+    local checkpoints = buildMacroCheckpoints(hrp.Position, targetPos)
+    for idx, cp in ipairs(checkpoints) do
+        if not ScriptRunning then return false end
+        if shouldAbort and shouldAbort() then return false end
+        local isFinal = (idx == #checkpoints)
+        local segStop = isFinal and stopDistance or 7
+        local ok = pathfindSegment(cp, segStop, timeout, shouldAbort)
+        if not ok and isFinal then
+            local curHRP = getHRP()
+            if not curHRP or Vector3.new(targetPos.X - curHRP.Position.X, 0, targetPos.Z - curHRP.Position.Z).Magnitude > stopDistance + 4 then
+                return false
             end
         end
     end
-    return true
+
+    local finalHRP = getHRP()
+    return finalHRP ~= nil and Vector3.new(targetPos.X - finalHRP.Position.X, 0, targetPos.Z - finalHRP.Position.Z).Magnitude <= stopDistance + 4
+end
+
+local function routeToLegit(targetPos, checkGuard, eggUid, slotKey, requireCarry, isenabledFn)
+    if not ScriptRunning then return false end
+    local gx = getGateway()
+    local safePos = getSafePoint()
+
+    local function shouldAbort()
+        if not ScriptRunning then return true end
+        if isenabledFn and not isenabledFn() and not requireCarry then return true end
+        if requireCarry == false then
+            local night, resetSoon, _, dayReady = refreshCycleState()
+            if night or resetSoon or not dayReady then
+                return true
+            end
+            if isCarryingEgg() then
+                return true
+            end
+            if eggUid and not eggStillAvailable(eggUid) then
+                return true
+            end
+        elseif requireCarry == true then
+            if not isCarryingEgg() then
+                local hrp = getHRP()
+                if hrp and hrp.Position.X > (gx - 6) and (hrp.Position - safePos).Magnitude > 42 then
+                    if eggUid then
+                        if EggState and type(EggState.CarryFieldEgg) == "function" then
+                            pcall(EggState.CarryFieldEgg, eggUid, slotKey)
+                        elseif carryRF then
+                            pcall(function() carryRF:InvokeServer({ Uid = eggUid, FirstAreaSlotKey = slotKey }) end)
+                        end
+                    end
+                    if not isCarryingEgg() then
+                        return true
+                    end
+                end
+            end
+        end
+        return false
+    end
+
+    local stopDist = (requireCarry == false) and 3.0 or 4.5
+    return pathfindTo(targetPos, stopDist, nil, shouldAbort)
 end
 
 
 do
     local ActiveCarriedSlotKey = nil
+    local carryConn = nil
     local stealState = {
         Enabled = false,
         TweenSpeed = 120,
@@ -1470,8 +2076,30 @@ do
         AutoPlace = false,
         AutoHatch = false,
         EggsStolen = 0,
-        EgsHatched = 0,
+        EggsPlaced = 0,
+        EggsHatched = 0,
     }
+    LhEnv.LH_SAE_StealState = stealState
+
+    if EggState and EggState.CarryChanged and type(EggState.CarryChanged.Connect) == "function" then
+        pcall(function()
+            carryConn = EggState.CarryChanged:Connect(function(state)
+                if type(state) == "table" then
+                    local nowCarrying = state.IsCarrying == true or (state.Uid ~= nil and state.IsCarrying ~= false)
+                    ActiveCarryState.IsCarrying = nowCarrying
+                    ActiveCarryState.Uid = nowCarrying and state.Uid or nil
+                    if nowCarrying and type(state.Uid) == "string" then
+                        ActiveCarriedUid = state.Uid
+                    end
+                else
+                    ActiveCarryState.IsCarrying = state == true
+                    if not ActiveCarryState.IsCarrying then
+                        ActiveCarryState.Uid = nil
+                    end
+                end
+            end)
+        end)
+    end
 
     local stealSection = MainTab:Section({ Title = "Auto Steal Eggs", Icon = "egg", Box = true, BoxBorder = true, Opened = true })
 
@@ -1483,22 +2111,201 @@ do
     })
 
     local function setStatus(text)
+        stealState.Status = text
         pcall(function() stealStatusPara:SetDesc(text) end)
+    end
+
+    local placeStatusPara = nil
+    local hatchStatusPara = nil
+
+    local function placeOwnedEggsOnPlot()
+        local records = getOwnedEggRecords()
+        local unplacedUids = {}
+        for uid, rec in pairs(records) do
+            if type(uid) == "string" and type(rec) == "table" and rec.Placement == nil then
+                table.insert(unplacedUids, uid)
+            end
+        end
+        if #unplacedUids == 0 then return 0 end
+
+        local plotPos = getPlotTargetPos()
+        local hrp = getHRP()
+        if hrp and (hrp.Position - plotPos).Magnitude > 26 then
+            if stealState.MovementMode == "Legit" then
+                pathfindTo(plotPos, 5, 25)
+            elseif stealState.MovementMode == "Instant Teleport" then
+                hrp.CFrame = CFrame.new(plotPos)
+                task.wait(0.05)
+            else
+                smoothTweenTo(CFrame.new(plotPos), stealState.TweenSpeed)
+            end
+        end
+
+        local slots = computePlotPlacementSlots(records)
+        local placedCount = 0
+        for _, uid in ipairs(unplacedUids) do
+            if not ScriptRunning then break end
+            if #slots == 0 then break end
+            if EggState and type(EggState.WearEggTool) == "function" then
+                pcall(EggState.WearEggTool, uid)
+                task.wait(0.1)
+            end
+            local placedThis = false
+            for idx, localCF in ipairs(slots) do
+                local ok, accepted = false, false
+                if EggState and type(EggState.PlantEgg) == "function" then
+                    ok, accepted = pcall(EggState.PlantEgg, uid, localCF)
+                elseif placeRF then
+                    ok, accepted = pcall(function()
+                        return placeRF:InvokeServer({ Uid = uid, LocalCFrame = localCF })
+                    end)
+                end
+                if ok and accepted == true then
+                    table.remove(slots, idx)
+                    placedCount = placedCount + 1
+                    stealState.EggsPlaced = stealState.EggsPlaced + 1
+                    placedThis = true
+                    break
+                end
+            end
+            if not placedThis then break end
+            task.wait(0.08)
+        end
+        if EggState and type(EggState.DoffEggTool) == "function" then
+            pcall(EggState.DoffEggTool)
+        end
+        if placedCount > 0 and placeStatusPara then
+            pcall(function()
+                placeStatusPara:SetDesc(string.format("Eggs placed this session: %d", stealState.EggsPlaced))
+            end)
+        end
+        return placedCount
+    end
+
+    local function hatchReadyPlotEggs()
+        local records = getOwnedEggRecords()
+        local hatchedCount = 0
+        for uid, rec in pairs(records) do
+            if not ScriptRunning then break end
+            if type(uid) == "string" and type(rec) == "table" and rec.Placement ~= nil then
+                local ready = true
+                if EggState and type(EggState.IsReadyToHatch) == "function" then
+                    local okReady, isReady = pcall(EggState.IsReadyToHatch, uid)
+                    ready = okReady and isReady == true
+                end
+                if ready then
+                    if EggState and type(EggState.BeginHatch) == "function" and type(EggState.FinishHatch) == "function" then
+                        local okB, began = pcall(EggState.BeginHatch, uid)
+                        if okB and began == true then
+                            local okF, fin = pcall(EggState.FinishHatch, uid)
+                            if okF and fin == true then
+                                hatchedCount = hatchedCount + 1
+                                stealState.EggsHatched = stealState.EggsHatched + 1
+                            end
+                        end
+                    elseif hatchRF and completeHatchRF then
+                        pcall(function()
+                            hatchRF:InvokeServer(tostring(uid))
+                            task.wait(0.08)
+                            completeHatchRF:InvokeServer(tostring(uid))
+                            hatchedCount = hatchedCount + 1
+                            stealState.EggsHatched = stealState.EggsHatched + 1
+                        end)
+                    end
+                    task.wait(0.08)
+                end
+            end
+        end
+        if hatchedCount > 0 and hatchStatusPara then
+            pcall(function()
+                hatchStatusPara:SetDesc(string.format("Hatched %d egg(s) this session.", stealState.EggsHatched))
+            end)
+        end
+        return hatchedCount
+    end
+
+    local function returnCarriedEggToPlot()
+        local invBefore = getInventoryCount()
+        local safePos = getSafePoint()
+        local plotPos = getPlotTargetPos()
+        local gx = getGateway()
+
+        setStatus("Returning egg to safe zone...")
+        if stealState.MovementMode == "Legit" then
+            routeToLegit(safePos, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey, true)
+        elseif stealState.MovementMode == "Instant Teleport" then
+            local hrp = getHRP()
+            if hrp then hrp.CFrame = CFrame.new(safePos) end
+            task.wait(0.1)
+        else
+            routeTo(safePos, stealState.TweenSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
+        end
+
+        local checkHRP = getHRP()
+        local nowInv = getInventoryCount()
+        local depositedEarly = (invBefore >= 0 and nowInv > invBefore)
+        if not depositedEarly and not isCarryingEgg() and checkHRP and checkHRP.Position.X > (gx - 4) then
+            ActiveCarryState.IsCarrying = false
+            ActiveCarryState.Uid = nil
+            setStatus("Egg dropped in arena — re-acquiring...")
+            return false
+        end
+
+        local waitDeadline = os.clock() + 2.0
+        while ScriptRunning and os.clock() < waitDeadline do
+            local invAfter = getInventoryCount()
+            if (invBefore >= 0 and invAfter > invBefore) or not isCarryingEgg() then
+                break
+            end
+            task.wait(0.08)
+        end
+
+        setStatus("Pathfinding to your plot...")
+        if stealState.MovementMode == "Legit" then
+            pathfindTo(plotPos, 5, 25)
+        elseif stealState.MovementMode == "Instant Teleport" then
+            local hrp = getHRP()
+            if hrp then hrp.CFrame = CFrame.new(plotPos) end
+            task.wait(0.05)
+        else
+            smoothTweenTo(CFrame.new(plotPos), stealState.TweenSpeed)
+        end
+
+        local invAfter = getInventoryCount()
+        local deposited = (invBefore >= 0 and invAfter > invBefore) or (invBefore < 0 and not isCarryingEgg())
+        if not isCarryingEgg() or deposited then
+            ActiveCarryState.IsCarrying = false
+            ActiveCarryState.Uid = nil
+            ActiveCarriedUid = nil
+            ActiveCarriedSlotKey = nil
+        end
+        if deposited then
+            stealState.EggsStolen = stealState.EggsStolen + 1
+            setStatus(string.format("Returned egg to plot! Total stolen: %d", stealState.EggsStolen))
+            if stealState.AutoPlace then
+                placeOwnedEggsOnPlot()
+            end
+            return true
+        end
+        return false
     end
 
     stealSection:Toggle({
         Title = "Auto Steal Eggs",
-        Desc = "Finds matching eggs, picks them up, and places them on your plot.",
+        Desc = "Finds matching eggs, picks them up, and returns them to your plot.",
         Flag = "Steal_AutoSteal",
         Value = false,
         Callback = function(val)
             stealState.Enabled = val
             if val then
+                setGuardStrikeBlocked(stealState.GuardAvoidance ~= false)
                 if stealState.MovementMode == "Legit" then
                     unthrottleGameSpeed()
                 end
+                removeTrapHitboxes()
                 setStatus("Running — scanning for eggs...")
             else
+                setGuardStrikeBlocked(false)
                 setStatus("Stopped.")
                 cancelActiveTween()
                 releaseAllMovementKeys()
@@ -1589,11 +2396,14 @@ do
 
     stealSection:Toggle({
         Title = "Guard Avoidance (Drop & Regrab)",
-        Desc = "Drops and re-grabs egg when a Guard/Mother approaches within range.",
+        Desc = "Re-secures carried egg if a Guard/Mother knocks it loose.",
         Flag = "Steal_GuardAvoidance",
         Value = true,
         Callback = function(val)
             stealState.GuardAvoidance = val
+            if stealState.Enabled then
+                setGuardStrikeBlocked(val == true)
+            end
         end,
     })
 
@@ -1622,6 +2432,11 @@ do
         Icon = "zap",
         Callback = function()
             task.spawn(function()
+                local night, resetSoon, secs, dayReady, dayReadyIn = refreshCycleState()
+                if night or resetSoon or not dayReady then
+                    Notify("Steal An Egg", night and "Night phase active — wait for day." or string.format("Arena resetting/opening (%.1fs)", resetSoon and secs or dayReadyIn), "info", 3)
+                    return
+                end
                 local eggs = getGroundEggs(stealState)
                 if #eggs == 0 then
                     Notify("Steal An Egg", "No matching ground eggs found.", "info", 3)
@@ -1629,38 +2444,38 @@ do
                 end
                 local egg = eggs[1]
                 local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
+                local reached = false
                 if stealState.MovementMode == "Legit" then
                     unthrottleGameSpeed()
-                    pathfindTo(targetPos, 3.5, 30)
-                    task.wait(0.05)
-                    fireEggProximityPrompt(egg)
-                    local t0 = os.clock()
-                    while not isCarryingEgg() and (os.clock() - t0 < 1.5) do
-                        fireEggProximityPrompt(egg)
-                        task.wait(0.15)
-                    end
+                    reached = routeToLegit(targetPos, false, egg.Uid, egg.SlotKey, false)
                 elseif stealState.MovementMode == "Instant Teleport" then
                     local hrp = getHRP()
-                    if hrp then hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1, 0)) end
+                    if hrp then
+                        hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1, 0))
+                        reached = true
+                    end
                     task.wait(0.08)
-                    fireEggProximityPrompt(egg)
                 else
-                    routeTo(targetPos + Vector3.new(0, 1, 0), stealState.TweenSpeed, false)
+                    reached = routeTo(targetPos + Vector3.new(0, 1, 0), stealState.TweenSpeed, false)
                     task.wait(0.08)
-                    fireEggProximityPrompt(egg)
                 end
+
+                local curHRP = getHRP()
+                if (reached or isCarryingEgg()) and curHRP and (curHRP.Position - egg.Position).Magnitude <= 14 then
+                    local t0 = os.clock()
+                    while not isCarryingEgg() and (os.clock() - t0 < 0.8) do
+                        fireEggProximityPrompt(egg)
+                        task.wait(0.08)
+                    end
+                end
+
                 if isCarryingEgg() then
                     ActiveCarriedUid = egg.Uid
                     ActiveCarriedSlotKey = egg.SlotKey
-                    -- Return to base
-                    local plot = getLocalPlot()
-                    local sp = plot and (plot:FindFirstChild("SpawnPoint") or plot:FindFirstChild("TreadmillBottom") or plot:FindFirstChild("CenterPoint"))
-                    if sp and stealState.MovementMode == "Legit" then
-                        pathfindTo(sp.Position + Vector3.new(0, 1.5, 0), 3.5, 30)
-                    end
-                    Notify("Steal An Egg", "Picked up: " .. tostring(egg.Name), "check", 2)
+                    returnCarriedEggToPlot()
+                    Notify("Steal An Egg", "Stolen & returned: " .. tostring(egg.Name), "check", 2)
                 else
-                    Notify("Steal An Egg", "Pickup fired for: " .. tostring(egg.Name), "info", 2)
+                    Notify("Steal An Egg", "Could not reach or grab: " .. tostring(egg.Name), "info", 2)
                 end
             end)
         end,
@@ -1670,7 +2485,7 @@ do
 
     local placeSection = MainTab:Section({ Title = "Auto Place Egg", Icon = "map-pin", Box = true, BoxBorder = true, Opened = true })
 
-    local placeStatusPara = placeSection:Paragraph({
+    placeStatusPara = placeSection:Paragraph({
         Title = "Status",
         Desc = "Idle.",
         Image = "map-pin",
@@ -1679,7 +2494,7 @@ do
 
     placeSection:Toggle({
         Title = "Auto Place Egg on Plot",
-        Desc = "After picking up an egg, invokes RequestPlaceEgg on your plot.",
+        Desc = "Automatically places stolen eggs from your inventory onto your plot.",
         Flag = "Steal_AutoPlace",
         Value = false,
         Callback = function(val)
@@ -1692,23 +2507,8 @@ do
         Icon = "map-pin",
         Callback = function()
             task.spawn(function()
-                local carried, tool = isCarryingEgg()
-                if not carried then
-                    Notify("Place Egg", "Not carrying an egg.", "triangle-alert", 3)
-                    return
-                end
-                local plot = getLocalPlot()
-                if not plot then
-                    Notify("Place Egg", "Could not find your plot.", "triangle-alert", 3)
-                    return
-                end
-                local uid = ActiveCarriedUid or (tool and (tool:GetAttribute("Uid") or tool:GetAttribute("EggUid") or tool.Name))
-                if placeRF then
-                    local ok = pcall(function()
-                        placeRF:InvokeServer({ Uid = uid or "", LocalCFrame = CFrame.new(0, 1, 0) })
-                    end)
-                    Notify("Place Egg", ok and "Placed egg on plot!" or "Place request failed.", ok and "check" or "x", 3)
-                end
+                local count = placeOwnedEggsOnPlot()
+                Notify("Place Egg", count > 0 and string.format("Placed %d egg(s) on plot!", count) or "No unplaced eggs in inventory.", count > 0 and "check" or "info", 3)
             end)
         end,
     })
@@ -1716,7 +2516,7 @@ do
 
     local hatchSection = MainTab:Section({ Title = "Auto Hatch", Icon = "sparkles", Box = true, BoxBorder = true, Opened = true })
 
-    local hatchStatusPara = hatchSection:Paragraph({
+    hatchStatusPara = hatchSection:Paragraph({
         Title = "Status",
         Desc = "Idle.",
         Image = "sparkles",
@@ -1725,7 +2525,7 @@ do
 
     hatchSection:Toggle({
         Title = "Auto Hatch Eggs",
-        Desc = "Continuously invokes AskHatch and AskFinishHatch on ready plot eggs.",
+        Desc = "Automatically hatches ready eggs placed on your plot.",
         Flag = "Steal_AutoHatch",
         Value = false,
         Callback = function(val)
@@ -1743,26 +2543,8 @@ do
         Icon = "sparkles",
         Callback = function()
             task.spawn(function()
-                if not hatchRF or not completeHatchRF then
-                    Notify("Hatch", "Hatch remotes unavailable.", "triangle-alert", 3)
-                    return
-                end
-                local hatchedAny = false
-                if EggState and EggState.ReadOwnedEggs then
-                    local ok, owned = pcall(EggState.ReadOwnedEggs)
-                    if ok and type(owned) == "table" then
-                        local rows = type(owned.Records) == "table" and owned.Records or owned
-                        for uid, _ in pairs(rows) do
-                            pcall(function()
-                                hatchRF:InvokeServer(tostring(uid))
-                                task.wait(0.1)
-                                completeHatchRF:InvokeServer(tostring(uid))
-                                hatchedAny = true
-                            end)
-                        end
-                    end
-                end
-                Notify("Hatch", hatchedAny and "Hatch cycle fired!" or "No owned eggs ready.", hatchedAny and "check" or "info", 2)
+                local count = hatchReadyPlotEggs()
+                Notify("Hatch", count > 0 and string.format("Hatched %d egg(s)!", count) or "No plot eggs ready to hatch.", count > 0 and "check" or "info", 2)
             end)
         end,
     })
@@ -1790,6 +2572,8 @@ do
         stealLoop = false
         stealState.Enabled = false
         stealState.AutoHatch = false
+        setGuardStrikeBlocked(false)
+        if carryConn then pcall(function() carryConn:Disconnect() end) carryConn = nil end
         cancelActiveTween()
         releaseAllMovementKeys()
         LhEnv.LH_SAE_StealCleanup = nil
@@ -1797,115 +2581,106 @@ do
 
     task.spawn(function()
         while stealLoop and ScriptRunning do
-            task.wait(stealState.LoopDelay + math.random() * 0.3)
+            task.wait(stealState.LoopDelay + math.random() * 0.15)
 
-            if stealState.Enabled then
-                local carried, tool = isCarryingEgg()
+            local okLoop, loopErr = xpcall(function()
+                if stealState.Enabled then
+                    setGuardStrikeBlocked(stealState.GuardAvoidance ~= false)
+                    removeTrapHitboxes()
+                    if stealState.MovementMode == "Legit" then
+                        unthrottleGameSpeed()
+                    end
 
-                if carried then
-                    -- Always return to base after picking up an egg
-                    local plot = getLocalPlot()
-                    local spawnPt = plot and (plot:FindFirstChild("SpawnPoint") or plot:FindFirstChild("TreadmillBottom") or plot:FindFirstChild("CenterPoint"))
-                    if spawnPt then
-                        local destPos = spawnPt.Position + Vector3.new(0, 1.5, 0)
-                        setStatus("Returning to base...")
-                        if stealState.MovementMode == "Legit" then
-                            routeToLegit(destPos, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
-                            task.wait(0.1)
-                        elseif stealState.MovementMode == "Instant Teleport" then
+                    local carried, carriedUid = isCarryingEgg()
+                    if carried then
+                        ActiveCarriedUid = ActiveCarriedUid or (type(carriedUid) == "string" and carriedUid or nil)
+                        returnCarriedEggToPlot()
+                    else
+                        local night, resetSoon, seconds, dayReady, dayReadyIn = refreshCycleState()
+                        if night or resetSoon or not dayReady then
                             local hrp = getHRP()
-                            if hrp then hrp.CFrame = CFrame.new(destPos) end
-                            task.wait(0.05)
-                        else
-                            routeTo(destPos, stealState.TweenSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
-                            task.wait(0.05)
-                        end
-                    end
-                    if stealState.AutoPlace then
-                        local uid = ActiveCarriedUid or (tool and (tool:GetAttribute("Uid") or tool:GetAttribute("EggUid") or tool.Name))
-                        if placeRF then
-                            pcall(function()
-                                placeRF:InvokeServer({ Uid = uid or "", LocalCFrame = CFrame.new(0, 1, 0) })
-                            end)
-                        end
-                        ActiveCarriedUid = nil
-                        ActiveCarriedSlotKey = nil
-                        stealState.EggsStolen = stealState.EggsStolen + 1
-                        pcall(function()
-                            setStatus(string.format("Placed egg on plot. Total: %d", stealState.EggsStolen))
-                        end)
-                        pcall(function()
-                            placeStatusPara:SetDesc(string.format("Eggs placed this session: %d", stealState.EggsStolen))
-                        end)
-                    else
-                        setStatus("Egg carried — at base. Enable Auto Place to place it.")
-                        -- Wait until egg is gone or script stopped
-                        while ScriptRunning and stealState.Enabled and isCarryingEgg() do
-                            task.wait(0.5)
-                        end
-                        ActiveCarriedUid = nil
-                        ActiveCarriedSlotKey = nil
-                    end
-                elseif not carried then
-                    local eggs = getGroundEggs(stealState)
-                    if #eggs == 0 then
-                        setStatus("No matching eggs found — waiting...")
-                    else
-                        local egg = eggs[1]
-                        setStatus(string.format("Targeting: %s (%.0f studs)", egg.Name, egg.Distance))
-                        local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
-                        if stealState.MovementMode == "Legit" then
-                            routeToLegit(targetPos, false)
-                            task.wait(0.05)
-                            fireEggProximityPrompt(egg)
-                            local t0 = os.clock()
-                            while not isCarryingEgg() and (os.clock() - t0 < 1.5) do
-                                fireEggProximityPrompt(egg)
-                                task.wait(0.15)
+                            local gx = getGateway()
+                            if hrp and hrp.Position.X >= gx - 4 then
+                                local plotPos = getPlotTargetPos()
+                                if stealState.MovementMode == "Legit" then
+                                    pathfindTo(plotPos, 5, 20)
+                                else
+                                    routeTo(plotPos, stealState.TweenSpeed, false)
+                                end
                             end
-                        elseif stealState.MovementMode == "Instant Teleport" then
-                            local hrp = getHRP()
-                            if hrp then hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1, 0)) end
-                            task.wait(0.08)
-                            fireEggProximityPrompt(egg)
+                            if night then
+                                setStatus("Night reset — waiting in safe zone...")
+                            elseif resetSoon then
+                                setStatus(string.format("Reset in %.0fs — waiting at plot...", seconds))
+                            else
+                                setStatus(string.format("Arena wall opening in %.1fs...", dayReadyIn))
+                            end
+                            if stealState.AutoPlace then
+                                placeOwnedEggsOnPlot()
+                            end
                         else
-                            routeTo(targetPos + Vector3.new(0, 1, 0), stealState.TweenSpeed, false)
-                            task.wait(0.08)
-                            fireEggProximityPrompt(egg)
-                        end
-                        if isCarryingEgg() then
-                            ActiveCarriedUid = egg.Uid
-                            ActiveCarriedSlotKey = egg.SlotKey
+                            local eggs = getGroundEggs(stealState)
+                            if #eggs == 0 then
+                                setStatus("No matching reachable eggs — waiting...")
+                                if stealState.AutoPlace then
+                                    placeOwnedEggsOnPlot()
+                                end
+                            else
+                                local egg = eggs[1]
+                                setStatus(string.format("Pathfinding to: %s (%.0f studs)", egg.Name, egg.Distance))
+                                local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
+                                local reached = false
+
+                                if stealState.MovementMode == "Legit" then
+                                    reached = routeToLegit(targetPos, false, egg.Uid, egg.SlotKey, false, function()
+                                        return stealState.Enabled
+                                    end)
+                                elseif stealState.MovementMode == "Instant Teleport" then
+                                    local hrp = getHRP()
+                                    if hrp then
+                                        hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1, 0))
+                                        reached = true
+                                    end
+                                    task.wait(0.08)
+                                else
+                                    reached = routeTo(targetPos + Vector3.new(0, 1, 0), stealState.TweenSpeed, false)
+                                    task.wait(0.08)
+                                end
+
+                                local curHRP = getHRP()
+                                if stealState.Enabled and (reached or isCarryingEgg()) and curHRP and (curHRP.Position - egg.Position).Magnitude <= 14 then
+                                    setStatus("Grabbing: " .. tostring(egg.Name))
+                                    local t0 = os.clock()
+                                    while stealState.Enabled and not isCarryingEgg() and (os.clock() - t0 < 0.8) do
+                                        fireEggProximityPrompt(egg)
+                                        task.wait(0.06)
+                                    end
+                                end
+
+                                if isCarryingEgg() then
+                                    ActiveCarriedUid = egg.Uid
+                                    ActiveCarriedSlotKey = egg.SlotKey
+                                    returnCarriedEggToPlot()
+                                end
+                            end
                         end
                     end
+                elseif stealState.AutoPlace then
+                    placeOwnedEggsOnPlot()
                 end
-            end
 
-
-
-            if stealState.AutoHatch and hatchRF and completeHatchRF then
-                if EggState and EggState.ReadOwnedEggs then
-                    local ok, owned = pcall(EggState.ReadOwnedEggs)
-                    if ok and type(owned) == "table" then
-                        local rows = type(owned.Records) == "table" and owned.Records or owned
-                        for uid, _ in pairs(rows) do
-                            pcall(function()
-                                hatchRF:InvokeServer(tostring(uid))
-                                task.wait(0.1)
-                                completeHatchRF:InvokeServer(tostring(uid))
-                            end)
-                        end
-                    end
+                if stealState.AutoHatch then
+                    hatchReadyPlotEggs()
                 end
+            end, debug.traceback)
+            if not okLoop then
+                stealState.LastError = tostring(loopErr)
             end
         end
     end)
 end
 
 
--- ============================================================================
--- LOCAL TAB — Movement
--- ============================================================================
 do
     local moveSection = LocalTab:Section({ Title = "Movement", Icon = "move-3d", Box = true, BoxBorder = true, Opened = true })
 
@@ -1924,17 +2699,23 @@ do
         if hum then hum.JumpPower = val end
     end
 
-    moveSection:Slider({
+    local defaultWs = math.floor(getNaturalWalkSpeed())
+    walkSpeedCtrl = moveSection:Slider({
         Title = "WalkSpeed",
-        Value = { Min = 16, Max = 500, Default = 16 },
+        Value = { Min = 16, Max = 500, Default = math.clamp(defaultWs, 16, 500) },
         Step = 2,
         Flag = "Move_WalkSpeed",
         Callback = function(val)
-            applyWalkSpeed(val)
+            local n = tonumber(val) or 16
+            if configLoading and n <= 16 then
+                applyWalkSpeed(getNaturalWalkSpeed())
+            else
+                applyWalkSpeed(n)
+            end
         end,
     })
 
-    moveSection:Slider({
+    jumpPowerCtrl = moveSection:Slider({
         Title = "Jump Power",
         Value = { Min = 50, Max = 500, Default = 50 },
         Step = 5,
@@ -1986,7 +2767,11 @@ do
         task.wait(0.5)
         local hum = char:FindFirstChildOfClass("Humanoid")
         if not hum then return end
-        if walkSpeedCtrl and walkSpeedCtrl.Value then hum.WalkSpeed = walkSpeedCtrl.Value end
+        if walkSpeedCtrl and walkSpeedCtrl.Value and tonumber(walkSpeedCtrl.Value) and tonumber(walkSpeedCtrl.Value) > 16 then
+            hum.WalkSpeed = tonumber(walkSpeedCtrl.Value)
+        else
+            hum.WalkSpeed = getNaturalWalkSpeed()
+        end
         if jumpPowerCtrl and jumpPowerCtrl.Value then hum.JumpPower = jumpPowerCtrl.Value end
     end)
 
@@ -1994,16 +2779,13 @@ do
         if noclipConn then pcall(function() noclipConn:Disconnect() end) noclipConn = nil end
         if infJumpConn then pcall(function() infJumpConn:Disconnect() end) end
         if charAddedConn then pcall(function() charAddedConn:Disconnect() end) end
-        applyWalkSpeed(16)
+        applyWalkSpeed(getNaturalWalkSpeed())
         applyJumpPower(50)
         LhEnv.LH_SAE_MovementCleanup = nil
     end
     task.wait(UI_BUILD_DELAY)
 end
 
--- ============================================================================
--- MISC TAB
--- ============================================================================
 do
     local miscSection = MiscTab:Section({ Title = "Miscellaneous", Icon = "wrench", Box = true, BoxBorder = true, Opened = true })
 
@@ -2146,9 +2928,6 @@ do
     task.wait(UI_BUILD_DELAY)
 end
 
--- ============================================================================
--- SETTINGS TAB
--- ============================================================================
 do
     local ConfigSection = SettingsTab:Section({ Title = "Configuration", Icon = "file-text", Box = true, BoxBorder = true, Opened = true })
     local configNameInput = ""
@@ -2377,24 +3156,23 @@ do
     task.wait(UI_BUILD_DELAY)
 end
 
--- ============================================================================
--- Window / Lifecycle cleanup
--- ============================================================================
 LhEnv.LH_SAE_WindowCleanup = function()
     ScriptRunning = false
     statsClosed = true
     cancelActiveTween()
+    pcall(function() Window:Destroy() end)
     LhEnv.LH_SAE_WindowCleanup = nil
 end
 
 Window:OnDestroy(function()
     ScriptRunning = false
     statsClosed = true
-    LhEnv.LH_SAE_Running = false
+    if LhEnv.LH_SAE_RunToken == entryToken then
+        LhEnv.LH_SAE_Running = false
+    end
     cancelActiveTween()
 end)
 
--- Auto-load config after build
 task.delay(0.6, function()
     if autoLoadState.enabled and autoLoadState.name ~= "" and ConfigManager then
         local cfg = ConfigManager:CreateConfig(autoLoadState.name)
@@ -2413,4 +3191,3 @@ end)
 
 LhEnv.LH_SAE_Loading = false
 Notify("Linkhive", "Steal An Egg hub loaded!", "check", 4)
-print("[Linkhive] Steal An Egg loaded.")

@@ -8,7 +8,7 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 
 ## Files
 
-- `LH.lua` — Main monolithic automation hub (WindUI based). Contains egg database extraction, auto steal with legit keyboard-driven movement, lane routing, guard avoidance, auto place on plot, auto hatch, and speed bypass.
+- `LH.lua` — Main monolithic automation hub (WindUI based). Contains anti-cheat bypass, egg database extraction, auto steal with `PathfindingService` + `Humanoid:MoveTo` legit movement, safe gateway routing, guard strike blocking, auto place on plot, and auto hatch.
 
 ---
 
@@ -21,31 +21,33 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 - **Key Modules in ReplicatedStorage:**
   - `Data.Assets` (`Assets.Directory`): 171 asset records, 10 rarity tiers (`Common` through `Divine`), 154 unique egg types.
   - `Data.Guards` (`Guards.Directory`): Biome guard definitions, walk speeds (98–245 studs/s), hit distances.
-  - `Client.EggState`: Client field egg snapshot cache (`ReadFieldEggs()`, `CarryFieldEgg()`, `DropFieldEgg()`, `ReadOwnedEggs()`).
-  - `Client.SmartProximityPrompt`: Attaches runtime `ProximityPrompt` ("CarryAreaEgg") onto `Workspace.SmartPromptPart`.
+  - `Client.EggState`: Client field egg snapshot cache (`ReadFieldEggs()`, `ReadCarryState()`, `CarryFieldEgg()`, `DropFieldEgg()`, `ReadOwnedEggs()`).
+  - `Client.PlotState`: Local plot resolver (`ResolvePlot()`, `ContainsLocalPoint()`).
+  - `Shared.Save`: Player save data (`Save.Peek()`, `Save.Get()`, including `SpeedPower` and `EggInventory`).
+  - `Shared.Util.TreadmillUtil`: Converts `SpeedPower` to natural walk speed via `TreadmillUtil.SpeedPowerToWalkSpeed(speedPower)`.
   - `Shared.Remotes` / `Packages.Networking`:
     - `RF/EggWorld/AskFieldEggCarry` (requires `{ Uid = string, FirstAreaSlotKey = optional string }`)
     - `RF/EggWorld/AskFieldEggDrop` (requires `{ Reason = "PlayerRequest" }`)
     - `RF/EggWorld/AskPlaceEgg` (requires `{ Uid = string, LocalCFrame = CFrame }`)
     - `RF/EggWorld/AskHatch` / `RF/EggWorld/AskFinishHatch`
     - `RF/Treadmill/AskSlowToggle` / `RF/Treadmill/AskSlowToggleSet` (Slow toggle unthrottling)
+    - `RE/GuardPatrol/ForestStrike` (Client-reported guard strike remote)
 
 ---
 
 ## CRITICAL ANTI-CHEAT & METATABLE WARNING
 
 > [!CAUTION]
-> **HEAVILY MONITORED METAMETHOD HOOKS**:
-> The game runs aggressive client-side integrity loops (`ClientCharacter: IntegrityHeartbeat` / `RuntimePulse`).
+> **CLIENT ANTI-CHEAT (`ReplicatedFirst.LocalScript` — `CODE BAC-75110`)**:
 >
 > 1. **DO NOT HOOK `__namecall` OR `__index`**:
->    Hooking `__namecall` or `__index` on the game metatable (`getrawmetatable(game)`) creates severe execution stalls and deadlocks in the Luau hook chain. Any delay in replying to the server's heartbeat pulse results in an immediate `IntegrityViolation` kick/ban.
-> 2. **ALWAYS CALL REMOTES DIRECTLY**:
->    Invoke remote functions and events directly on their instances via `RemoteFunction:InvokeServer(...)` and `RemoteEvent:FireServer(...)`. Do not intercept via metamethod hooking.
-> 3. **DO NOT POLLUTE `getgenv()` WITH KNOWN SPY NAMES**:
->    The game scans `getgenv()` and `CoreGui` for common spy tools (`SimpleSpy`, `Hydroxide`, `Cobalt`, `Dex`).
-> 4. **HUMANOID CLONE BYPASS & NAMETAG**:
->    Cloning the `Humanoid` (`humanoid:Clone()`, destroying the old one, and parenting the clone to character) breaks the game's walkspeed governor and pushback scripts. As a side effect, Roblox core scripts treat the character as external and instantiate the overhead `Billboard_UI` nametag. The script explicitly suppresses this by destroying `BillboardUIReparent` and disabling `PlayerGui.Billboard_UI`.
+>    Hooking `__namecall` or `__index` on `getrawmetatable(game)` triggers metatable integrity checks or stalls heartbeat responses, resulting in a kick (`CODE BAC-75110`).
+> 2. **LOCK ANTI-CHEAT QUEUE UPVALUES WITHOUT `table.clear`**:
+>    `installAntiCheatBypass()` scans `filtergc("function", { Constants = { "gmatch", "GetFullName" } })` and sets `setrawmetatable(uv, { __newindex = function() end })` on upvalue tables without calling `table.clear(uv)`.
+> 3. **NEVER ALLOW UNCAUGHT ERRORS (`LogService.MessageOut` / `ScriptContext.Error`)**:
+>    `ReplicatedFirst.LocalScript` listens to `LogService.MessageOut` and `ScriptContext.Error` and reports any uncaught Lua error (`MessageType == 3`) to the server, causing an immediate `CODE BAC-75110` kick. Always wrap background loops and live MCP probes (`get-data-by-code`) in `pcall` / `xpcall`.
+> 4. **PRESERVE SERVER-REPLICATED `Humanoid`**:
+>    Do not destroy and replace `Character.Humanoid` with a client clone during normal operation. Keeping the server-replicated `Humanoid` intact ensures `Humanoid:MoveTo()` and `SlowToggleController` work natively without desync or custom instance attributes.
 
 ---
 
@@ -53,31 +55,21 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 
 ### 1. Movement & Steal Methods
 - **Legit (Primary & Default)**:
-  - Modifies player speed (unthrottles via `AskSlowToggleSet(false)` and applies Legit WalkSpeed).
-  - Uses simulated keyboard input (`VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.W, ...)`), camera orientation, and `Humanoid:MoveTo()` to move the character physically.
-  - Detects obstacles/terrain elevation and triggers simulated jump (`Space`).
-  - Navigates through the gateway into the egg arena, approaches the target egg, fires the egg's `CarryAreaEgg` proximity prompt via `fireproximityprompt(prompt, 0)`, and carries the egg back to the player's plot.
-  - Automatically releases all held movement keys when stopped or cleaned up.
+  - Unthrottles player speed via `AskSlowToggleSet(false)` (throttled every 15s) and maintains the player's natural progression walk speed (`TreadmillUtil.SpeedPowerToWalkSpeed(Save.Peek().SpeedPower)`).
+  - Computes obstacle-aware paths using `PathfindingService:CreatePath` and drives the server-replicated `Humanoid` along waypoints via `Humanoid:MoveTo(wpPos)`.
+  -Note that `Humanoid:Move(dir, false)` on `Heartbeat` is overwritten by `PlayerModule.ControlModule` on `RenderStepped`; always use `Humanoid:MoveTo(wpPos)` for legit pathfinding.
+  - Routes through the safe gateway (`X ≈ 553, Z ≈ -364.5`), approaches the target egg, grabs it via `EggState.CarryFieldEgg` / `AskFieldEggCarry` / `fireproximityprompt`, returns to the safe zone (`X ≈ 508, Z ≈ -364.5`) until the egg deposits into `EggInventory`, and then pathfinds into the player's own plot (`CenterPoint` / `GridCenter` / `SpawnPoint`).
 - **Tween**: Linear platform-standing tween following safe gateway lane waypoints.
 - **Instant Teleport**: Direct CFrame placement.
 
-### 2. Proximity Prompt Execution
-- Wild eggs register a `CarryAreaEgg` `ProximityPrompt` (Action: `"Steal"`, Object: `"Egg"`, MaxActivationDistance: 8).
-- The script detects the matching prompt attached to `SmartPromptPart`, verifies its proximity, and triggers it via `fireproximityprompt(prompt, 0)` with fallback to `AskFieldEggCarry` and `EggState.CarryFieldEgg`.
+### 2. Authoritative Carry State Detection
+- Always check `EggState.ReadCarryState()` (`state.IsCarrying == true`) and `EggState.CarryChanged` to determine if the player is carrying a field egg.
+- Never treat equipped `Tool` instances in `LocalPlayer.Character` as carried field eggs, because players frequently hold owned inventory `AssetEgg` tools in their hand.
 
-### 3. Gateway & Lane Routing
-- The map is physically partitioned into the **Plot/Safe Zone** (`X < 550`) and the **Wild Egg Arena** (`X > 555`).
-- The boundary crossing is the **Gateway** at `(X ≈ 553, Z ≈ -364.5)` (`Workspace.World.Areas.SeparationLine`).
-- Straight-line teleportation or flying across outer borders triggers `AreaEggResetWall` death barriers. All transit must route through the gateway lane.
+### 3. Plot Target Coordinates (`getPlotTargetPos`)
+- Target `CenterPoint` (`X ≈ 464.7`), `GridCenter` (`X ≈ 485.4`), or `SpawnPoint` (`X ≈ 491.7`) in the unlocked front/center of the player's plot.
+- Do not target `PetArea.Position` (`X ≈ 427.7`), which lies behind locked base-upgrade barrier walls (`X ≈ 436.7`) unless all plot tiers are unlocked.
 
-### 4. Guard ("Mother") Avoidance (Drop & Regrab)
-- Active guards in `Workspace._Guards` sprint at high speeds (up to 245 studs/s) and attack players carrying eggs.
-- **Guards only target players with `Carrying == true`**.
-- When carrying an egg back to base, if any guard approaches within ~22 studs:
-  1. The script drops the egg via `AskFieldEggDrop({ Reason = "PlayerRequest" })`.
-  2. The guard immediately drops aggro and turns toward retrieving the egg (`GuardEggRetrievalComponent`).
-  3. The player advances past the guard and immediately re-grabs the egg with `fireproximityprompt` / `AskFieldEggCarry({ Uid = uid })`.
-  4. This drop-and-regrab cycle repeats until safely crossing the gateway into the safe zone.
-
-### 5. FirstAreaSlotKey Requirement
-- Eggs spawned in the first area (`FirstAreaEgg_...`) require `FirstAreaSlotKey` in the carry request payload. Without this key, the server rejects the pickup.
+### 4. Guard Avoidance & Recovery
+- When `GuardAvoidance` is enabled, `Remotes.GuardPatrol.ForestStrike` is replaced with a no-op `{ FireServer = function() end }` while Auto Steal is active, preventing forest guards from client-striking the player.
+- If a carried egg is dropped in the arena before reaching the safe zone, `routeToLegit` and `returnCarriedEggToPlot` immediately attempt to re-grab the same `Uid` and abort the return trip if lost so the main loop can re-acquire the egg without walking empty-handed to the plot.
