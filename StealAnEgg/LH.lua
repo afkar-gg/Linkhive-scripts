@@ -645,7 +645,6 @@ local _AreaEggSlotsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
 local _SmartPromptPart = Workspace:FindFirstChild("SmartPromptPart")
 
 local ScriptRunning = true
-local ActiveTween = nil
 local ActiveCarriedUid = nil
 local ActiveCarryState = { IsCarrying = false, Uid = nil }
 
@@ -656,13 +655,6 @@ end
 local function getHRP()
     local char = getChar()
     return char and char:FindFirstChild("HumanoidRootPart")
-end
-
-local function cancelActiveTween()
-    if ActiveTween then
-        pcall(function() ActiveTween:Cancel() end)
-        ActiveTween = nil
-    end
 end
 
 local function removeTrapHitboxes()
@@ -734,7 +726,7 @@ local function applyAntiRagdollToCharacter(char)
         end))
 
         table.insert(antiRagdollConnections, hum:GetPropertyChangedSignal("PlatformStand"):Connect(function()
-            if antiRagdollEnabled and hum.PlatformStand and not ActiveTween then
+            if antiRagdollEnabled and hum.PlatformStand then
                 hum.PlatformStand = false
             end
         end))
@@ -984,139 +976,7 @@ LhEnv.LH_SAE_BypassCleanup = function()
     if charConn then charConn:Disconnect() end
     if nametagConn then nametagConn:Disconnect() end
     if trapAddedConn then trapAddedConn:Disconnect() end
-    cancelActiveTween()
     LhEnv.LH_SAE_BypassCleanup = nil
-end
-
-local function smoothTweenTo(targetCFrame, speed)
-    local hrp = getHRP()
-    local char = getChar()
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not hrp or not hum then return false end
-    cancelActiveTween()
-
-    local distance = (hrp.Position - targetCFrame.Position).Magnitude
-    local duration = math.clamp(distance / math.max(speed, 10), 0.05, 30)
-
-    hum.PlatformStand = true
-    hum.AutoRotate = false
-
-    local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
-    local tween = TweenService:Create(hrp, tweenInfo, { CFrame = targetCFrame })
-    ActiveTween = tween
-
-    local noclipConn = RunService.Stepped:Connect(function()
-        local c = getChar()
-        if not c then return end
-        for _, p in ipairs(c:GetDescendants()) do
-            if p:IsA("BasePart") then p.CanCollide = false end
-        end
-        if hrp and hrp.Parent then
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.AssemblyAngularVelocity = Vector3.zero
-        end
-    end)
-
-    local completed = false
-    local conn
-    conn = tween.Completed:Connect(function()
-        completed = true
-        if conn then conn:Disconnect() end
-    end)
-    tween:Play()
-
-    local startTime = os.clock()
-    while not completed and ScriptRunning do
-        if not getHRP() then
-            cancelActiveTween()
-            pcall(function() noclipConn:Disconnect() end)
-            if hum and hum.Parent then
-                hum.PlatformStand = false
-                hum.AutoRotate = true
-            end
-            return false
-        end
-        if os.clock() - startTime > duration + 2 then break end
-        task.wait(0.03)
-    end
-
-    pcall(function() noclipConn:Disconnect() end)
-    ActiveTween = nil
-    if hum and hum.Parent then
-        hum.PlatformStand = false
-        hum.AutoRotate = true
-        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
-    end
-    return completed
-end
-
-local function glideTo(targetCFrame, speed)
-    local hrp = getHRP()
-    local char = getChar()
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not hrp or not hum then return false end
-    cancelActiveTween()
-
-    local startPos = hrp.Position
-    local endPos = targetCFrame.Position
-    local distance = (endPos - startPos).Magnitude
-    if distance < 1 then
-        hrp.CFrame = targetCFrame
-        return true
-    end
-
-    local actualSpeed = math.clamp(tonumber(speed) or 150, 20, 500)
-    local duration = distance / actualSpeed
-    local startTime = os.clock()
-
-    hum.PlatformStand = true
-    hum.AutoRotate = false
-
-    local noclipConn = RunService.Stepped:Connect(function()
-        local c = getChar()
-        if not c then return end
-        for _, p in ipairs(c:GetDescendants()) do
-            if p:IsA("BasePart") then p.CanCollide = false end
-        end
-        if hrp and hrp.Parent then
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.AssemblyAngularVelocity = Vector3.zero
-        end
-    end)
-
-    local reached = false
-    while ScriptRunning do
-        local elapsed = os.clock() - startTime
-        local alpha = math.clamp(elapsed / duration, 0, 1)
-        local curPos = startPos:Lerp(endPos, alpha)
-        local curHRP = getHRP()
-        if not curHRP or not curHRP.Parent then
-            break
-        end
-
-        local lookTarget
-        local flatVec = Vector3.new(endPos.X - startPos.X, 0, endPos.Z - startPos.Z)
-        if flatVec.Magnitude > 0.5 then
-            lookTarget = CFrame.lookAt(curPos, curPos + flatVec.Unit)
-        else
-            lookTarget = CFrame.new(curPos, curPos + curHRP.CFrame.LookVector)
-        end
-        curHRP.CFrame = lookTarget
-
-        if alpha >= 1 then
-            reached = true
-            break
-        end
-        RunService.Heartbeat:Wait()
-    end
-
-    pcall(function() noclipConn:Disconnect() end)
-    if hum and hum.Parent then
-        hum.PlatformStand = false
-        hum.AutoRotate = true
-        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
-    end
-    return reached
 end
 
 local function getLocalPlotInfo()
@@ -1503,7 +1363,7 @@ local function getGroundEggs(filterState)
     local walkSpeed = math.max((hum and hum.WalkSpeed) or 16, 16)
     local gx, gz = getGateway()
     local _, _, secsLeft = getCycleState()
-    local isLegit = not filterState or filterState.MovementMode == "Legit"
+    local isLegit = true
 
     syncFieldEggsThrottled()
     local slotsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
@@ -1706,104 +1566,6 @@ local function computePlotPlacementSlots(records)
     return result
 end
 
-local function routeTo(targetPos, speed, checkGuard, eggUid, slotKey)
-    local hrp = getHRP()
-    if not hrp then return false end
-    local gx, gz = getGateway()
-    local myPos = hrp.Position
-    local points = {}
-
-    local inSafeZone = myPos.X < (gx - 5)
-    local targetInSafeZone = targetPos.X < (gx - 5)
-
-    if inSafeZone and not targetInSafeZone then
-        local safeY = math.max(myPos.Y, 68)
-        table.insert(points, Vector3.new(520, safeY, gz))
-        table.insert(points, Vector3.new(gx + 6, safeY, gz))
-        table.insert(points, Vector3.new(targetPos.X, safeY, gz))
-        table.insert(points, targetPos)
-    elseif not inSafeZone and targetInSafeZone then
-        local arenaY = math.max(myPos.Y, targetPos.Y, 68)
-        table.insert(points, Vector3.new(myPos.X, arenaY, gz))
-        table.insert(points, Vector3.new(gx + 6, arenaY, gz))
-        table.insert(points, Vector3.new(520, arenaY, gz))
-        table.insert(points, targetPos)
-    else
-        table.insert(points, targetPos)
-    end
-
-    for _, pt in ipairs(points) do
-        local ok = smoothTweenTo(CFrame.new(pt), speed)
-        if not ok and not ScriptRunning then return false end
-
-        if checkGuard and eggUid then
-            local currentHRP = getHRP()
-            if currentHRP then
-                local guard = getNearbyGuard(currentHRP.Position, 20)
-                if guard and not isCarryingEgg() then
-                    if EggState and type(EggState.CarryFieldEgg) == "function" then
-                        pcall(EggState.CarryFieldEgg, eggUid, slotKey)
-                    elseif carryRF then
-                        pcall(function() carryRF:InvokeServer({ Uid = eggUid, FirstAreaSlotKey = slotKey }) end)
-                    end
-                end
-            end
-        end
-    end
-    return true
-end
-
-local SAFE_FOREST_NEST = Vector3.new(595, 68.5, -330)
-local GLIDE_ARENA_ALTITUDE = 82
-local GLIDE_SAFE_ALTITUDE = 74
-
-local function glideRouteTo(targetPos, speed, checkGuard, eggUid, slotKey)
-    local hrp = getHRP()
-    if not hrp then return false end
-    local gx, gz = getGateway()
-    local myPos = hrp.Position
-    local points = {}
-
-    local inSafeZone = myPos.X < (gx - 5)
-    local targetInSafeZone = targetPos.X < (gx - 5)
-
-    if inSafeZone and not targetInSafeZone then
-        local safeY = math.max(myPos.Y, GLIDE_SAFE_ALTITUDE)
-        table.insert(points, Vector3.new(520, safeY, gz))
-        table.insert(points, Vector3.new(gx + 6, GLIDE_ARENA_ALTITUDE, gz))
-        table.insert(points, Vector3.new(targetPos.X, GLIDE_ARENA_ALTITUDE, targetPos.Z))
-        table.insert(points, targetPos)
-    elseif not inSafeZone and targetInSafeZone then
-        local arenaY = math.max(myPos.Y, GLIDE_ARENA_ALTITUDE)
-        table.insert(points, Vector3.new(myPos.X, arenaY, myPos.Z))
-        table.insert(points, Vector3.new(gx + 6, GLIDE_ARENA_ALTITUDE, gz))
-        table.insert(points, Vector3.new(520, GLIDE_SAFE_ALTITUDE, gz))
-        table.insert(points, targetPos)
-    else
-        if not inSafeZone and (myPos - targetPos).Magnitude > 35 then
-            table.insert(points, Vector3.new(myPos.X, GLIDE_ARENA_ALTITUDE, myPos.Z))
-            table.insert(points, Vector3.new(targetPos.X, GLIDE_ARENA_ALTITUDE, targetPos.Z))
-        end
-        table.insert(points, targetPos)
-    end
-
-    for _, pt in ipairs(points) do
-        local ok = glideTo(CFrame.new(pt), speed)
-        if not ok and not ScriptRunning then return false end
-
-        if checkGuard and eggUid then
-            local currentHRP = getHRP()
-            if currentHRP and not isCarryingEgg() then
-                if EggState and type(EggState.CarryFieldEgg) == "function" then
-                    pcall(EggState.CarryFieldEgg, eggUid, slotKey)
-                elseif carryRF then
-                    pcall(function() carryRF:InvokeServer({ Uid = eggUid, FirstAreaSlotKey = slotKey }) end)
-                end
-            end
-        end
-    end
-    return true
-end
 
 local function releaseAllMovementKeys()
     local char = getChar()
@@ -1924,6 +1686,31 @@ end
 
 local PathfindingService = game:GetService("PathfindingService")
 
+local function hasLineOfSight(fromPos, toPos, char)
+    local diff = toPos - fromPos
+    local dist = diff.Magnitude
+    if dist < 3 then return true end
+    local origin = fromPos + Vector3.new(0, 2.5, 0)
+    local dir = diff.Unit * math.max(0.1, dist - 1.2)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    local filterList = {}
+    if char then table.insert(filterList, char) end
+    local slotsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
+    if slotsFolder then table.insert(filterList, slotsFolder) end
+    local guards = Workspace:FindFirstChild("_Guards")
+    if guards then table.insert(filterList, guards) end
+    params.FilterDescendantsInstances = filterList
+    params.IgnoreWater = true
+
+    local hit = Workspace:Raycast(origin, dir, params)
+    if not hit then return true end
+    if hit.Instance and (not hit.Instance.CanCollide or hit.Instance.Transparency > 0.8) then
+        return true
+    end
+    return false
+end
+
 local function pathfindSegment(targetPos, stopDistance, timeout, shouldAbort)
     stopDistance = stopDistance or 4.5
     local char = getChar()
@@ -1937,14 +1724,14 @@ local function pathfindSegment(targetPos, stopDistance, timeout, shouldAbort)
     end
 
     local walkSpeed = math.max(hum.WalkSpeed or 16, 16)
-    timeout = timeout or math.max(12, (startDist / walkSpeed) * 2.5 + 6)
+    timeout = timeout or math.max(10, (startDist / walkSpeed) * 2.5 + 5)
 
     local path = PathfindingService:CreatePath({
-        AgentRadius = 2,
-        AgentHeight = 5,
+        AgentRadius = 2.2,
+        AgentHeight = 5.0,
         AgentCanJump = true,
         AgentCanClimb = false,
-        WaypointSpacing = 12,
+        WaypointSpacing = 10,
     })
 
     local ok = pcall(function()
@@ -1955,7 +1742,7 @@ local function pathfindSegment(targetPos, stopDistance, timeout, shouldAbort)
     if ok and path.Status == Enum.PathStatus.Success then
         waypoints = path:GetWaypoints()
     else
-        local steps = math.max(1, math.ceil(startDist / 40))
+        local steps = math.max(1, math.ceil(startDist / 30))
         for s = 1, steps do
             local p = hrp.Position:Lerp(targetPos, s / steps)
             table.insert(waypoints, { Position = p, Action = Enum.PathWaypointAction.Walk })
@@ -1963,9 +1750,23 @@ local function pathfindSegment(targetPos, stopDistance, timeout, shouldAbort)
     end
 
     local startTime = os.clock()
-    for i, wp in ipairs(waypoints) do
-        if not ScriptRunning then break end
-        if shouldAbort and shouldAbort() then return false end
+    local totalWp = #waypoints
+    local wpIdx = (totalWp >= 2) and 2 or 1
+    local lastProgressTime = os.clock()
+    local lastProgressPos = hrp.Position
+    local lastMoveToTime = 0
+
+    while ScriptRunning and wpIdx <= totalWp do
+        if shouldAbort and shouldAbort() then
+            local stopHRP = getHRP()
+            local curChar = getChar()
+            local curHum = curChar and curChar:FindFirstChildOfClass("Humanoid")
+            if stopHRP and curHum then
+                pcall(function() curHum:MoveTo(stopHRP.Position) end)
+            end
+            return false
+        end
+
         if os.clock() - startTime > timeout then break end
 
         local curChar = getChar()
@@ -1973,88 +1774,76 @@ local function pathfindSegment(targetPos, stopDistance, timeout, shouldAbort)
         local curHRP = getHRP()
         if not hum or not curHRP then return false end
 
-        if i > 1 then
-            local wpPos = wp.Position
-            local isLast = (i == #waypoints)
-            local reachRadius = isLast and stopDistance or math.clamp((hum.WalkSpeed or 16) * 0.08, 4.5, 16)
-            local flatDist = Vector3.new(wpPos.X - curHRP.Position.X, 0, wpPos.Z - curHRP.Position.Z).Magnitude
+        hum.Sit = false
+        hum.PlatformStand = false
+        local natWs = getNaturalWalkSpeed()
+        if (hum.WalkSpeed or 16) < natWs then
+            hum.WalkSpeed = natWs
+        end
 
-            if flatDist > reachRadius then
-                if wp.Action == Enum.PathWaypointAction.Jump then
-                    hum.Jump = true
-                end
+        local curPos = curHRP.Position
+        local distToFinal = Vector3.new(targetPos.X - curPos.X, 0, targetPos.Z - curPos.Z).Magnitude
+        if distToFinal <= stopDistance then
+            pcall(function() hum:MoveTo(curPos) end)
+            return true
+        end
 
+        while wpIdx < totalWp do
+            local skip2 = math.min(wpIdx + 2, totalWp)
+            if skip2 > wpIdx and hasLineOfSight(curPos, waypoints[skip2].Position, curChar) then
+                wpIdx = skip2
+            elseif wpIdx + 1 <= totalWp and hasLineOfSight(curPos, waypoints[wpIdx + 1].Position, curChar) then
+                wpIdx = wpIdx + 1
+            else
+                break
+            end
+        end
+
+        local currentWp = waypoints[wpIdx]
+        local wpPos = currentWp.Position
+        local isLast = (wpIdx == totalWp)
+        local curSpeed = math.max(hum.WalkSpeed or 16, 16)
+        local reachRadius = isLast and stopDistance or math.clamp(curSpeed * 0.075, 4.0, 14.0)
+        local flatDist = Vector3.new(wpPos.X - curPos.X, 0, wpPos.Z - curPos.Z).Magnitude
+
+        if flatDist <= reachRadius then
+            wpIdx = wpIdx + 1
+        else
+            if currentWp.Action == Enum.PathWaypointAction.Jump then
+                hum.Jump = true
+            end
+
+            if os.clock() - lastMoveToTime >= 0.15 then
+                lastMoveToTime = os.clock()
                 hum:MoveTo(wpPos)
+            end
 
-                local wpStart = os.clock()
-                local wpMaxTime = math.max(3.5, (flatDist / math.max(hum.WalkSpeed or 16, 16)) * 3 + 2.5)
-                local lastCheckTime = os.clock()
-                local lastMoveToTime = os.clock()
-                local lastCheckPos = curHRP.Position
-
-                while ScriptRunning do
-                    RunService.Heartbeat:Wait()
-                    if shouldAbort and shouldAbort() then
-                        local stopHRP = getHRP()
-                        if stopHRP and hum then
-                            pcall(function() hum:MoveTo(stopHRP.Position) end)
-                        end
-                        return false
-                    end
-
-                    local nowHRP = getHRP()
-                    local nowChar = getChar()
-                    hum = nowChar and nowChar:FindFirstChildOfClass("Humanoid")
-                    if not nowHRP or not hum then return false end
-
-                    hum.Sit = false
-                    hum.PlatformStand = false
-                    local natWs = getNaturalWalkSpeed()
-                    if (hum.WalkSpeed or 16) < natWs then
-                        hum.WalkSpeed = natWs
-                    end
-
-                    local nowPos = nowHRP.Position
-                    local vecToWp = Vector3.new(wpPos.X - nowPos.X, 0, wpPos.Z - nowPos.Z)
-                    local toWp = vecToWp.Magnitude
-                    local toFinal = Vector3.new(targetPos.X - nowPos.X, 0, targetPos.Z - nowPos.Z).Magnitude
-
-                    if toFinal <= stopDistance or toWp <= reachRadius then
-                        break
-                    end
-
-                    if os.clock() - lastMoveToTime >= 0.2 then
-                        lastMoveToTime = os.clock()
+            local elapsedSinceProgress = os.clock() - lastProgressTime
+            if elapsedSinceProgress >= 0.35 then
+                local deltaDist = (curPos - lastProgressPos).Magnitude
+                if deltaDist < 1.2 then
+                    escapeTreadmill()
+                    hum.Jump = true
+                    local moveDir = (wpPos - curPos)
+                    if moveDir.Magnitude > 0.1 then
+                        local perp = Vector3.new(-moveDir.Z, 0, moveDir.X).Unit * 4
+                        hum:MoveTo(curPos + perp)
+                    else
                         hum:MoveTo(wpPos)
                     end
-
-                    if os.clock() - wpStart > wpMaxTime then
-                        hum.Jump = true
-                        break
+                    if elapsedSinceProgress >= 1.2 then
+                        wpIdx = wpIdx + 1
+                        lastProgressTime = os.clock()
+                        lastProgressPos = curPos
                     end
-
-                    if os.clock() - lastCheckTime >= 0.45 then
-                        local movedDist = (nowPos - lastCheckPos).Magnitude
-                        if movedDist < 1.5 then
-                            escapeTreadmill()
-                            hum.Jump = true
-                            hum:MoveTo(wpPos)
-                        end
-                        lastCheckPos = nowPos
-                        lastCheckTime = os.clock()
-                    end
+                else
+                    lastProgressTime = os.clock()
+                    lastProgressPos = curPos
                 end
             end
         end
 
-        local checkHRP = getHRP()
-        if checkHRP then
-            local distToFinal = Vector3.new(targetPos.X - checkHRP.Position.X, 0, targetPos.Z - checkHRP.Position.Z).Magnitude
-            if distToFinal <= stopDistance then
-                pcall(function() hum:MoveTo(checkHRP.Position) end)
-                return true
-            end
-        end
+        RunService.Heartbeat:Wait()
     end
 
     local finalHRP = getHRP()
@@ -2063,45 +1852,53 @@ local function pathfindSegment(targetPos, stopDistance, timeout, shouldAbort)
     end
     if not finalHRP then return false end
     local finalDist = Vector3.new(targetPos.X - finalHRP.Position.X, 0, targetPos.Z - finalHRP.Position.Z).Magnitude
-    return finalDist <= stopDistance + 4
+    return finalDist <= stopDistance + 4.5
 end
 
 local function buildMacroCheckpoints(fromPos, targetPos)
     local gx, gz = getGateway()
     local checkpoints = {}
-    local inSafe = fromPos.X < (gx - 4)
-    local targetInSafe = targetPos.X < (gx - 4)
+    local inSafe = fromPos.X < (gx - 5)
+    local targetInSafe = targetPos.X < (gx - 5)
 
     local function appendChunked(startPt, endPt)
         local delta = endPt - startPt
         local flatDist = Vector3.new(delta.X, 0, delta.Z).Magnitude
-        local maxChunk = 1000
+        local maxChunk = 120
         if flatDist > maxChunk then
             local steps = math.ceil(flatDist / maxChunk)
             for s = 1, steps - 1 do
                 local alpha = s / steps
-                local midX = startPt.X + delta.X * alpha
-                table.insert(checkpoints, Vector3.new(midX, 68.5, gz))
+                local midPos = startPt:Lerp(endPt, alpha)
+                table.insert(checkpoints, Vector3.new(midPos.X, 68.5, midPos.Z))
             end
         end
         table.insert(checkpoints, endPt)
     end
 
     if inSafe and not targetInSafe then
-        local safeGate = getSafePoint()
-        local arenaGate = Vector3.new(gx + 10, 68.5, gz)
-        if (fromPos - safeGate).Magnitude > 12 then
-            table.insert(checkpoints, safeGate)
+        local safeApproach = Vector3.new(530, 68.5, gz)
+        local gateCenter = Vector3.new(gx, 68.5, gz)
+        local arenaExit = Vector3.new(570, 68.5, gz)
+
+        if fromPos.X < 525 then
+            table.insert(checkpoints, safeApproach)
         end
-        table.insert(checkpoints, arenaGate)
-        appendChunked(arenaGate, targetPos)
+        table.insert(checkpoints, gateCenter)
+        table.insert(checkpoints, arenaExit)
+        appendChunked(arenaExit, targetPos)
     elseif not inSafe and targetInSafe then
-        local arenaGate = Vector3.new(gx + 8, 68.5, gz)
-        local safeGate = getSafePoint()
-        appendChunked(fromPos, arenaGate)
-        table.insert(checkpoints, safeGate)
-        if (targetPos - safeGate).Magnitude > 8 then
-            table.insert(checkpoints, targetPos)
+        local arenaApproach = Vector3.new(570, 68.5, gz)
+        local gateCenter = Vector3.new(gx, 68.5, gz)
+        local safeExit = Vector3.new(530, 68.5, gz)
+        local safePoint = getSafePoint()
+
+        appendChunked(fromPos, arenaApproach)
+        table.insert(checkpoints, gateCenter)
+        table.insert(checkpoints, safeExit)
+        table.insert(checkpoints, safePoint)
+        if (targetPos - safePoint).Magnitude > 8 then
+            appendChunked(safePoint, targetPos)
         end
     else
         appendChunked(fromPos, targetPos)
@@ -2121,18 +1918,18 @@ local function pathfindTo(targetPos, stopDistance, timeout, shouldAbort)
         if not ScriptRunning then return false end
         if shouldAbort and shouldAbort() then return false end
         local isFinal = (idx == #checkpoints)
-        local segStop = isFinal and stopDistance or 7
+        local segStop = isFinal and stopDistance or 6.0
         local ok = pathfindSegment(cp, segStop, timeout, shouldAbort)
         if not ok and isFinal then
             local curHRP = getHRP()
-            if not curHRP or Vector3.new(targetPos.X - curHRP.Position.X, 0, targetPos.Z - curHRP.Position.Z).Magnitude > stopDistance + 4 then
+            if not curHRP or Vector3.new(targetPos.X - curHRP.Position.X, 0, targetPos.Z - curHRP.Position.Z).Magnitude > stopDistance + 4.5 then
                 return false
             end
         end
     end
 
     local finalHRP = getHRP()
-    return finalHRP ~= nil and Vector3.new(targetPos.X - finalHRP.Position.X, 0, targetPos.Z - finalHRP.Position.Z).Magnitude <= stopDistance + 4
+    return finalHRP ~= nil and Vector3.new(targetPos.X - finalHRP.Position.X, 0, targetPos.Z - finalHRP.Position.Z).Magnitude <= stopDistance + 4.5
 end
 
 local function routeToLegit(targetPos, checkGuard, eggUid, slotKey, requireCarry, isenabledFn)
@@ -2184,8 +1981,6 @@ do
     local carryConn = nil
     local stealState = {
         Enabled = false,
-        TweenSpeed = 120,
-        GlideSpeed = 150,
         LoopDelay = 0.5,
         MovementMode = "Legit",
         TargetEggRarities = { ["All Rarities"] = true },
@@ -2252,16 +2047,7 @@ do
         local plotPos = getPlotTargetPos()
         local hrp = getHRP()
         if hrp and (hrp.Position - plotPos).Magnitude > 26 then
-            if stealState.MovementMode == "Legit" then
-                pathfindTo(plotPos, 5, 25)
-            elseif stealState.MovementMode == "Instant Teleport" then
-                hrp.CFrame = CFrame.new(plotPos)
-                task.wait(0.05)
-            elseif stealState.MovementMode == "Glide" or stealState.MovementMode == "Nest Transport" then
-                glideTo(CFrame.new(plotPos), stealState.GlideSpeed)
-            else
-                smoothTweenTo(CFrame.new(plotPos), stealState.TweenSpeed)
-            end
+            pathfindTo(plotPos, 5, 25)
         end
 
         local slots = computePlotPlacementSlots(records)
@@ -2354,26 +2140,7 @@ do
         local gx = getGateway()
 
         setStatus("Returning egg to safe zone...")
-        if stealState.MovementMode == "Legit" then
-            routeToLegit(safePos, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey, true)
-        elseif stealState.MovementMode == "Instant Teleport" then
-            local hrp = getHRP()
-            if hrp then hrp.CFrame = CFrame.new(safePos) end
-            task.wait(0.1)
-        elseif stealState.MovementMode == "Glide" then
-            glideRouteTo(safePos, stealState.GlideSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
-        elseif stealState.MovementMode == "Nest Transport" then
-            setStatus("Transporting egg to safe Forest nest...")
-            local hrp = getHRP()
-            if hrp then
-                hrp.CFrame = CFrame.new(SAFE_FOREST_NEST + Vector3.new(0, 1.5, 0))
-            end
-            task.wait(0.1)
-            setStatus("Routing from nest to safe zone...")
-            glideRouteTo(safePos, stealState.GlideSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
-        else
-            routeTo(safePos, stealState.TweenSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
-        end
+        routeToLegit(safePos, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey, true)
 
         local checkHRP = getHRP()
         local nowInv = getInventoryCount()
@@ -2395,17 +2162,7 @@ do
         end
 
         setStatus("Pathfinding to your plot...")
-        if stealState.MovementMode == "Legit" then
-            pathfindTo(plotPos, 5, 25)
-        elseif stealState.MovementMode == "Instant Teleport" then
-            local hrp = getHRP()
-            if hrp then hrp.CFrame = CFrame.new(plotPos) end
-            task.wait(0.05)
-        elseif stealState.MovementMode == "Glide" or stealState.MovementMode == "Nest Transport" then
-            glideTo(CFrame.new(plotPos), stealState.GlideSpeed)
-        else
-            smoothTweenTo(CFrame.new(plotPos), stealState.TweenSpeed)
-        end
+        pathfindTo(plotPos, 5, 25)
 
         local invAfter = getInventoryCount()
         local deposited = (invBefore >= 0 and invAfter > invBefore) or (invBefore < 0 and not isCarryingEgg())
@@ -2435,15 +2192,12 @@ do
             stealState.Enabled = val
             if val then
                 setGuardStrikeBlocked(stealState.GuardAvoidance ~= false)
-                if stealState.MovementMode == "Legit" then
-                    unthrottleGameSpeed()
-                end
+                unthrottleGameSpeed()
                 removeTrapHitboxes()
                 setStatus("Running — scanning for eggs...")
             else
                 setGuardStrikeBlocked(false)
                 setStatus("Stopped.")
-                cancelActiveTween()
                 releaseAllMovementKeys()
             end
         end,
@@ -2518,13 +2272,13 @@ do
     })
 
     stealSection:Dropdown({
-        Title = "Movement Method",
-        Flag = "Steal_MovementMethod",
-        Values = { "Legit", "Tween", "Instant Teleport", "Glide", "Nest Transport" },
-        Value = "Legit",
-        Callback = function(val)
-            stealState.MovementMode = val
-            if stealState.Enabled and val == "Legit" then
+        Title = "Movement Mode",
+        Flag = "Steal_MovementMode",
+        Values = { "Legit (Server-Validated)" },
+        Value = "Legit (Server-Validated)",
+        Callback = function()
+            stealState.MovementMode = "Legit"
+            if stealState.Enabled then
                 unthrottleGameSpeed()
             end
         end,
@@ -2540,26 +2294,6 @@ do
             if stealState.Enabled then
                 setGuardStrikeBlocked(val == true)
             end
-        end,
-    })
-
-    stealSection:Slider({
-        Title = "Tween Speed (studs/sec)",
-        Value = { Min = 20, Max = 400, Default = 120 },
-        Step = 5,
-        Flag = "Steal_TweenSpeed",
-        Callback = function(val)
-            stealState.TweenSpeed = val
-        end,
-    })
-
-    stealSection:Slider({
-        Title = "Glide Speed (studs/sec)",
-        Value = { Min = 40, Max = 400, Default = 150 },
-        Step = 5,
-        Flag = "Steal_GlideSpeed",
-        Callback = function(val)
-            stealState.GlideSpeed = tonumber(val) or 150
         end,
     })
 
@@ -2590,31 +2324,8 @@ do
                 end
                 local egg = eggs[1]
                 local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
-                local reached = false
-                if stealState.MovementMode == "Legit" then
-                    unthrottleGameSpeed()
-                    reached = routeToLegit(targetPos, false, egg.Uid, egg.SlotKey, false)
-                elseif stealState.MovementMode == "Instant Teleport" then
-                    local hrp = getHRP()
-                    if hrp then
-                        hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1, 0))
-                        reached = true
-                    end
-                    task.wait(0.08)
-                elseif stealState.MovementMode == "Glide" then
-                    reached = glideRouteTo(targetPos + Vector3.new(0, 1, 0), stealState.GlideSpeed, false)
-                    task.wait(0.08)
-                elseif stealState.MovementMode == "Nest Transport" then
-                    local hrp = getHRP()
-                    if hrp then
-                        hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1.5, 0))
-                        reached = true
-                    end
-                    task.wait(0.08)
-                else
-                    reached = routeTo(targetPos + Vector3.new(0, 1, 0), stealState.TweenSpeed, false)
-                    task.wait(0.08)
-                end
+                unthrottleGameSpeed()
+                local reached = routeToLegit(targetPos, false, egg.Uid, egg.SlotKey, false)
 
                 local curHRP = getHRP()
                 if (reached or isCarryingEgg()) and curHRP and (curHRP.Position - egg.Position).Magnitude <= 14 then
@@ -2753,7 +2464,6 @@ do
         stealState.AutoHatch = false
         setGuardStrikeBlocked(false)
         if carryConn then pcall(function() carryConn:Disconnect() end) ;carryConn = nil end
-        cancelActiveTween()
         releaseAllMovementKeys()
         LhEnv.LH_SAE_StealCleanup = nil
     end
@@ -2766,9 +2476,7 @@ do
                 if stealState.Enabled then
                     setGuardStrikeBlocked(stealState.GuardAvoidance ~= false)
                     removeTrapHitboxes()
-                    if stealState.MovementMode == "Legit" then
-                        unthrottleGameSpeed()
-                    end
+                    unthrottleGameSpeed()
 
                     local carried, carriedUid = isCarryingEgg()
                     if carried then
@@ -2781,13 +2489,7 @@ do
                             local gx = getGateway()
                             if hrp and hrp.Position.X >= gx - 4 then
                                 local plotPos = getPlotTargetPos()
-                                if stealState.MovementMode == "Legit" then
-                                    pathfindTo(plotPos, 5, 20)
-                                elseif stealState.MovementMode == "Glide" or stealState.MovementMode == "Nest Transport" then
-                                    glideTo(CFrame.new(plotPos), stealState.GlideSpeed)
-                                else
-                                    routeTo(plotPos, stealState.TweenSpeed, false)
-                                end
+                                pathfindTo(plotPos, 5, 20)
                             end
                             if night then
                                 setStatus("Night reset — waiting in safe zone...")
@@ -2810,33 +2512,9 @@ do
                                 local egg = eggs[1]
                                 setStatus(string.format("Pathfinding to: %s (%.0f studs)", egg.Name, egg.Distance))
                                 local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
-                                local reached = false
-
-                                if stealState.MovementMode == "Legit" then
-                                    reached = routeToLegit(targetPos, false, egg.Uid, egg.SlotKey, false, function()
-                                        return stealState.Enabled
-                                    end)
-                                elseif stealState.MovementMode == "Instant Teleport" then
-                                    local hrp = getHRP()
-                                    if hrp then
-                                        hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1, 0))
-                                        reached = true
-                                    end
-                                    task.wait(0.08)
-                                elseif stealState.MovementMode == "Glide" then
-                                    reached = glideRouteTo(targetPos + Vector3.new(0, 1, 0), stealState.GlideSpeed, false)
-                                    task.wait(0.08)
-                                elseif stealState.MovementMode == "Nest Transport" then
-                                    local hrp = getHRP()
-                                    if hrp then
-                                        hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1.5, 0))
-                                        reached = true
-                                    end
-                                    task.wait(0.08)
-                                else
-                                    reached = routeTo(targetPos + Vector3.new(0, 1, 0), stealState.TweenSpeed, false)
-                                    task.wait(0.08)
-                                end
+                                local reached = routeToLegit(targetPos, false, egg.Uid, egg.SlotKey, false, function()
+                                    return stealState.Enabled
+                                end)
 
                                 local curHRP = getHRP()
                                 if stealState.Enabled and (reached or isCarryingEgg()) and curHRP and (curHRP.Position - egg.Position).Magnitude <= 14 then
@@ -3350,7 +3028,7 @@ end
 LhEnv.LH_SAE_WindowCleanup = function()
     ScriptRunning = false
     statsClosed = true
-    cancelActiveTween()
+    releaseAllMovementKeys()
     pcall(function() Window:Destroy() end)
     LhEnv.LH_SAE_WindowCleanup = nil
 end
@@ -3361,7 +3039,7 @@ Window:OnDestroy(function()
     if LhEnv.LH_SAE_RunToken == entryToken then
         LhEnv.LH_SAE_Running = false
     end
-    cancelActiveTween()
+    releaseAllMovementKeys()
 end)
 
 task.delay(0.6, function()

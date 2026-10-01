@@ -54,15 +54,16 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 ## Core Automation Mechanics
 
 ### 1. Movement & Steal Methods
-- **Legit (Primary & Default)**:
-  - Unthrottles player speed via `AskSlowToggleSet(false)` (throttled every 15s) and maintains the player's natural progression walk speed (`TreadmillUtil.SpeedPowerToWalkSpeed(Save.Peek().SpeedPower)`).
-  - Computes obstacle-aware paths using `PathfindingService:CreatePath` and drives the server-replicated `Humanoid` along waypoints via `Humanoid:MoveTo(wpPos)`.
-  -Note that `Humanoid:Move(dir, false)` on `Heartbeat` is overwritten by `PlayerModule.ControlModule` on `RenderStepped`; always use `Humanoid:MoveTo(wpPos)` for legit pathfinding.
-  - Routes through the safe gateway (`X ≈ 553, Z ≈ -364.5`), approaches the target egg, grabs it via `EggState.CarryFieldEgg` / `AskFieldEggCarry` / `fireproximityprompt`, returns to the safe zone (`X ≈ 508, Z ≈ -364.5`) until the egg deposits into `EggInventory`, and then pathfinds into the player's own plot (`CenterPoint` / `GridCenter` / `SpawnPoint`).
-- **Tween**: Linear platform-standing tween following safe gateway lane waypoints.
-- **Instant Teleport**: Direct CFrame placement.
-- **Glide**: Aerial high-speed flight mode traversing overhead (altitude Y ≈ 78–82) above ground-level obstacles, player traps, and guard hitboxes. Dips down to pickup elevation, secures the egg, and flies directly back through the gateway into the safezone. Configurable via `Glide Speed (studs/sec)`.
-- **Nest Transport**: Collects the target egg (even from faraway biomes like Cosmic or Volcano) and immediately transports/relays the egg directly to the Forest nests situated right beside the safezone gateway (`X ≈ 595, Z ≈ -330`). Strands the distant biome mother thousands of studs behind, allowing the player to safely cross the final ~40-stud gap into the safezone.
+- **Server Validation & Elimination of CFrame Exploits**:
+  - The game server enforces strict authoritative movement validation. Direct CFrame translation (`Instant Teleport`), ungrounded `PlatformStand` interpolation (`Tween` / `Glide`), and long-distance carrying relocations (`Nest Transport`) trigger server-side "invalid move" detections that immediately kill the player (`Humanoid.Health = 0`).
+  - All synthetic CFrame manipulation methods have been removed. Automation exclusively uses the server-validated **Legit** pathfinding engine.
+- **Overhauled Legit Pathfinding Engine**:
+  - **Unthrottled Natural Speed**: Unthrottles player speed via `AskSlowToggleSet(false)` (throttled every 15s) and continuously enforces the player's earned natural progression walk speed (`TreadmillUtil.SpeedPowerToWalkSpeed(Save.Peek().SpeedPower)`).
+  - **Dynamic High-Speed Pacing**: Dynamically calculates waypoint reach radius as `math.clamp(walkSpeed * 0.075, 4.0, 14.0)` instead of fixed radii. At high treadmill walk speeds (100–300+ studs/s), the character transitions smoothly between waypoints without decelerating, overshooting, or orbiting in circles.
+  - **Raycast Shortcut Smoothing (String-Pulling)**: Performs line-of-sight raycasts to forward waypoints (e.g. `i+2` and `i+1`), cutting out robotic 90-degree zig-zags and taking human-like straight paths across open ground while still steering around solid colliders.
+  - **Gateway Corridor Alignment**: Enforces a dedicated 4-checkpoint straight corridor along `Z = -364.5` through the gateway opening (`570.0 <-> 552.5 <-> 530.0 <-> 508.0`), eliminating snagging or scraping against the gateway frame walls.
+  - **Multi-Vector Unstuck & Anti-Stall**: Continuously monitors displacement over 0.35s intervals. If stalled (< 1.2 studs), the engine dismounts any treadmill (`escapeTreadmill()`), triggers a jump, and applies a lateral perpendicular steering bias to step around posts and rocks. If stalled for > 1.2s, it automatically advances or recalculates the path.
+  - **Reactivity & Aborts**: Automatically halts transit and yields control immediately if the target egg is taken, dropped, or if the night cycle reset triggers.
 
 ### 2. Authoritative Carry State Detection
 - Always check `EggState.ReadCarryState()` (`state.IsCarrying == true`) and `EggState.CarryChanged` to determine if the player is carrying a field egg.
