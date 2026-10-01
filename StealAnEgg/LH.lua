@@ -23,14 +23,14 @@ LhEnv.LH_SAE_RunToken = entryToken
 
 local function installAntiCheatBypass()
     local getupvals = (debug and debug.getupvalues) or getupvalues
-    local setrawmt = setrawmetatable or (debug and debug.setmetatable) or setmetatable
+    local setrawmt = setrawmetatable or (debug and (debug :: any).setmetatable) or setmetatable
     if type(filtergc) ~= "function" or type(getupvals) ~= "function" or type(setrawmt) ~= "function" then
         return false
     end
 
     local matches = filtergc("function", {
         Constants = { "gmatch", "GetFullName" }
-    })
+    }, false)
     if type(matches) == "function" then
         matches = { matches }
     elseif type(matches) ~= "table" then
@@ -337,7 +337,7 @@ Window:Tag({
 })
 Window:DisableTopbarButtons({"Fullscreen"})
 Window:SetUIScale(0.9)
-Window:SetToggleKey(Enum.KeyCode.RightShift)
+Window:SetToggleKey(Enum.KeyCode.G)
 Window:EditOpenButton({
     Title = "Open Linkhive",
     Icon = "rbxassetid://95796400321273",
@@ -557,7 +557,7 @@ local NetFolder = ReplicatedStorage:FindFirstChild("Packages")
 
 local carryRF = EggWorldRemotes.AskFieldEggCarry
     or (NetFolder and NetFolder:FindFirstChild("RF/EggWorld/AskFieldEggCarry"))
-local dropRF = EggWorldRemotes.AskFieldEggDrop
+local _dropRF = EggWorldRemotes.AskFieldEggDrop
     or (NetFolder and NetFolder:FindFirstChild("RF/EggWorld/AskFieldEggDrop"))
 local placeRF = EggWorldRemotes.AskPlaceEgg
     or (NetFolder and NetFolder:FindFirstChild("RF/EggWorld/AskPlaceEgg"))
@@ -568,8 +568,6 @@ local completeHatchRF = EggWorldRemotes.AskFinishHatch
 local slowToggleRF = (Remotes and Remotes.Treadmill and Remotes.Treadmill.AskSlowToggleSet)
     or (NetFolder and NetFolder:FindFirstChild("RF/Treadmill/AskSlowToggleSet"))
     or (NetFolder and NetFolder:FindFirstChild("RF/Treadmills/RequestSetSlowToggleEnabled"))
-local slowToggleGetRF = (Remotes and Remotes.Treadmill and Remotes.Treadmill.AskSlowToggle)
-    or (NetFolder and NetFolder:FindFirstChild("RF/Treadmill/AskSlowToggle"))
 
 local EggState = nil
 local PlotState = nil
@@ -643,8 +641,8 @@ local function setGuardStrikeBlocked(blocked)
 end
 
 local PlotsFolder = Workspace:FindFirstChild("Plots")
-local AreaEggSlotsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
-local SmartPromptPart = Workspace:FindFirstChild("SmartPromptPart")
+local _AreaEggSlotsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
+local _SmartPromptPart = Workspace:FindFirstChild("SmartPromptPart")
 
 local ScriptRunning = true
 local ActiveTween = nil
@@ -698,7 +696,7 @@ end
 
 local antiRagdollEnabled = false
 local antiRagdollConnections = {}
-local origRagdollMethods = {}
+local origRagdollMethods: { [string]: any } = {}
 local antiRagdollLoop = nil
 
 local function cleanupAntiRagdollConnections()
@@ -1052,6 +1050,75 @@ local function smoothTweenTo(targetCFrame, speed)
     return completed
 end
 
+local function glideTo(targetCFrame, speed)
+    local hrp = getHRP()
+    local char = getChar()
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum then return false end
+    cancelActiveTween()
+
+    local startPos = hrp.Position
+    local endPos = targetCFrame.Position
+    local distance = (endPos - startPos).Magnitude
+    if distance < 1 then
+        hrp.CFrame = targetCFrame
+        return true
+    end
+
+    local actualSpeed = math.clamp(tonumber(speed) or 150, 20, 500)
+    local duration = distance / actualSpeed
+    local startTime = os.clock()
+
+    hum.PlatformStand = true
+    hum.AutoRotate = false
+
+    local noclipConn = RunService.Stepped:Connect(function()
+        local c = getChar()
+        if not c then return end
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") then p.CanCollide = false end
+        end
+        if hrp and hrp.Parent then
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end
+    end)
+
+    local reached = false
+    while ScriptRunning do
+        local elapsed = os.clock() - startTime
+        local alpha = math.clamp(elapsed / duration, 0, 1)
+        local curPos = startPos:Lerp(endPos, alpha)
+        local curHRP = getHRP()
+        if not curHRP or not curHRP.Parent then
+            break
+        end
+
+        local lookTarget
+        local flatVec = Vector3.new(endPos.X - startPos.X, 0, endPos.Z - startPos.Z)
+        if flatVec.Magnitude > 0.5 then
+            lookTarget = CFrame.lookAt(curPos, curPos + flatVec.Unit)
+        else
+            lookTarget = CFrame.new(curPos, curPos + curHRP.CFrame.LookVector)
+        end
+        curHRP.CFrame = lookTarget
+
+        if alpha >= 1 then
+            reached = true
+            break
+        end
+        RunService.Heartbeat:Wait()
+    end
+
+    pcall(function() noclipConn:Disconnect() end)
+    if hum and hum.Parent then
+        hum.PlatformStand = false
+        hum.AutoRotate = true
+        pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+    end
+    return reached
+end
+
 local function getLocalPlotInfo()
     if PlotState and type(PlotState.ResolvePlot) == "function" then
         local ok, info = pcall(PlotState.ResolvePlot)
@@ -1104,16 +1171,17 @@ end
 local function parseCFrame(val)
     if typeof(val) == "CFrame" then return val end
     if typeof(val) == "Vector3" then return CFrame.new(val) end
-    if type(val) == "string" then
-        local parts = {}
-        for num in string.gmatch(val, "[%-%d%.]+") do
-            table.insert(parts, tonumber(num))
+    local parts: { number } = {}
+    for num in string.gmatch(val, "[%-%d%.]+") do
+        local n = tonumber(num)
+        if n then
+            table.insert(parts, n)
         end
-        if #parts >= 12 then
-            return CFrame.new(table.unpack(parts))
-        elseif #parts >= 3 then
-            return CFrame.new(parts[1], parts[2], parts[3])
-        end
+    end
+    if #parts >= 12 then
+        return CFrame.new(table.unpack(parts))
+    elseif #parts >= 3 then
+        return CFrame.new(parts[1] or 0, parts[2] or 0, parts[3] or 0)
     end
     return nil
 end
@@ -1685,6 +1753,58 @@ local function routeTo(targetPos, speed, checkGuard, eggUid, slotKey)
     return true
 end
 
+local SAFE_FOREST_NEST = Vector3.new(595, 68.5, -330)
+local GLIDE_ARENA_ALTITUDE = 82
+local GLIDE_SAFE_ALTITUDE = 74
+
+local function glideRouteTo(targetPos, speed, checkGuard, eggUid, slotKey)
+    local hrp = getHRP()
+    if not hrp then return false end
+    local gx, gz = getGateway()
+    local myPos = hrp.Position
+    local points = {}
+
+    local inSafeZone = myPos.X < (gx - 5)
+    local targetInSafeZone = targetPos.X < (gx - 5)
+
+    if inSafeZone and not targetInSafeZone then
+        local safeY = math.max(myPos.Y, GLIDE_SAFE_ALTITUDE)
+        table.insert(points, Vector3.new(520, safeY, gz))
+        table.insert(points, Vector3.new(gx + 6, GLIDE_ARENA_ALTITUDE, gz))
+        table.insert(points, Vector3.new(targetPos.X, GLIDE_ARENA_ALTITUDE, targetPos.Z))
+        table.insert(points, targetPos)
+    elseif not inSafeZone and targetInSafeZone then
+        local arenaY = math.max(myPos.Y, GLIDE_ARENA_ALTITUDE)
+        table.insert(points, Vector3.new(myPos.X, arenaY, myPos.Z))
+        table.insert(points, Vector3.new(gx + 6, GLIDE_ARENA_ALTITUDE, gz))
+        table.insert(points, Vector3.new(520, GLIDE_SAFE_ALTITUDE, gz))
+        table.insert(points, targetPos)
+    else
+        if not inSafeZone and (myPos - targetPos).Magnitude > 35 then
+            table.insert(points, Vector3.new(myPos.X, GLIDE_ARENA_ALTITUDE, myPos.Z))
+            table.insert(points, Vector3.new(targetPos.X, GLIDE_ARENA_ALTITUDE, targetPos.Z))
+        end
+        table.insert(points, targetPos)
+    end
+
+    for _, pt in ipairs(points) do
+        local ok = glideTo(CFrame.new(pt), speed)
+        if not ok and not ScriptRunning then return false end
+
+        if checkGuard and eggUid then
+            local currentHRP = getHRP()
+            if currentHRP and not isCarryingEgg() then
+                if EggState and type(EggState.CarryFieldEgg) == "function" then
+                    pcall(EggState.CarryFieldEgg, eggUid, slotKey)
+                elseif carryRF then
+                    pcall(function() carryRF:InvokeServer({ Uid = eggUid, FirstAreaSlotKey = slotKey }) end)
+                end
+            end
+        end
+    end
+    return true
+end
+
 local function releaseAllMovementKeys()
     local char = getChar()
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -2065,6 +2185,7 @@ do
     local stealState = {
         Enabled = false,
         TweenSpeed = 120,
+        GlideSpeed = 150,
         LoopDelay = 0.5,
         MovementMode = "Legit",
         TargetEggRarities = { ["All Rarities"] = true },
@@ -2136,6 +2257,8 @@ do
             elseif stealState.MovementMode == "Instant Teleport" then
                 hrp.CFrame = CFrame.new(plotPos)
                 task.wait(0.05)
+            elseif stealState.MovementMode == "Glide" or stealState.MovementMode == "Nest Transport" then
+                glideTo(CFrame.new(plotPos), stealState.GlideSpeed)
             else
                 smoothTweenTo(CFrame.new(plotPos), stealState.TweenSpeed)
             end
@@ -2237,6 +2360,17 @@ do
             local hrp = getHRP()
             if hrp then hrp.CFrame = CFrame.new(safePos) end
             task.wait(0.1)
+        elseif stealState.MovementMode == "Glide" then
+            glideRouteTo(safePos, stealState.GlideSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
+        elseif stealState.MovementMode == "Nest Transport" then
+            setStatus("Transporting egg to safe Forest nest...")
+            local hrp = getHRP()
+            if hrp then
+                hrp.CFrame = CFrame.new(SAFE_FOREST_NEST + Vector3.new(0, 1.5, 0))
+            end
+            task.wait(0.1)
+            setStatus("Routing from nest to safe zone...")
+            glideRouteTo(safePos, stealState.GlideSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
         else
             routeTo(safePos, stealState.TweenSpeed, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey)
         end
@@ -2267,6 +2401,8 @@ do
             local hrp = getHRP()
             if hrp then hrp.CFrame = CFrame.new(plotPos) end
             task.wait(0.05)
+        elseif stealState.MovementMode == "Glide" or stealState.MovementMode == "Nest Transport" then
+            glideTo(CFrame.new(plotPos), stealState.GlideSpeed)
         else
             smoothTweenTo(CFrame.new(plotPos), stealState.TweenSpeed)
         end
@@ -2384,7 +2520,7 @@ do
     stealSection:Dropdown({
         Title = "Movement Method",
         Flag = "Steal_MovementMethod",
-        Values = { "Legit", "Tween", "Instant Teleport" },
+        Values = { "Legit", "Tween", "Instant Teleport", "Glide", "Nest Transport" },
         Value = "Legit",
         Callback = function(val)
             stealState.MovementMode = val
@@ -2414,6 +2550,16 @@ do
         Flag = "Steal_TweenSpeed",
         Callback = function(val)
             stealState.TweenSpeed = val
+        end,
+    })
+
+    stealSection:Slider({
+        Title = "Glide Speed (studs/sec)",
+        Value = { Min = 40, Max = 400, Default = 150 },
+        Step = 5,
+        Flag = "Steal_GlideSpeed",
+        Callback = function(val)
+            stealState.GlideSpeed = tonumber(val) or 150
         end,
     })
 
@@ -2452,6 +2598,16 @@ do
                     local hrp = getHRP()
                     if hrp then
                         hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1, 0))
+                        reached = true
+                    end
+                    task.wait(0.08)
+                elseif stealState.MovementMode == "Glide" then
+                    reached = glideRouteTo(targetPos + Vector3.new(0, 1, 0), stealState.GlideSpeed, false)
+                    task.wait(0.08)
+                elseif stealState.MovementMode == "Nest Transport" then
+                    local hrp = getHRP()
+                    if hrp then
+                        hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1.5, 0))
                         reached = true
                     end
                     task.wait(0.08)
@@ -2549,7 +2705,14 @@ do
         end,
     })
 
-    local defenseSection = MainTab:Section({ Title = "Defense", Icon = "shield", Box = true, BoxBorder = true, Opened = true })
+    local defenseSection = MainTab:Section({ Title = "Anti-Ragdoll & Defense", Icon = "shield-check", Box = true, BoxBorder = true, Opened = true })
+
+    local defenseStatusPara = defenseSection:Paragraph({
+        Title = "Protection Status",
+        Desc = "Idle — Anti-Ragdoll is disabled.",
+        Image = "shield",
+        ImageSize = 28,
+    })
 
     defenseSection:Toggle({
         Title = "Anti Ragdoll",
@@ -2558,12 +2721,28 @@ do
         Value = false,
         Callback = function(val)
             setAntiRagdoll(val)
+            if val then
+                pcall(function() defenseStatusPara:SetDesc("Active — immune to ragdoll, trips, and physics knockdowns.") end)
+            else
+                pcall(function() defenseStatusPara:SetDesc("Disabled.") end)
+            end
+        end,
+    })
+
+    defenseSection:Toggle({
+        Title = "Block Guard Strikes",
+        Desc = "Blocks mother/guard ForestStrike requests to the server so attacks never connect.",
+        Flag = "Defense_BlockGuardStrike",
+        Value = true,
+        Callback = function(val)
+            setGuardStrikeBlocked(val)
         end,
     })
     task.wait(UI_BUILD_DELAY)
 
     LhEnv.LH_SAE_DefenseCleanup = function()
         setAntiRagdoll(false)
+        setGuardStrikeBlocked(false)
         LhEnv.LH_SAE_DefenseCleanup = nil
     end
 
@@ -2573,7 +2752,7 @@ do
         stealState.Enabled = false
         stealState.AutoHatch = false
         setGuardStrikeBlocked(false)
-        if carryConn then pcall(function() carryConn:Disconnect() end) carryConn = nil end
+        if carryConn then pcall(function() carryConn:Disconnect() end) ;carryConn = nil end
         cancelActiveTween()
         releaseAllMovementKeys()
         LhEnv.LH_SAE_StealCleanup = nil
@@ -2604,6 +2783,8 @@ do
                                 local plotPos = getPlotTargetPos()
                                 if stealState.MovementMode == "Legit" then
                                     pathfindTo(plotPos, 5, 20)
+                                elseif stealState.MovementMode == "Glide" or stealState.MovementMode == "Nest Transport" then
+                                    glideTo(CFrame.new(plotPos), stealState.GlideSpeed)
                                 else
                                     routeTo(plotPos, stealState.TweenSpeed, false)
                                 end
@@ -2639,6 +2820,16 @@ do
                                     local hrp = getHRP()
                                     if hrp then
                                         hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1, 0))
+                                        reached = true
+                                    end
+                                    task.wait(0.08)
+                                elseif stealState.MovementMode == "Glide" then
+                                    reached = glideRouteTo(targetPos + Vector3.new(0, 1, 0), stealState.GlideSpeed, false)
+                                    task.wait(0.08)
+                                elseif stealState.MovementMode == "Nest Transport" then
+                                    local hrp = getHRP()
+                                    if hrp then
+                                        hrp.CFrame = CFrame.new(targetPos + Vector3.new(0, 1.5, 0))
                                         reached = true
                                     end
                                     task.wait(0.08)
@@ -2735,15 +2926,15 @@ do
         end,
     })
 
-    local noclipEnabled = false
+    local _noclipEnabled = false
     local noclipConn = nil
     moveSection:Toggle({
         Title = "Noclip",
         Flag = "Move_Noclip",
         Value = false,
         Callback = function(val)
-            noclipEnabled = val
-            if noclipConn then pcall(function() noclipConn:Disconnect() end) noclipConn = nil end
+            _noclipEnabled = val
+            if noclipConn then pcall(function() noclipConn:Disconnect() end) ;noclipConn = nil end
             if val then
                 noclipConn = RunService.Stepped:Connect(function()
                     local char = getChar()
@@ -2776,7 +2967,7 @@ do
     end)
 
     LhEnv.LH_SAE_MovementCleanup = function()
-        if noclipConn then pcall(function() noclipConn:Disconnect() end) noclipConn = nil end
+        if noclipConn then pcall(function() noclipConn:Disconnect() end) ;noclipConn = nil end
         if infJumpConn then pcall(function() infJumpConn:Disconnect() end) end
         if charAddedConn then pcall(function() charAddedConn:Disconnect() end) end
         applyWalkSpeed(getNaturalWalkSpeed())
@@ -2793,10 +2984,10 @@ do
     local antiAfkConn = nil
 
     local function startAntiAfk()
-        if antiAfkConn then pcall(function() antiAfkConn:Disconnect() end) antiAfkConn = nil end
+        if antiAfkConn then pcall(function() antiAfkConn:Disconnect() end) ;antiAfkConn = nil end
         local VirtualUser = game:GetService("VirtualUser")
         antiAfkConn = Players.LocalPlayer.Idled:Connect(function()
-            pcall(function() VirtualUser:CaptureController() VirtualUser:ClickButton2(Vector2.new()) end)
+            pcall(function() VirtualUser:CaptureController() ;VirtualUser:ClickButton2(Vector2.new()) end)
         end)
     end
 
@@ -2811,7 +3002,7 @@ do
             if val then
                 startAntiAfk()
             else
-                if antiAfkConn then pcall(function() antiAfkConn:Disconnect() end) antiAfkConn = nil end
+                if antiAfkConn then pcall(function() antiAfkConn:Disconnect() end) ;antiAfkConn = nil end
             end
         end,
     })
@@ -2922,7 +3113,7 @@ do
 
     LhEnv.LH_SAE_MiscCleanup = function()
         fpsRunning = false
-        if antiAfkConn then pcall(function() antiAfkConn:Disconnect() end) antiAfkConn = nil end
+        if antiAfkConn then pcall(function() antiAfkConn:Disconnect() end) ;antiAfkConn = nil end
         LhEnv.LH_SAE_MiscCleanup = nil
     end
     task.wait(UI_BUILD_DELAY)
@@ -2934,7 +3125,7 @@ do
     local selectedConfig = ""
     local configDropdown = nil
     local autoLoadToggle = nil
-    local autoSaveToggle = nil
+    local _autoSaveToggle = nil
 
     local function GetConfigList()
         local list = {}

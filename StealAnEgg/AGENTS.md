@@ -61,6 +61,8 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
   - Routes through the safe gateway (`X ≈ 553, Z ≈ -364.5`), approaches the target egg, grabs it via `EggState.CarryFieldEgg` / `AskFieldEggCarry` / `fireproximityprompt`, returns to the safe zone (`X ≈ 508, Z ≈ -364.5`) until the egg deposits into `EggInventory`, and then pathfinds into the player's own plot (`CenterPoint` / `GridCenter` / `SpawnPoint`).
 - **Tween**: Linear platform-standing tween following safe gateway lane waypoints.
 - **Instant Teleport**: Direct CFrame placement.
+- **Glide**: Aerial high-speed flight mode traversing overhead (altitude Y ≈ 78–82) above ground-level obstacles, player traps, and guard hitboxes. Dips down to pickup elevation, secures the egg, and flies directly back through the gateway into the safezone. Configurable via `Glide Speed (studs/sec)`.
+- **Nest Transport**: Collects the target egg (even from faraway biomes like Cosmic or Volcano) and immediately transports/relays the egg directly to the Forest nests situated right beside the safezone gateway (`X ≈ 595, Z ≈ -330`). Strands the distant biome mother thousands of studs behind, allowing the player to safely cross the final ~40-stud gap into the safezone.
 
 ### 2. Authoritative Carry State Detection
 - Always check `EggState.ReadCarryState()` (`state.IsCarrying == true`) and `EggState.CarryChanged` to determine if the player is carrying a field egg.
@@ -73,3 +75,9 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 ### 4. Guard Avoidance & Recovery
 - When `GuardAvoidance` is enabled, `Remotes.GuardPatrol.ForestStrike` is replaced with a no-op `{ FireServer = function() end }` while Auto Steal is active, preventing forest guards from client-striking the player.
 - If a carried egg is dropped in the arena before reaching the safe zone, `routeToLegit` and `returnCarriedEggToPlot` immediately attempt to re-grab the same `Uid` and abort the return trip if lost so the main loop can re-acquire the egg without walking empty-handed to the plot.
+
+### 5. Anti-Ragdoll & Player Defense
+- Dedicated "Anti-Ragdoll & Defense" UI section on Main tab.
+- Hooks `Ragdoll` and `RagdollJoints` modules (`Bind`, `ApplyClientRagdoll`, `TimedRagdoll`, `Ragdoll`), prevents humanoid state transition to `Physics`, `Ragdoll`, or `FallingDown`, and immediately re-enforces `GettingUp`.
+- Protects Motor6D motor integrity and destroys client-side ragdoll constraints/attachments.
+- Includes a standalone toggle to block mother/guard `ForestStrike` client reports.
