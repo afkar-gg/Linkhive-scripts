@@ -1401,6 +1401,7 @@ local function getGroundEggs(filterState)
 
                     local entry = {
                         Uid = record.Uid,
+                        AreaId = record.AreaId or "Forest",
                         Position = pos,
                         CFrame = cf or CFrame.new(pos),
                         Distance = dist,
@@ -1983,12 +1984,12 @@ do
         Enabled = false,
         LoopDelay = 0.5,
         MovementMode = "Legit",
+        TweenSpeed = 750,
         TargetEggRarities = { ["All Rarities"] = true },
         TargetEggTypes = { ["All Eggs"] = true },
         SortOrder = "Rarest First",
         WeightCondition = "Any Weight",
         TargetWeight = 1.0,
-        GuardAvoidance = true,
         AutoPlace = false,
         AutoHatch = false,
         EggsStolen = 0,
@@ -2140,7 +2141,7 @@ do
         local gx = getGateway()
 
         setStatus("Returning egg to safe zone...")
-        routeToLegit(safePos, stealState.GuardAvoidance, ActiveCarriedUid, ActiveCarriedSlotKey, true)
+        routeToLegit(safePos, false, ActiveCarriedUid, ActiveCarriedSlotKey, true)
 
         local checkHRP = getHRP()
         local nowInv = getInventoryCount()
@@ -2183,6 +2184,219 @@ do
         return false
     end
 
+    local function fastTweenTo(targetPos, speed, shouldAbort)
+        local hrp = getHRP()
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum then return false end
+
+        speed = math.clamp(tonumber(speed) or (stealState and stealState.TweenSpeed) or 750, 100, 1500)
+        local delta = targetPos - hrp.Position
+        local dist = delta.Magnitude
+        if dist <= 4.0 then return true end
+
+        local duration = math.max(dist / speed, 0.05)
+        local flat = Vector3.new(delta.X, 0, delta.Z)
+        local goalCF = flat.Magnitude > 0.01 and CFrame.lookAt(targetPos, targetPos + flat.Unit) or CFrame.new(targetPos)
+
+        local tween = TweenService:Create(hrp, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = goalCF })
+
+        local noclipConn = RunService.Stepped:Connect(function()
+            local c = LocalPlayer.Character
+            if c then
+                for _, part in ipairs(c:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end)
+
+        local oldPlatform = hum.PlatformStand
+        local oldRotate = hum.AutoRotate
+        hum.Sit = false
+        hum.PlatformStand = true
+        hum.AutoRotate = false
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+
+        local completed = false
+        local tweenConn = tween.Completed:Connect(function()
+            completed = true
+        end)
+
+        tween:Play()
+        local deadline = os.clock() + duration + 1.2
+        while not completed and os.clock() < deadline and ScriptRunning do
+            if shouldAbort and shouldAbort() then
+                break
+            end
+            task.wait(0.02)
+        end
+
+        if not completed then
+            pcall(function() tween:Cancel() end)
+        end
+        pcall(function() tweenConn:Disconnect() end)
+        pcall(function() noclipConn:Disconnect() end)
+
+        if hum and hum.Parent then
+            hum.PlatformStand = oldPlatform
+            hum.AutoRotate = oldRotate
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+        end
+        if hrp and hrp.Parent then
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end
+
+        local finalHRP = getHRP()
+        return finalHRP ~= nil and (finalHRP.Position - targetPos).Magnitude <= 14.0
+    end
+
+    local function getForestNestPosition()
+        local world = Workspace:FindFirstChild("World")
+        local areas = world and world:FindFirstChild("Areas")
+        local ga = areas and areas:FindFirstChild("GuardAreas")
+        local forest = ga and ga:FindFirstChild("Forest")
+        local nests = forest and forest:FindFirstChild("Nests")
+        if nests then
+            local p = nests:IsA("BasePart") and nests or nests:FindFirstChildWhichIsA("BasePart", true)
+            if p then return p.Position end
+        end
+        return Vector3.new(605.0, 68.0, -326.5)
+    end
+
+    local function isPlayerRagdolled()
+        local char = LocalPlayer.Character
+        if not char then return false end
+        if RagdollModule and type(RagdollModule.IsRagdolled) == "function" then
+            local ok, rag = pcall(RagdollModule.IsRagdolled, char)
+            if ok and rag == true then return true end
+        end
+        local ragEnd = tonumber(LocalPlayer:GetAttribute("RagdollEndTime"))
+        if ragEnd and ragEnd > (Workspace:GetServerTimeNow() - 0.2) then
+            return true
+        end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            local state = hum:GetState()
+            if state == Enum.HumanoidStateType.Ragdoll or state == Enum.HumanoidStateType.FallingDown or state == Enum.HumanoidStateType.Physics then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function getClosestForestEgg()
+        local eggs = getGroundEggs(nil)
+        local bestEgg, bestDist = nil, math.huge
+        local safePos = getSafePoint()
+        for _, egg in ipairs(eggs) do
+            if (egg.AreaId == "Forest" or egg.Position.X <= 645) and not isOwnEgg(egg.Uid) then
+                local dist = (egg.Position - safePos).Magnitude
+                if dist < bestDist then
+                    bestDist = dist
+                    bestEgg = egg
+                end
+            end
+        end
+        if not bestEgg then
+            for _, egg in ipairs(eggs) do
+                if not isOwnEgg(egg.Uid) then
+                    local dist = (egg.Position - safePos).Magnitude
+                    if dist < bestDist then
+                        bestDist = dist
+                        bestEgg = egg
+                    end
+                end
+            end
+        end
+        return bestEgg
+    end
+
+    local function stealEggRagdollBypass(targetEgg)
+        if not ScriptRunning or not targetEgg then return false end
+        local hrp = getHRP()
+        if not hrp then return false end
+
+        local isAlreadyNear = (targetEgg.AreaId == "Forest") or (targetEgg.Position.X <= 645)
+
+        if not isAlreadyNear then
+            setStatus("Ragdoll Mode: Finding closest Forest egg...")
+            local triggerEgg = getClosestForestEgg()
+
+            if triggerEgg then
+                setGuardStrikeBlocked(false)
+                setStatus("Moving to trigger egg: " .. tostring(triggerEgg.Name))
+                local reached = routeToLegit(triggerEgg.Position + Vector3.new(0, 1.5, 0), false, triggerEgg.Uid, triggerEgg.SlotKey, false, function()
+                    return stealState.Enabled
+                end)
+
+                local curHRP = getHRP()
+                if (reached or (curHRP and (curHRP.Position - triggerEgg.Position).Magnitude <= 14)) and stealState.Enabled then
+                    setStatus("Provoking guard with: " .. tostring(triggerEgg.Name))
+                    local t0 = os.clock()
+                    while not isCarryingEgg() and (os.clock() - t0 < 1.0) and stealState.Enabled do
+                        fireEggProximityPrompt(triggerEgg)
+                        task.wait(0.06)
+                    end
+                end
+
+                setStatus("Waiting for guard ragdoll strike...")
+                local tRag = os.clock()
+                while not isPlayerRagdolled() and (os.clock() - tRag < 2.5) and stealState.Enabled do
+                    task.wait(0.05)
+                end
+
+                if isCarryingEgg() then
+                    if EggState and type(EggState.DropFieldEgg) == "function" then
+                        pcall(EggState.DropFieldEgg)
+                    elseif dropRF then
+                        pcall(function() dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
+                    end
+                    task.wait(0.08)
+                end
+            end
+        end
+
+        setStatus("Tweening to target: " .. tostring(targetEgg.Name))
+        local tweenSpeed = tonumber(stealState.TweenSpeed) or 750
+        local targetPos = targetEgg.Position + Vector3.new(0, 2.0, 0)
+        fastTweenTo(targetPos, tweenSpeed, function()
+            if not stealState.Enabled then return true end
+            local night, resetSoon, _, dayReady = refreshCycleState()
+            return night or resetSoon or not dayReady
+        end)
+
+        local curHRP = getHRP()
+        if curHRP and (curHRP.Position - targetEgg.Position).Magnitude <= 16 and stealState.Enabled then
+            setStatus("Grabbing target: " .. tostring(targetEgg.Name))
+            local t0 = os.clock()
+            while not isCarryingEgg() and (os.clock() - t0 < 1.0) and stealState.Enabled do
+                fireEggProximityPrompt(targetEgg)
+                task.wait(0.06)
+            end
+        end
+
+        if not isCarryingEgg() then
+            setStatus("Failed to secure: " .. tostring(targetEgg.Name))
+            return false
+        end
+
+        ActiveCarriedUid = targetEgg.Uid
+        ActiveCarriedSlotKey = targetEgg.SlotKey
+
+        setStatus("Relocating egg to Forest nest near safe zone...")
+        local forestNestPos = getForestNestPosition()
+        fastTweenTo(forestNestPos + Vector3.new(0, 2.0, 0), tweenSpeed, function()
+            return not stealState.Enabled or not isCarryingEgg()
+        end)
+
+        setStatus("Delivering egg to safe zone...")
+        return returnCarriedEggToPlot()
+    end
+
     stealSection:Toggle({
         Title = "Auto Steal Eggs",
         Desc = "Finds matching eggs, picks them up, and returns them to your plot.",
@@ -2191,7 +2405,11 @@ do
         Callback = function(val)
             stealState.Enabled = val
             if val then
-                setGuardStrikeBlocked(stealState.GuardAvoidance ~= false)
+                if stealState.MovementMode ~= "Ragdoll Bypass" then
+                    setGuardStrikeBlocked(true)
+                else
+                    setGuardStrikeBlocked(false)
+                end
                 unthrottleGameSpeed()
                 removeTrapHitboxes()
                 setStatus("Running — scanning for eggs...")
@@ -2274,26 +2492,28 @@ do
     stealSection:Dropdown({
         Title = "Movement Mode",
         Flag = "Steal_MovementMode",
-        Values = { "Legit (Server-Validated)" },
+        Values = { "Legit (Server-Validated)", "Ragdoll Bypass (Fast Tween)" },
         Value = "Legit (Server-Validated)",
-        Callback = function()
-            stealState.MovementMode = "Legit"
-            if stealState.Enabled then
-                unthrottleGameSpeed()
+        Callback = function(val)
+            if tostring(val):find("Ragdoll") then
+                stealState.MovementMode = "Ragdoll Bypass"
+                setGuardStrikeBlocked(false)
+            else
+                stealState.MovementMode = "Legit"
+                if stealState.Enabled then
+                    unthrottleGameSpeed()
+                end
             end
         end,
     })
 
-    stealSection:Toggle({
-        Title = "Guard Avoidance (Drop & Regrab)",
-        Desc = "Re-secures carried egg if a Guard/Mother knocks it loose.",
-        Flag = "Steal_GuardAvoidance",
-        Value = true,
+    stealSection:Slider({
+        Title = "Tween Speed (Ragdoll Mode)",
+        Flag = "Steal_TweenSpeed",
+        Step = 25,
+        Value = { Min = 200, Max = 1000, Default = 750 },
         Callback = function(val)
-            stealState.GuardAvoidance = val
-            if stealState.Enabled then
-                setGuardStrikeBlocked(val == true)
-            end
+            stealState.TweenSpeed = tonumber(val) or 750
         end,
     })
 
@@ -2323,6 +2543,16 @@ do
                     return
                 end
                 local egg = eggs[1]
+                if stealState.MovementMode == "Ragdoll Bypass" then
+                    local ok = stealEggRagdollBypass(egg)
+                    if ok then
+                        Notify("Steal An Egg", "Stolen & returned: " .. tostring(egg.Name), "check", 2)
+                    else
+                        Notify("Steal An Egg", "Could not complete steal: " .. tostring(egg.Name), "info", 2)
+                    end
+                    return
+                end
+
                 local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
                 unthrottleGameSpeed()
                 local reached = routeToLegit(targetPos, false, egg.Uid, egg.SlotKey, false)
@@ -2474,7 +2704,11 @@ do
 
             local okLoop, loopErr = xpcall(function()
                 if stealState.Enabled then
-                    setGuardStrikeBlocked(stealState.GuardAvoidance ~= false)
+                    if stealState.MovementMode ~= "Ragdoll Bypass" then
+                        setGuardStrikeBlocked(true)
+                    else
+                        setGuardStrikeBlocked(false)
+                    end
                     removeTrapHitboxes()
                     unthrottleGameSpeed()
 
@@ -2510,26 +2744,30 @@ do
                                 end
                             else
                                 local egg = eggs[1]
-                                setStatus(string.format("Pathfinding to: %s (%.0f studs)", egg.Name, egg.Distance))
-                                local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
-                                local reached = routeToLegit(targetPos, false, egg.Uid, egg.SlotKey, false, function()
-                                    return stealState.Enabled
-                                end)
+                                if stealState.MovementMode == "Ragdoll Bypass" then
+                                    stealEggRagdollBypass(egg)
+                                else
+                                    setStatus(string.format("Pathfinding to: %s (%.0f studs)", egg.Name, egg.Distance))
+                                    local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
+                                    local reached = routeToLegit(targetPos, false, egg.Uid, egg.SlotKey, false, function()
+                                        return stealState.Enabled
+                                    end)
 
-                                local curHRP = getHRP()
-                                if stealState.Enabled and (reached or isCarryingEgg()) and curHRP and (curHRP.Position - egg.Position).Magnitude <= 14 then
-                                    setStatus("Grabbing: " .. tostring(egg.Name))
-                                    local t0 = os.clock()
-                                    while stealState.Enabled and not isCarryingEgg() and (os.clock() - t0 < 0.8) do
-                                        fireEggProximityPrompt(egg)
-                                        task.wait(0.06)
+                                    local curHRP = getHRP()
+                                    if stealState.Enabled and (reached or isCarryingEgg()) and curHRP and (curHRP.Position - egg.Position).Magnitude <= 14 then
+                                        setStatus("Grabbing: " .. tostring(egg.Name))
+                                        local t0 = os.clock()
+                                        while stealState.Enabled and not isCarryingEgg() and (os.clock() - t0 < 0.8) do
+                                            fireEggProximityPrompt(egg)
+                                            task.wait(0.06)
+                                        end
                                     end
-                                end
 
-                                if isCarryingEgg() then
-                                    ActiveCarriedUid = egg.Uid
-                                    ActiveCarriedSlotKey = egg.SlotKey
-                                    returnCarriedEggToPlot()
+                                    if isCarryingEgg() then
+                                        ActiveCarriedUid = egg.Uid
+                                        ActiveCarriedSlotKey = egg.SlotKey
+                                        returnCarriedEggToPlot()
+                                    end
                                 end
                             end
                         end

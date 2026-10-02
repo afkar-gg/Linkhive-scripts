@@ -54,16 +54,22 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 ## Core Automation Mechanics
 
 ### 1. Movement & Steal Methods
-- **Server Validation & Elimination of CFrame Exploits**:
-  - The game server enforces strict authoritative movement validation. Direct CFrame translation (`Instant Teleport`), ungrounded `PlatformStand` interpolation (`Tween` / `Glide`), and long-distance carrying relocations (`Nest Transport`) trigger server-side "invalid move" detections that immediately kill the player (`Humanoid.Health = 0`).
-  - All synthetic CFrame manipulation methods have been removed. Automation exclusively uses the server-validated **Legit** pathfinding engine.
+- **Movement Modes**:
+  - **Legit (Server-Validated)**: Natural pathfinding movement using `PathfindingService` and `Humanoid:MoveTo` with unthrottled natural progression speed, dynamic pacing, string-pulling smoothing, and corridor gateway alignment.
+  - **Ragdoll Bypass (Fast Tween)**: Exploits anti-cheat suspension during guard-induced ragdoll states to rapidly tween directly to target eggs and relocate them safely.
+- **Ragdoll Bypass & Anti-Cheat Suspension**:
+  - Server movement anticheat (`RigSync/CorrectionBegan` / `RigSync/AskRigWipe`) temporarily suspends position enforcement when the character is knocked down or ragdolled (`RagdollModule.IsRagdolled` or `RagdollEndTime` active).
+  - The script provokes the closest Forest guard by briefly interacting with a nearby Forest egg, gets ragdolled, drops the trigger egg, and executes a high-speed noclip tween directly to the target egg.
+- **Mother Area Isolation & Forest Nest Relocation**:
+  - Biome guards/mothers (`ForestGuardRuntime`, etc.) only register and retrieve eggs within their designated area footprint (`_isOwnedForestRecord`, `IsWithinFootprint`).
+  - When an outer egg (Volcano, Dark, Cosmic, etc.) is brought into another area, its mother cannot leave her area boundary to retrieve it.
+  - After picking up the target egg, the script relocates it to the closest nest from the safe zone (Forest nest at `X ≈ 605, Z ≈ -326.5`), outside the home mother's reach. From there, the short 50-stud transit through the gateway into the safe zone is completed smoothly.
 - **Overhauled Legit Pathfinding Engine**:
   - **Unthrottled Natural Speed**: Unthrottles player speed via `AskSlowToggleSet(false)` (throttled every 15s) and continuously enforces the player's earned natural progression walk speed (`TreadmillUtil.SpeedPowerToWalkSpeed(Save.Peek().SpeedPower)`).
-  - **Dynamic High-Speed Pacing**: Dynamically calculates waypoint reach radius as `math.clamp(walkSpeed * 0.075, 4.0, 14.0)` instead of fixed radii. At high treadmill walk speeds (100–300+ studs/s), the character transitions smoothly between waypoints without decelerating, overshooting, or orbiting in circles.
-  - **Raycast Shortcut Smoothing (String-Pulling)**: Performs line-of-sight raycasts to forward waypoints (e.g. `i+2` and `i+1`), cutting out robotic 90-degree zig-zags and taking human-like straight paths across open ground while still steering around solid colliders.
-  - **Gateway Corridor Alignment**: Enforces a dedicated 4-checkpoint straight corridor along `Z = -364.5` through the gateway opening (`570.0 <-> 552.5 <-> 530.0 <-> 508.0`), eliminating snagging or scraping against the gateway frame walls.
-  - **Multi-Vector Unstuck & Anti-Stall**: Continuously monitors displacement over 0.35s intervals. If stalled (< 1.2 studs), the engine dismounts any treadmill (`escapeTreadmill()`), triggers a jump, and applies a lateral perpendicular steering bias to step around posts and rocks. If stalled for > 1.2s, it automatically advances or recalculates the path.
-  - **Reactivity & Aborts**: Automatically halts transit and yields control immediately if the target egg is taken, dropped, or if the night cycle reset triggers.
+  - **Dynamic High-Speed Pacing**: Dynamically calculates waypoint reach radius as `math.clamp(walkSpeed * 0.075, 4.0, 14.0)` instead of fixed radii.
+  - **Raycast Shortcut Smoothing (String-Pulling)**: Performs line-of-sight raycasts to forward waypoints, cutting out zig-zags across open ground.
+  - **Gateway Corridor Alignment**: Enforces a dedicated straight corridor along `Z = -364.5` through the gateway opening (`570.0 <-> 552.5 <-> 530.0 <-> 508.0`).
+  - **Multi-Vector Unstuck & Anti-Stall**: Monitors displacement over 0.35s intervals, dismounting treadmills, jumping, and applying lateral bias if stalled.
 
 ### 2. Authoritative Carry State Detection
 - Always check `EggState.ReadCarryState()` (`state.IsCarrying == true`) and `EggState.CarryChanged` to determine if the player is carrying a field egg.
@@ -73,12 +79,8 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 - Target `CenterPoint` (`X ≈ 464.7`), `GridCenter` (`X ≈ 485.4`), or `SpawnPoint` (`X ≈ 491.7`) in the unlocked front/center of the player's plot.
 - Do not target `PetArea.Position` (`X ≈ 427.7`), which lies behind locked base-upgrade barrier walls (`X ≈ 436.7`) unless all plot tiers are unlocked.
 
-### 4. Guard Avoidance & Recovery
-- When `GuardAvoidance` is enabled, `Remotes.GuardPatrol.ForestStrike` is replaced with a no-op `{ FireServer = function() end }` while Auto Steal is active, preventing forest guards from client-striking the player.
-- If a carried egg is dropped in the arena before reaching the safe zone, `routeToLegit` and `returnCarriedEggToPlot` immediately attempt to re-grab the same `Uid` and abort the return trip if lost so the main loop can re-acquire the egg without walking empty-handed to the plot.
-
-### 5. Anti-Ragdoll & Player Defense
+### 4. Anti-Ragdoll & Player Defense
 - Dedicated "Anti-Ragdoll & Defense" UI section on Main tab.
 - Hooks `Ragdoll` and `RagdollJoints` modules (`Bind`, `ApplyClientRagdoll`, `TimedRagdoll`, `Ragdoll`), prevents humanoid state transition to `Physics`, `Ragdoll`, or `FallingDown`, and immediately re-enforces `GettingUp`.
 - Protects Motor6D motor integrity and destroys client-side ragdoll constraints/attachments.
-- Includes a standalone toggle to block mother/guard `ForestStrike` client reports.
+- Includes a standalone toggle to block mother/guard `ForestStrike` client reports. Note: when using "Ragdoll Bypass" mode, guard strikes are intentionally unblocked during the provoke phase so the character can enter ragdoll.
