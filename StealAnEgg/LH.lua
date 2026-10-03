@@ -2315,12 +2315,12 @@ do
         return bestEgg
     end
 
-    local function getClosestNestPosition()
+    local function getClosestNestPosition(eggs)
         local world = Workspace:FindFirstChild("World")
         local areas = world and world:FindFirstChild("Areas")
         local ga = areas and areas:FindFirstChild("GuardAreas")
         local safePos = getSafePoint()
-        local bestPos, bestDist = nil, math.huge
+        local bestPos, bestEgg, bestDist = nil, nil, math.huge
         if ga then
             for _, area in ipairs(ga:GetChildren()) do
                 local nests = area:FindFirstChild("Nests")
@@ -2330,15 +2330,26 @@ do
                         if p then
                             local d = (p.Position - safePos).Magnitude
                             if d < bestDist then
-                                bestDist = d
-                                bestPos = p.Position
+                                local nestEgg, nestEggDist = nil, 16
+                                for _, egg in ipairs(eggs or {}) do
+                                    local ed = (egg.Position - p.Position).Magnitude
+                                    if ed < nestEggDist then
+                                        nestEggDist = ed
+                                        nestEgg = egg
+                                    end
+                                end
+                                if nestEgg then
+                                    bestDist = d
+                                    bestPos = p.Position
+                                    bestEgg = nestEgg
+                                end
                             end
                         end
                     end
                 end
             end
         end
-        return bestPos or getForestNestPosition()
+        return bestPos, bestEgg
     end
 
     local function getPingDelay()
@@ -2410,8 +2421,20 @@ do
 
         setGuardStrikeBlocked(false)
 
+        local nestEggs = {}
+        for _, egg in ipairs(getGroundEggs(nil)) do
+            if not isOwnEgg(egg.Uid) then
+                table.insert(nestEggs, egg)
+            end
+        end
+
+        local nestPos, triggerEgg = getClosestNestPosition(nestEggs)
+        if not nestPos or not triggerEgg then
+            setStatus("No nest with a stealable egg")
+            return false
+        end
+
         setStatus("Walking to the closest nest...")
-        local nestPos = getClosestNestPosition()
         pathfindTo(nestPos + Vector3.new(0, 2.5, 0), 5, nil, isAborted)
         if isAborted() then return false end
 
@@ -2421,22 +2444,6 @@ do
         clone = spawnCharacterClone()
         local cloneHRP = clone and clone:FindFirstChild("HumanoidRootPart")
         if cloneHRP then returnCF = cloneHRP.CFrame end
-
-        local triggerEgg, triggerDist = nil, math.huge
-        for _, egg in ipairs(getGroundEggs(nil)) do
-            if not isOwnEgg(egg.Uid) then
-                local d = (egg.Position - nestHRP.Position).Magnitude
-                if d < triggerDist then
-                    triggerDist = d
-                    triggerEgg = egg
-                end
-            end
-        end
-        if not triggerEgg then
-            cleanup()
-            setStatus("No trigger egg found near nest")
-            return false
-        end
 
         setStatus("Walking to trigger egg: " .. tostring(triggerEgg.Name))
         pathfindTo(triggerEgg.Position, 3.5, nil, isAborted)
@@ -2493,15 +2500,24 @@ do
         ActiveCarriedSlotKey = targetEgg.SlotKey
 
         setStatus("Returning to clone...")
-        local backHRP = getHRP()
-        if backHRP then
-            if isPlayerRagdolled() then
-                backHRP.AssemblyLinearVelocity = Vector3.zero
-                backHRP.AssemblyAngularVelocity = Vector3.zero
-                backHRP.CFrame = returnCF
-            else
-                fastTweenTo(returnCF.Position, tweenSpeed, function() return not ScriptRunning end)
+        local tpDeadline = os.clock() + 0.8
+        local arrivedAtClone = false
+        while ScriptRunning and os.clock() < tpDeadline do
+            local backHRP = getHRP()
+            if not backHRP then break end
+            backHRP.Anchored = false
+            backHRP.AssemblyLinearVelocity = Vector3.zero
+            backHRP.AssemblyAngularVelocity = Vector3.zero
+            backHRP.CFrame = returnCF
+            RunService.Heartbeat:Wait()
+            local chk = getHRP()
+            if chk and (chk.Position - returnCF.Position).Magnitude <= 4 then
+                arrivedAtClone = true
+                break
             end
+        end
+        if not arrivedAtClone then
+            fastTweenTo(returnCF.Position, tweenSpeed, function() return not ScriptRunning end)
         end
 
         task.wait(getPingDelay())
