@@ -2393,43 +2393,37 @@ do
         end
     end
 
-    local function startRagdollHold(cf)
-        local hold = { cf = cf }
-        local function apply()
-            local h = getHRP()
-            if h then
-                h.Anchored = true
-                h.AssemblyLinearVelocity = Vector3.zero
-                h.AssemblyAngularVelocity = Vector3.zero
-                h.CFrame = hold.cf
+    local function clearRagdollPhysics()
+        local char = LocalPlayer.Character
+        if not char then return end
+        if RagdollJointsModule and type(RagdollJointsModule.Release) == "function" then
+            pcall(RagdollJointsModule.Release, char)
+        end
+        if RagdollModule and type(RagdollModule.ClearClientRagdoll) == "function" then
+            pcall(RagdollModule.ClearClientRagdoll, char)
+        end
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then
+                p.AssemblyLinearVelocity = Vector3.zero
+                p.AssemblyAngularVelocity = Vector3.zero
+            elseif p:IsA("Motor6D") then
+                p.Enabled = true
+            elseif p:GetAttribute("RagdollConstraint") or p:GetAttribute("RagdollAttachment")
+                or p.Name:find("RagdollConstraint") or p.Name:find("RagdollAttachment") then
+                pcall(function() p:Destroy() end)
             end
         end
-        apply()
-        hold.conn = RunService.Heartbeat:Connect(apply)
-        return hold
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.PlatformStand = false
+            hum.Sit = false
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+        end
     end
 
-    local function releaseRagdollHold(hold)
-        local t0 = os.clock()
-        while ScriptRunning and isPlayerRagdolled() and os.clock() - t0 < 8 do
-            RunService.Heartbeat:Wait()
-        end
-        task.wait(0.1)
-        if hold.conn then
-            hold.conn:Disconnect()
-            hold.conn = nil
-        end
-        local h = getHRP()
-        if h then
-            h.Anchored = false
-            h.AssemblyLinearVelocity = Vector3.zero
-            h.AssemblyAngularVelocity = Vector3.zero
-        end
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum then
-            pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
-        end
+    local function isServerRagdollActive()
+        local ragEnd = tonumber(LocalPlayer:GetAttribute("RagdollEndTime"))
+        return ragEnd ~= nil and ragEnd > (Workspace:GetServerTimeNow() - 0.1)
     end
 
     local function stealEggRagdollBypass(targetEgg, isSingleRun)
@@ -2506,28 +2500,21 @@ do
             return false
         end
 
-        local hold = startRagdollHold(getHRP().CFrame)
+        clearRagdollPhysics()
 
-        if isCarryingEgg() and triggerEgg.Uid ~= targetEgg.Uid then
-            dropCarriedEgg()
-            task.wait(0.05)
+        setStatus("Ragdolled — tweening to: " .. tostring(targetEgg.Name))
+        local targetPos = targetEgg.Position + Vector3.new(0, 2.5, 0)
+        fastTweenTo(targetPos, tweenSpeed, isAborted)
+        clearRagdollPhysics()
+
+        setStatus("Grabbing target: " .. tostring(targetEgg.Name))
+        local tg = os.clock()
+        while not isCarryingEgg() and (os.clock() - tg < 1.5) and not isAborted() do
+            fireEggProximityPrompt(targetEgg)
+            task.wait(0.04)
         end
 
         if not isCarryingEgg() then
-            setStatus("Ragdolled — teleporting to: " .. tostring(targetEgg.Name))
-            hold.cf = CFrame.new(targetEgg.Position + Vector3.new(0, 2.5, 0))
-            task.wait(getPingDelay())
-
-            setStatus("Grabbing target: " .. tostring(targetEgg.Name))
-            local tg = os.clock()
-            while not isCarryingEgg() and (os.clock() - tg < 1.5) and not isAborted() do
-                fireEggProximityPrompt(targetEgg)
-                task.wait(0.04)
-            end
-        end
-
-        if not isCarryingEgg() then
-            releaseRagdollHold(hold)
             cleanup()
             setStatus("Failed to secure: " .. tostring(targetEgg.Name))
             return false
@@ -2537,14 +2524,25 @@ do
         ActiveCarriedUid = carriedUid
         ActiveCarriedSlotKey = targetEgg.SlotKey
 
-        setStatus("Returning to clone...")
-        hold.cf = returnCF
+        setStatus("Teleporting back to clone...")
+        local char = LocalPlayer.Character
+        if char then
+            char:PivotTo(returnCF)
+            clearRagdollPhysics()
+        end
+
         task.wait(getPingDelay())
         setStatus("Dropping egg at clone...")
         dropCarriedEgg()
         task.wait(0.15)
-        releaseRagdollHold(hold)
         cleanup()
+
+        setStatus("Waiting for ragdoll recovery...")
+        local tWaitRag = os.clock()
+        while isServerRagdollActive() and (os.clock() - tWaitRag < 4.0) and not isAborted() do
+            task.wait(0.05)
+        end
+        clearRagdollPhysics()
 
         local dropPos = returnCF.Position
         local regrab = nil
