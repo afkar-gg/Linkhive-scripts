@@ -1049,7 +1049,7 @@ end
 local function extractFirstAreaSlotKey(record)
     local uid = tostring(record and record.Uid or "")
     if not uid:match("^FirstAreaEgg_") then return nil end
-    return uid:match("([^:]+:Slot_%d+)$")
+    return uid:match("_([^_:]+:Slot_%d+)$")
         or (tostring(record.AreaId or "Forest") .. ":" .. tostring(record.NestId or "Slot_001"))
 end
 
@@ -1350,7 +1350,7 @@ local function eggStillAvailable(uid)
 end
 
 local function isOwnEgg(uid)
-    return tonumber(tostring(uid):match("^FirstAreaEgg_(-?%d+)_")) == LocalPlayer.UserId
+    return false
 end
 
 local function getGroundEggs(filterState)
@@ -2393,6 +2393,45 @@ do
         end
     end
 
+    local function startRagdollHold(cf)
+        local hold = { cf = cf }
+        local function apply()
+            local h = getHRP()
+            if h then
+                h.Anchored = true
+                h.AssemblyLinearVelocity = Vector3.zero
+                h.AssemblyAngularVelocity = Vector3.zero
+                h.CFrame = hold.cf
+            end
+        end
+        apply()
+        hold.conn = RunService.Heartbeat:Connect(apply)
+        return hold
+    end
+
+    local function releaseRagdollHold(hold)
+        local t0 = os.clock()
+        while ScriptRunning and isPlayerRagdolled() and os.clock() - t0 < 8 do
+            RunService.Heartbeat:Wait()
+        end
+        task.wait(0.1)
+        if hold.conn then
+            hold.conn:Disconnect()
+            hold.conn = nil
+        end
+        local h = getHRP()
+        if h then
+            h.Anchored = false
+            h.AssemblyLinearVelocity = Vector3.zero
+            h.AssemblyAngularVelocity = Vector3.zero
+        end
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+        end
+    end
+
     local function stealEggRagdollBypass(targetEgg, isSingleRun)
         if not ScriptRunning or not targetEgg then return false end
         if not getHRP() then return false end
@@ -2467,29 +2506,28 @@ do
             return false
         end
 
+        local hold = startRagdollHold(getHRP().CFrame)
+
         if isCarryingEgg() and triggerEgg.Uid ~= targetEgg.Uid then
             dropCarriedEgg()
             task.wait(0.05)
         end
 
         if not isCarryingEgg() then
-            setStatus("Ragdolled — tweening to: " .. tostring(targetEgg.Name))
-            fastTweenTo(targetEgg.Position + Vector3.new(0, 2.5, 0), tweenSpeed, function()
-                return isAborted()
-            end)
+            setStatus("Ragdolled — teleporting to: " .. tostring(targetEgg.Name))
+            hold.cf = CFrame.new(targetEgg.Position + Vector3.new(0, 2.5, 0))
+            task.wait(getPingDelay())
 
-            local curHRP = getHRP()
-            if curHRP and (curHRP.Position - targetEgg.Position).Magnitude <= 16 and not isAborted() then
-                setStatus("Grabbing target: " .. tostring(targetEgg.Name))
-                local tg = os.clock()
-                while not isCarryingEgg() and (os.clock() - tg < 1.5) and not isAborted() do
-                    fireEggProximityPrompt(targetEgg)
-                    task.wait(0.04)
-                end
+            setStatus("Grabbing target: " .. tostring(targetEgg.Name))
+            local tg = os.clock()
+            while not isCarryingEgg() and (os.clock() - tg < 1.5) and not isAborted() do
+                fireEggProximityPrompt(targetEgg)
+                task.wait(0.04)
             end
         end
 
         if not isCarryingEgg() then
+            releaseRagdollHold(hold)
             cleanup()
             setStatus("Failed to secure: " .. tostring(targetEgg.Name))
             return false
@@ -2500,30 +2538,12 @@ do
         ActiveCarriedSlotKey = targetEgg.SlotKey
 
         setStatus("Returning to clone...")
-        local tpDeadline = os.clock() + 0.8
-        local arrivedAtClone = false
-        while ScriptRunning and os.clock() < tpDeadline do
-            local backHRP = getHRP()
-            if not backHRP then break end
-            backHRP.Anchored = false
-            backHRP.AssemblyLinearVelocity = Vector3.zero
-            backHRP.AssemblyAngularVelocity = Vector3.zero
-            backHRP.CFrame = returnCF
-            RunService.Heartbeat:Wait()
-            local chk = getHRP()
-            if chk and (chk.Position - returnCF.Position).Magnitude <= 4 then
-                arrivedAtClone = true
-                break
-            end
-        end
-        if not arrivedAtClone then
-            fastTweenTo(returnCF.Position, tweenSpeed, function() return not ScriptRunning end)
-        end
-
+        hold.cf = returnCF
         task.wait(getPingDelay())
         setStatus("Dropping egg at clone...")
         dropCarriedEgg()
         task.wait(0.15)
+        releaseRagdollHold(hold)
         cleanup()
 
         local dropPos = returnCF.Position
