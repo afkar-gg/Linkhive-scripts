@@ -2315,10 +2315,76 @@ do
         return bestEgg
     end
 
+    local function getClosestNestPosition()
+        local world = Workspace:FindFirstChild("World")
+        local areas = world and world:FindFirstChild("Areas")
+        local ga = areas and areas:FindFirstChild("GuardAreas")
+        local safePos = getSafePoint()
+        local bestPos, bestDist = nil, math.huge
+        if ga then
+            for _, area in ipairs(ga:GetChildren()) do
+                local nests = area:FindFirstChild("Nests")
+                if nests then
+                    for _, nest in ipairs(nests:GetChildren()) do
+                        local p = nest:IsA("BasePart") and nest or nest:FindFirstChildWhichIsA("BasePart", true)
+                        if p then
+                            local d = (p.Position - safePos).Magnitude
+                            if d < bestDist then
+                                bestDist = d
+                                bestPos = p.Position
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return bestPos or getForestNestPosition()
+    end
+
+    local function getPingDelay()
+        local ping = 0
+        pcall(function() ping = LocalPlayer:GetNetworkPing() end)
+        return math.clamp(ping * 2, 0, 1.5) + 0.1
+    end
+
+    local function spawnCharacterClone()
+        local char = LocalPlayer.Character
+        if not char then return nil end
+        local wasArchivable = char.Archivable
+        char.Archivable = true
+        local ok, clone = pcall(function() return char:Clone() end)
+        char.Archivable = wasArchivable
+        if not ok or not clone then return nil end
+        for _, d in ipairs(clone:GetDescendants()) do
+            if d:IsA("BaseScript") then
+                d:Destroy()
+            elseif d:IsA("BasePart") then
+                d.Anchored = true
+                d.CanCollide = false
+                d.CanQuery = false
+                d.CanTouch = false
+            end
+        end
+        local cloneHum = clone:FindFirstChildOfClass("Humanoid")
+        if cloneHum then
+            cloneHum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+        end
+        clone.Name = "LH_CloneAnchor"
+        clone.Parent = Workspace
+        return clone
+    end
+
+    local function dropCarriedEgg()
+        if EggState and type(EggState.DropFieldEgg) == "function" then
+            pcall(EggState.DropFieldEgg)
+        elseif _dropRF then
+            pcall(function() _dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
+        end
+    end
+
     local function stealEggRagdollBypass(targetEgg, isSingleRun)
         if not ScriptRunning or not targetEgg then return false end
-        local hrp = getHRP()
-        if not hrp then return false end
+        if not getHRP() then return false end
 
         local function isAborted()
             if not ScriptRunning then return true end
@@ -2333,82 +2399,156 @@ do
         if isAborted() then return false end
 
         local tweenSpeed = tonumber(stealState.TweenSpeed) or 750
-        local isAlreadyNear = (targetEgg.AreaId == "Forest") or (targetEgg.Position.X <= 645)
+        local clone = nil
 
-        if not isAlreadyNear then
-            setStatus("Ragdoll Mode: Finding closest Forest egg...")
-            local triggerEgg = getClosestForestEgg()
-
-            if triggerEgg then
-                setGuardStrikeBlocked(false)
-                setStatus("Moving to trigger egg: " .. tostring(triggerEgg.Name))
-                local triggerTargetPos = triggerEgg.Position + Vector3.new(0, 2.5, 0)
-                fastTweenTo(triggerTargetPos, tweenSpeed, isAborted)
-
-                local curHRP = getHRP()
-                if curHRP and (curHRP.Position - triggerEgg.Position).Magnitude <= 14 and not isAborted() then
-                    setStatus("Provoking guard with: " .. tostring(triggerEgg.Name))
-                    local t0 = os.clock()
-                    while not isCarryingEgg() and (os.clock() - t0 < 1.2) and not isAborted() do
-                        fireEggProximityPrompt(triggerEgg)
-                        task.wait(0.06)
-                    end
-                end
-
-                setStatus("Waiting for guard ragdoll strike...")
-                local tRag = os.clock()
-                while not isPlayerRagdolled() and (os.clock() - tRag < 2.5) and not isAborted() do
-                    task.wait(0.05)
-                end
-
-                if isCarryingEgg() then
-                    if EggState and type(EggState.DropFieldEgg) == "function" then
-                        pcall(EggState.DropFieldEgg)
-                    elseif dropRF then
-                        pcall(function() dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
-                    end
-                    task.wait(0.08)
-                end
+        local function cleanup()
+            if clone then
+                pcall(function() clone:Destroy() end)
+                clone = nil
             end
         end
 
+        setGuardStrikeBlocked(false)
+
+        setStatus("Walking to the closest nest...")
+        local nestPos = getClosestNestPosition()
+        pathfindTo(nestPos + Vector3.new(0, 2.5, 0), 5, nil, isAborted)
         if isAborted() then return false end
 
-        setStatus("Tweening to target: " .. tostring(targetEgg.Name))
-        local targetPos = targetEgg.Position + Vector3.new(0, 2.5, 0)
-        fastTweenTo(targetPos, tweenSpeed, isAborted)
+        local nestHRP = getHRP()
+        if not nestHRP then return false end
+        local returnCF = nestHRP.CFrame
+        clone = spawnCharacterClone()
+        local cloneHRP = clone and clone:FindFirstChild("HumanoidRootPart")
+        if cloneHRP then returnCF = cloneHRP.CFrame end
 
-        local curHRP = getHRP()
-        if curHRP and (curHRP.Position - targetEgg.Position).Magnitude <= 16 and not isAborted() then
-            setStatus("Grabbing target: " .. tostring(targetEgg.Name))
-            local t0 = os.clock()
-            while not isCarryingEgg() and (os.clock() - t0 < 1.5) and not isAborted() do
-                fireEggProximityPrompt(targetEgg)
-                task.wait(0.06)
+        local triggerEgg, triggerDist = nil, math.huge
+        for _, egg in ipairs(getGroundEggs(nil)) do
+            if not isOwnEgg(egg.Uid) then
+                local d = (egg.Position - nestHRP.Position).Magnitude
+                if d < triggerDist then
+                    triggerDist = d
+                    triggerEgg = egg
+                end
+            end
+        end
+        if not triggerEgg then
+            cleanup()
+            setStatus("No trigger egg found near nest")
+            return false
+        end
+
+        setStatus("Walking to trigger egg: " .. tostring(triggerEgg.Name))
+        pathfindTo(triggerEgg.Position, 3.5, nil, isAborted)
+
+        local t0 = os.clock()
+        while not isCarryingEgg() and (os.clock() - t0 < 2.0) and not isAborted() do
+            fireEggProximityPrompt(triggerEgg)
+            task.wait(0.06)
+        end
+
+        setStatus("Waiting for guard ragdoll strike...")
+        local tRag = os.clock()
+        while not isPlayerRagdolled() and (os.clock() - tRag < 4.0) and not isAborted() do
+            RunService.Heartbeat:Wait()
+        end
+
+        if not isPlayerRagdolled() or isAborted() then
+            if isCarryingEgg() then dropCarriedEgg() end
+            cleanup()
+            setStatus("Guard did not ragdoll us")
+            return false
+        end
+
+        if isCarryingEgg() and triggerEgg.Uid ~= targetEgg.Uid then
+            dropCarriedEgg()
+            task.wait(0.05)
+        end
+
+        if not isCarryingEgg() then
+            setStatus("Ragdolled — tweening to: " .. tostring(targetEgg.Name))
+            fastTweenTo(targetEgg.Position + Vector3.new(0, 2.5, 0), tweenSpeed, function()
+                return isAborted()
+            end)
+
+            local curHRP = getHRP()
+            if curHRP and (curHRP.Position - targetEgg.Position).Magnitude <= 16 and not isAborted() then
+                setStatus("Grabbing target: " .. tostring(targetEgg.Name))
+                local tg = os.clock()
+                while not isCarryingEgg() and (os.clock() - tg < 1.5) and not isAborted() do
+                    fireEggProximityPrompt(targetEgg)
+                    task.wait(0.04)
+                end
             end
         end
 
         if not isCarryingEgg() then
+            cleanup()
             setStatus("Failed to secure: " .. tostring(targetEgg.Name))
             return false
         end
 
-        ActiveCarriedUid = targetEgg.Uid
+        local carriedUid = targetEgg.Uid
+        ActiveCarriedUid = carriedUid
         ActiveCarriedSlotKey = targetEgg.SlotKey
 
-        setStatus("Relocating egg to Forest nest near safe zone...")
-        local forestNestPos = getForestNestPosition()
-        fastTweenTo(forestNestPos + Vector3.new(0, 2.5, 0), tweenSpeed, function()
-            return isAborted() or not isCarryingEgg()
-        end)
+        setStatus("Returning to clone...")
+        local backHRP = getHRP()
+        if backHRP then
+            if isPlayerRagdolled() then
+                backHRP.AssemblyLinearVelocity = Vector3.zero
+                backHRP.AssemblyAngularVelocity = Vector3.zero
+                backHRP.CFrame = returnCF
+            else
+                fastTweenTo(returnCF.Position, tweenSpeed, function() return not ScriptRunning end)
+            end
+        end
 
-        setStatus("Delivering egg to safe zone...")
-        local gx, gz = getGateway()
-        local safeEntryPos = Vector3.new(gx - 15, 68.5, gz)
-        fastTweenTo(safeEntryPos, tweenSpeed, function()
-            return isAborted() or not isCarryingEgg()
-        end)
+        task.wait(getPingDelay())
+        setStatus("Dropping egg at clone...")
+        dropCarriedEgg()
+        task.wait(0.15)
+        cleanup()
 
+        local dropPos = returnCF.Position
+        local regrab = nil
+        local tFind = os.clock()
+        while not regrab and os.clock() - tFind < 2.0 and not isAborted() do
+            local best, bestD = nil, math.huge
+            for _, egg in ipairs(getGroundEggs(nil)) do
+                if egg.Uid == carriedUid then
+                    best, bestD = egg, 0
+                    break
+                end
+                local d = (egg.Position - dropPos).Magnitude
+                if d < 20 and d < bestD then
+                    best, bestD = egg, d
+                end
+            end
+            regrab = best
+            if not regrab then task.wait(0.1) end
+        end
+
+        if not regrab then
+            setStatus("Dropped egg not found")
+            return false
+        end
+
+        setStatus("Walking to pick the egg back up...")
+        pathfindTo(regrab.Position, 3.5, nil, isAborted)
+        local tr = os.clock()
+        while not isCarryingEgg() and (os.clock() - tr < 3.0) and not isAborted() do
+            fireEggProximityPrompt(regrab)
+            task.wait(0.06)
+        end
+
+        if not isCarryingEgg() then
+            setStatus("Failed to re-grab egg")
+            return false
+        end
+
+        ActiveCarriedUid = regrab.Uid
+        ActiveCarriedSlotKey = regrab.SlotKey
         return returnCarriedEggToPlot()
     end
 
