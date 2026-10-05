@@ -54,7 +54,7 @@ local function installAntiCheatBypass()
     return patched > 0
 end
 
-if not game:IsLoaded() then
+if typeof(game.IsLoaded) == "function" and not game:IsLoaded() then
     game.Loaded:Wait()
 end
 
@@ -2426,7 +2426,7 @@ do
         return ragEnd ~= nil and ragEnd > (Workspace:GetServerTimeNow() - 0.1)
     end
 
-    local function stealEggRagdollBypass(targetEgg, isSingleRun)
+    local function stealEggTeleportDrop(targetEgg, isSingleRun)
         if not ScriptRunning or not targetEgg then return false end
         if not getHRP() then return false end
 
@@ -2442,81 +2442,29 @@ do
 
         if isAborted() then return false end
 
-        local tweenSpeed = tonumber(stealState.TweenSpeed) or 750
-        local clone = nil
+        local char = LocalPlayer.Character
+        local hrp = getHRP()
+        if not char or not hrp then return false end
 
-        local function cleanup()
-            if clone then
-                pcall(function() clone:Destroy() end)
-                clone = nil
-            end
-        end
+        setStatus("Teleporting to egg: " .. tostring(targetEgg.Name))
+        local eggTargetCF = CFrame.new(targetEgg.Position + Vector3.new(0, 1.8, 0))
+        char:PivotTo(eggTargetCF)
+        clearRagdollPhysics()
 
-        setGuardStrikeBlocked(false)
-
-        local nestEggs = {}
-        for _, egg in ipairs(getGroundEggs(nil)) do
-            if not isOwnEgg(egg.Uid) then
-                table.insert(nestEggs, egg)
-            end
-        end
-
-        local nestPos, triggerEgg = getClosestNestPosition(nestEggs)
-        if not nestPos or not triggerEgg then
-            setStatus("No nest with a stealable egg")
-            return false
-        end
-
-        setStatus("Walking to the closest nest...")
-        pathfindTo(nestPos + Vector3.new(0, 2.5, 0), 5, nil, isAborted)
-        if isAborted() then return false end
-
-        local nestHRP = getHRP()
-        if not nestHRP then return false end
-        local returnCF = nestHRP.CFrame
-        clone = spawnCharacterClone()
-        local cloneHRP = clone and clone:FindFirstChild("HumanoidRootPart")
-        if cloneHRP then returnCF = cloneHRP.CFrame end
-
-        setStatus("Walking to trigger egg: " .. tostring(triggerEgg.Name))
-        pathfindTo(triggerEgg.Position, 3.5, nil, isAborted)
-
+        setStatus("Picking up: " .. tostring(targetEgg.Name))
         local t0 = os.clock()
-        while not isCarryingEgg() and (os.clock() - t0 < 2.0) and not isAborted() do
-            fireEggProximityPrompt(triggerEgg)
+        while not isCarryingEgg() and (os.clock() - t0 < 1.8) and not isAborted() do
+            if EggState and type(EggState.CarryFieldEgg) == "function" then
+                pcall(EggState.CarryFieldEgg, targetEgg.Uid, targetEgg.SlotKey)
+            elseif carryRF then
+                pcall(function() carryRF:InvokeServer({ Uid = targetEgg.Uid, FirstAreaSlotKey = targetEgg.SlotKey }) end)
+            end
+            fireEggProximityPrompt(targetEgg)
             task.wait(0.06)
         end
 
-        setStatus("Waiting for guard ragdoll strike...")
-        local tRag = os.clock()
-        while not isPlayerRagdolled() and (os.clock() - tRag < 4.0) and not isAborted() do
-            RunService.Heartbeat:Wait()
-        end
-
-        if not isPlayerRagdolled() or isAborted() then
-            if isCarryingEgg() then dropCarriedEgg() end
-            cleanup()
-            setStatus("Guard did not ragdoll us")
-            return false
-        end
-
-        clearRagdollPhysics()
-
-        setStatus("Ragdolled — tweening to: " .. tostring(targetEgg.Name))
-        local targetPos = targetEgg.Position + Vector3.new(0, 2.5, 0)
-        fastTweenTo(targetPos, tweenSpeed, isAborted)
-        clearRagdollPhysics()
-
-        setStatus("Grabbing target: " .. tostring(targetEgg.Name))
-        local tg = os.clock()
-        while not isCarryingEgg() and (os.clock() - tg < 1.5) and not isAborted() do
-            fireEggProximityPrompt(targetEgg)
-            task.wait(0.04)
-        end
-
         if not isCarryingEgg() then
-            cleanup()
-            setStatus("Failed to secure: " .. tostring(targetEgg.Name))
+            setStatus("Failed to pick up: " .. tostring(targetEgg.Name))
             return false
         end
 
@@ -2524,30 +2472,25 @@ do
         ActiveCarriedUid = carriedUid
         ActiveCarriedSlotKey = targetEgg.SlotKey
 
-        setStatus("Teleporting back to clone...")
-        local char = LocalPlayer.Character
-        if char then
-            char:PivotTo(returnCF)
-            clearRagdollPhysics()
-        end
+        local gx, gz = getGateway()
+        local dropZ = math.clamp(targetEgg.Position.Z, -460, -260)
+        local dropPos = Vector3.new(gx + 14, 68.5, dropZ)
+        local dropCF = CFrame.new(dropPos)
 
+        setStatus("Teleporting closer to safe zone...")
+        char:PivotTo(dropCF)
+        clearRagdollPhysics()
         task.wait(getPingDelay())
-        setStatus("Dropping egg at clone...")
+
+        setStatus("Dropping egg outside guard area...")
         dropCarriedEgg()
         task.wait(0.15)
-        cleanup()
-
-        setStatus("Waiting for ragdoll recovery...")
-        local tWaitRag = os.clock()
-        while isServerRagdollActive() and (os.clock() - tWaitRag < 4.0) and not isAborted() do
-            task.wait(0.05)
-        end
         clearRagdollPhysics()
 
-        local dropPos = returnCF.Position
+        setStatus("Re-acquiring dropped egg...")
         local regrab = nil
         local tFind = os.clock()
-        while not regrab and os.clock() - tFind < 2.0 and not isAborted() do
+        while not regrab and (os.clock() - tFind < 2.5) and not isAborted() do
             local best, bestD = nil, math.huge
             for _, egg in ipairs(getGroundEggs(nil)) do
                 if egg.Uid == carriedUid then
@@ -2555,23 +2498,32 @@ do
                     break
                 end
                 local d = (egg.Position - dropPos).Magnitude
-                if d < 20 and d < bestD then
+                if d < 25 and d < bestD then
                     best, bestD = egg, d
                 end
             end
             regrab = best
-            if not regrab then task.wait(0.1) end
+            if not regrab then task.wait(0.08) end
         end
 
         if not regrab then
-            setStatus("Dropped egg not found")
+            setStatus("Dropped egg not found near drop point")
             return false
         end
 
-        setStatus("Walking to pick the egg back up...")
-        pathfindTo(regrab.Position, 3.5, nil, isAborted)
+        local curChar = LocalPlayer.Character
+        if curChar then
+            curChar:PivotTo(CFrame.new(regrab.Position + Vector3.new(0, 1.8, 0)))
+            clearRagdollPhysics()
+        end
+
         local tr = os.clock()
-        while not isCarryingEgg() and (os.clock() - tr < 3.0) and not isAborted() do
+        while not isCarryingEgg() and (os.clock() - tr < 2.0) and not isAborted() do
+            if EggState and type(EggState.CarryFieldEgg) == "function" then
+                pcall(EggState.CarryFieldEgg, regrab.Uid, regrab.SlotKey)
+            elseif carryRF then
+                pcall(function() carryRF:InvokeServer({ Uid = regrab.Uid, FirstAreaSlotKey = regrab.SlotKey }) end)
+            end
             fireEggProximityPrompt(regrab)
             task.wait(0.06)
         end
@@ -2585,6 +2537,7 @@ do
         ActiveCarriedSlotKey = regrab.SlotKey
         return returnCarriedEggToPlot()
     end
+    local stealEggRagdollBypass = stealEggTeleportDrop
 
     stealSection:Toggle({
         Title = "Auto Steal Eggs",
@@ -2594,11 +2547,7 @@ do
         Callback = function(val)
             stealState.Enabled = val
             if val then
-                if stealState.MovementMode ~= "Ragdoll Bypass" then
-                    setGuardStrikeBlocked(true)
-                else
-                    setGuardStrikeBlocked(false)
-                end
+                setGuardStrikeBlocked(true)
                 unthrottleGameSpeed()
                 removeTrapHitboxes()
                 setStatus("Running — scanning for eggs...")
@@ -2681,12 +2630,12 @@ do
     stealSection:Dropdown({
         Title = "Movement Mode",
         Flag = "Steal_MovementMode",
-        Values = { "Legit (Server-Validated)", "Ragdoll Bypass (Fast Tween)" },
+        Values = { "Legit (Server-Validated)", "Teleport Drop Bypass" },
         Value = "Legit (Server-Validated)",
         Callback = function(val)
-            if tostring(val):find("Ragdoll") then
-                stealState.MovementMode = "Ragdoll Bypass"
-                setGuardStrikeBlocked(false)
+            local s = tostring(val)
+            if s:find("Teleport") or s:find("Ragdoll") or s:find("Bypass") then
+                stealState.MovementMode = "Teleport Drop Bypass"
             else
                 stealState.MovementMode = "Legit"
                 if stealState.Enabled then
@@ -2732,8 +2681,8 @@ do
                     return
                 end
                 local egg = eggs[1]
-                if stealState.MovementMode == "Ragdoll Bypass" then
-                    local ok = stealEggRagdollBypass(egg, true)
+                if stealState.MovementMode ~= "Legit" then
+                    local ok = stealEggTeleportDrop(egg, true)
                     if ok then
                         Notify("Steal An Egg", "Stolen & returned: " .. tostring(egg.Name), "check", 2)
                     else
@@ -2893,11 +2842,7 @@ do
 
             local okLoop, loopErr = xpcall(function()
                 if stealState.Enabled then
-                    if stealState.MovementMode ~= "Ragdoll Bypass" then
-                        setGuardStrikeBlocked(true)
-                    else
-                        setGuardStrikeBlocked(false)
-                    end
+                    setGuardStrikeBlocked(true)
                     removeTrapHitboxes()
                     unthrottleGameSpeed()
 
@@ -2933,8 +2878,8 @@ do
                                 end
                             else
                                 local egg = eggs[1]
-                                if stealState.MovementMode == "Ragdoll Bypass" then
-                                    stealEggRagdollBypass(egg)
+                                if stealState.MovementMode ~= "Legit" then
+                                    stealEggTeleportDrop(egg)
                                 else
                                     setStatus(string.format("Pathfinding to: %s (%.0f studs)", egg.Name, egg.Distance))
                                     local targetPos = egg.Position + Vector3.new(0, 1.5, 0)
