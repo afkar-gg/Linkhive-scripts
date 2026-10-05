@@ -77,6 +77,39 @@ local TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
 
+local function disarmMovementAnticheat()
+    pcall(function() Workspace:SetAttribute("ClientObbyAntiTp", false) end)
+    local function secureChar(char)
+        task.spawn(function()
+            local hrp = char:WaitForChild("HumanoidRootPart", 10)
+            if hrp then pcall(function() hrp:SetAttribute("KillPartIgnore", true) end) end
+        end)
+    end
+    if LocalPlayer.Character then secureChar(LocalPlayer.Character) end
+    LocalPlayer.CharacterAdded:Connect(secureChar)
+    Workspace:GetAttributeChangedSignal("ClientObbyAntiTp"):Connect(function()
+        if LhEnv.LH_SAE_Running and Workspace:GetAttribute("ClientObbyAntiTp") ~= false then
+            pcall(function() Workspace:SetAttribute("ClientObbyAntiTp", false) end)
+        end
+    end)
+
+    if type(hookmetamethod) == "function" and type(checkcaller) == "function" and not LhEnv.LH_SAE_HealthGuard then
+        local ok, oldNewIndex = pcall(function()
+            local old
+            old = hookmetamethod(game, "__newindex", newcclosure(function(self, key, value)
+                if LhEnv.LH_SAE_Running and key == "Health" and value == 0 and not checkcaller()
+                    and typeof(self) == "Instance" and self:IsA("Humanoid") and self:IsDescendantOf(LocalPlayer.Character or game) and self.Parent == LocalPlayer.Character then
+                    return
+                end
+                return old(self, key, value)
+            end))
+            return old
+        end)
+        if ok and oldNewIndex then LhEnv.LH_SAE_HealthGuard = true end
+    end
+end
+pcall(disarmMovementAnticheat)
+
 local isfile = type(isfile) == "function" and isfile or function() return false end
 local readfile = type(readfile) == "function" and readfile or function() return "" end
 local writefile = type(writefile) == "function" and writefile or function() end
@@ -1658,11 +1691,22 @@ local function fireEggProximityPrompt(egg)
         pcall(function() hum:MoveTo(egg.Position) end)
     end
 
+    local prompt = findEggProximityPrompt(egg)
+    if prompt and type(fireproximityprompt) == "function" then
+        pcall(function() prompt.Enabled = true end)
+        pcall(function() prompt.RequiresLineOfSight = false end)
+        pcall(function() prompt.MaxActivationDistance = 50 end)
+        if type(setproximitypromptduration) == "function" then
+            pcall(setproximitypromptduration, prompt, 0)
+        else
+            pcall(function() prompt.HoldDuration = 0 end)
+        end
+        pcall(fireproximityprompt, prompt)
+    end
+
     if EggState and type(EggState.CarryFieldEgg) == "function" then
         local ok, accepted = pcall(EggState.CarryFieldEgg, egg.Uid, egg.SlotKey)
         if ok and accepted == true then
-            ActiveCarryState.IsCarrying = true
-            ActiveCarryState.Uid = egg.Uid
             ActiveCarriedUid = egg.Uid
             return true
         end
@@ -1671,18 +1715,11 @@ local function fireEggProximityPrompt(egg)
             return carryRF:InvokeServer({ Uid = egg.Uid, FirstAreaSlotKey = egg.SlotKey })
         end)
         if ok and accepted == true then
-            ActiveCarryState.IsCarrying = true
-            ActiveCarryState.Uid = egg.Uid
             ActiveCarriedUid = egg.Uid
             return true
         end
     end
-
-    local prompt = findEggProximityPrompt(egg)
-    if prompt and prompt.Enabled and type(fireproximityprompt) == "function" then
-        pcall(fireproximityprompt, prompt)
-    end
-    return isCarryingEgg()
+    return (isCarryingEgg())
 end
 
 local PathfindingService = game:GetService("PathfindingService")
@@ -2446,24 +2483,40 @@ do
         local hrp = getHRP()
         if not char or not hrp then return false end
 
-        setStatus("Teleporting to egg: " .. tostring(targetEgg.Name))
-        local eggTargetCF = CFrame.new(targetEgg.Position + Vector3.new(0, 1.8, 0))
-        char:PivotTo(eggTargetCF)
-        clearRagdollPhysics()
-
-        setStatus("Picking up: " .. tostring(targetEgg.Name))
-        local t0 = os.clock()
-        while not isCarryingEgg() and (os.clock() - t0 < 1.8) and not isAborted() do
-            if EggState and type(EggState.CarryFieldEgg) == "function" then
-                pcall(EggState.CarryFieldEgg, targetEgg.Uid, targetEgg.SlotKey)
-            elseif carryRF then
-                pcall(function() carryRF:InvokeServer({ Uid = targetEgg.Uid, FirstAreaSlotKey = targetEgg.SlotKey }) end)
-            end
-            fireEggProximityPrompt(targetEgg)
-            task.wait(0.06)
+        local function settle()
+            task.wait(math.max(getPingDelay(), 0.12))
         end
 
-        if not isCarryingEgg() then
+        local function grabConfirmed(egg, timeout)
+            local deadline = os.clock() + timeout
+            local lastFire = 0
+            while os.clock() < deadline and not isAborted() do
+                if isCarryingEgg() then
+                    task.wait(math.max(getPingDelay() * 0.5, 0.1))
+                    if isCarryingEgg() then return true end
+                end
+                if os.clock() - lastFire >= 0.35 then
+                    lastFire = os.clock()
+                    local hrpNow = getHRP()
+                    if hrpNow and (hrpNow.Position - egg.Position).Magnitude > 10 and LocalPlayer.Character then
+                        LocalPlayer.Character:PivotTo(CFrame.new(egg.Position + Vector3.new(0, 1.8, 0)))
+                        clearRagdollPhysics()
+                        settle()
+                    end
+                    fireEggProximityPrompt(egg)
+                end
+                task.wait(0.05)
+            end
+            return isCarryingEgg() and true or false
+        end
+
+        setStatus("Teleporting to egg: " .. tostring(targetEgg.Name))
+        char:PivotTo(CFrame.new(targetEgg.Position + Vector3.new(0, 1.8, 0)))
+        clearRagdollPhysics()
+        settle()
+
+        setStatus("Picking up: " .. tostring(targetEgg.Name))
+        if not grabConfirmed(targetEgg, 3.5) then
             setStatus("Failed to pick up: " .. tostring(targetEgg.Name))
             return false
         end
@@ -2472,25 +2525,29 @@ do
         ActiveCarriedUid = carriedUid
         ActiveCarriedSlotKey = targetEgg.SlotKey
 
-        local gx, gz = getGateway()
+        local gx = getGateway()
         local dropZ = math.clamp(targetEgg.Position.Z, -460, -260)
         local dropPos = Vector3.new(gx + 14, 68.5, dropZ)
-        local dropCF = CFrame.new(dropPos)
 
         setStatus("Teleporting closer to safe zone...")
-        char:PivotTo(dropCF)
+        char = LocalPlayer.Character
+        if not char then return false end
+        char:PivotTo(CFrame.new(dropPos))
         clearRagdollPhysics()
-        task.wait(getPingDelay())
+        settle()
 
         setStatus("Dropping egg outside guard area...")
-        dropCarriedEgg()
-        task.wait(0.15)
+        local dropDeadline = os.clock() + 2.5
+        while isCarryingEgg() and os.clock() < dropDeadline and not isAborted() do
+            dropCarriedEgg()
+            task.wait(math.max(getPingDelay(), 0.2))
+        end
         clearRagdollPhysics()
 
         setStatus("Re-acquiring dropped egg...")
         local regrab = nil
         local tFind = os.clock()
-        while not regrab and (os.clock() - tFind < 2.5) and not isAborted() do
+        while not regrab and (os.clock() - tFind < 3.0) and not isAborted() do
             local best, bestD = nil, math.huge
             for _, egg in ipairs(getGroundEggs(nil)) do
                 if egg.Uid == carriedUid then
@@ -2503,7 +2560,7 @@ do
                 end
             end
             regrab = best
-            if not regrab then task.wait(0.08) end
+            if not regrab then task.wait(0.1) end
         end
 
         if not regrab then
@@ -2511,24 +2568,7 @@ do
             return false
         end
 
-        local curChar = LocalPlayer.Character
-        if curChar then
-            curChar:PivotTo(CFrame.new(regrab.Position + Vector3.new(0, 1.8, 0)))
-            clearRagdollPhysics()
-        end
-
-        local tr = os.clock()
-        while not isCarryingEgg() and (os.clock() - tr < 2.0) and not isAborted() do
-            if EggState and type(EggState.CarryFieldEgg) == "function" then
-                pcall(EggState.CarryFieldEgg, regrab.Uid, regrab.SlotKey)
-            elseif carryRF then
-                pcall(function() carryRF:InvokeServer({ Uid = regrab.Uid, FirstAreaSlotKey = regrab.SlotKey }) end)
-            end
-            fireEggProximityPrompt(regrab)
-            task.wait(0.06)
-        end
-
-        if not isCarryingEgg() then
+        if not grabConfirmed(regrab, 3.5) then
             setStatus("Failed to re-grab egg")
             return false
         end
