@@ -1089,51 +1089,90 @@ local function extractFirstAreaSlotKey(record)
         or (tostring(record.AreaId or "Forest") .. ":" .. tostring(record.NestId or "Slot_001"))
 end
 
-local eggRarities = {
-    "All Rarities",
-    "Common",
-    "Uncommon",
-    "Rare",
-    "Epic",
-    "Legendary",
-    "Mythic",
-    "Cosmic",
-    "Secret",
-    "Eternal",
-    "Divine",
-}
-
-local eggRarityRank = {
-    Common = 1,
-    Uncommon = 2,
-    Rare = 3,
-    Epic = 4,
-    Legendary = 5,
-    Mythic = 6,
-    Cosmic = 7,
-    Secret = 8,
-    Eternal = 9,
-    Divine = 10,
-}
-for r, rank in pairs(eggRarityRank) do
-    eggRarityRank[string.lower(r)] = rank
-end
-
+local eggRarities = { "All Rarities" }
+local eggRarityRank = {}
+local eggRarityColors = {}
+local areaNames = { "All Areas" }
 local eggTypes = { "All Eggs" }
 local eggRarityMap = {}
 local eggDisplayNameMap = {}
 local categoryByEggName = {}
 
-local function loadEggDatabase()
-    local ok, Assets = pcall(function()
+local function loadGameMetadata()
+    local okRarity, rarityData = pcall(function()
+        return require(ReplicatedStorage:WaitForChild("Data", 5):WaitForChild("Rarity", 5))
+    end)
+    local rarityDir = okRarity and (type(rarityData) == "table" and (rarityData.Rarities or rarityData) or {}) or {}
+    local sortedRarities = {}
+    for rName, rConfig in pairs(rarityDir) do
+        if type(rConfig) == "table" then
+            local rank = tonumber(rConfig.RarityNumber) or tonumber(rConfig.Rank) or 0
+            table.insert(sortedRarities, { name = tostring(rName), rank = rank, color = rConfig.Color })
+        elseif type(rConfig) == "number" then
+            table.insert(sortedRarities, { name = tostring(rName), rank = rConfig })
+        end
+    end
+    table.sort(sortedRarities, function(a, b)
+        if a.rank ~= b.rank then return a.rank < b.rank end
+        return a.name < b.name
+    end)
+    for _, r in ipairs(sortedRarities) do
+        eggRarityRank[r.name] = r.rank
+        eggRarityRank[string.lower(r.name)] = r.rank
+        if r.color then eggRarityColors[r.name] = r.color end
+        table.insert(eggRarities, r.name)
+    end
+    if #eggRarities == 1 then
+        for _, fallbackR in ipairs({ "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Cosmic", "Secret", "Eternal", "Divine" }) do
+            table.insert(eggRarities, fallbackR)
+            eggRarityRank[fallbackR] = #eggRarities - 1
+            eggRarityRank[string.lower(fallbackR)] = #eggRarities - 1
+        end
+    end
+
+    local okAreas, areasMod = pcall(function()
+        return require(ReplicatedStorage:WaitForChild("Data", 5):WaitForChild("Areas", 5))
+    end)
+    local seenAreas = {}
+    if okAreas and areasMod and type(areasMod.Directory) == "table" then
+        local sortedAreas = {}
+        for aName in pairs(areasMod.Directory) do
+            table.insert(sortedAreas, tostring(aName))
+        end
+        table.sort(sortedAreas)
+        for _, aName in ipairs(sortedAreas) do
+            if not seenAreas[aName] then
+                seenAreas[aName] = true
+                table.insert(areaNames, aName)
+            end
+        end
+    end
+    local guardAreas = (Workspace:FindFirstChild("World") and Workspace.World:FindFirstChild("Areas") and Workspace.World.Areas:FindFirstChild("GuardAreas"))
+        or (Workspace:FindFirstChild("__OBJECTS") and Workspace.__OBJECTS:FindFirstChild("Areas") and Workspace.__OBJECTS.Areas:FindFirstChild("GuardAreas"))
+    if guardAreas then
+        for _, child in ipairs(guardAreas:GetChildren()) do
+            local aName = child.Name
+            if not seenAreas[aName] then
+                seenAreas[aName] = true
+                table.insert(areaNames, aName)
+            end
+        end
+    end
+    if #areaNames == 1 then
+        for _, fallbackA in ipairs({ "Forest", "Lake", "Desert", "Jungle", "Snow", "Volcano", "Abyss Ocean", "Prehistoric", "Enchanted Forest", "Cosmic", "Cherry Blossom", "Titan Temple", "Light Dark" }) do
+            table.insert(areaNames, fallbackA)
+        end
+    end
+
+    local okAssets, Assets = pcall(function()
         return require(ReplicatedStorage:WaitForChild("Data", 5):WaitForChild("Assets", 5))
     end)
-    if ok and Assets and type(Assets.Directory) == "table" then
+    if okAssets and Assets and type(Assets.Directory) == "table" then
         local sortedList = {}
         local seen = {}
         for category, data in pairs(Assets.Directory) do
-            local rName = data.Rarity and (data.Rarity.DisplayName or data.Rarity._id) or "Common"
-            local rNum = data.Rarity and data.Rarity.RarityNumber or (eggRarityRank[rName] or 1)
+            local rName = data.Rarity and (data.Rarity.DisplayName or data.Rarity._id or data.Rarity.Name) or "Common"
+            local rNum = data.Rarity and (tonumber(data.Rarity.RarityNumber) or tonumber(data.Rarity.Rank)) or (eggRarityRank[rName] or 1)
             eggRarityMap[category] = rName
 
             local eggName = (data.Egg and data.Egg.DisplayName)
@@ -1157,7 +1196,7 @@ local function loadEggDatabase()
         end
     end
 end
-loadEggDatabase()
+loadGameMetadata()
 
 local function getEggDisplayName(category)
     return eggDisplayNameMap[category] or (category .. " Egg")
@@ -1323,11 +1362,18 @@ local function escapeTreadmill()
     return true
 end
 
+local function dropCarriedEgg()
+    if EggState and type(EggState.DropFieldEgg) == "function" then
+        pcall(EggState.DropFieldEgg)
+    elseif _dropRF then
+        pcall(function() _dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
+    end
+end
+
 local function getNearbyGuard(myPos, maxDist)
-    local guards = Workspace:FindFirstChild("_Guards")
-    if not guards then return nil, math.huge end
     local closestGuard, closestDist = nil, maxDist or 22
-    for _, g in ipairs(guards:GetChildren()) do
+    local function checkGuardModel(g)
+        if not g or not g:IsA("Model") then return end
         local hrp = g:FindFirstChild("HumanoidRootPart") or g.PrimaryPart or g:FindFirstChildWhichIsA("BasePart")
         if hrp then
             local dist = (hrp.Position - myPos).Magnitude
@@ -1337,11 +1383,36 @@ local function getNearbyGuard(myPos, maxDist)
             end
         end
     end
+
+    local gFolder = Workspace:FindFirstChild("_Guards")
+    if gFolder then
+        for _, g in ipairs(gFolder:GetChildren()) do
+            checkGuardModel(g)
+        end
+    end
+
+    local guardAreas = (Workspace:FindFirstChild("World") and Workspace.World:FindFirstChild("Areas") and Workspace.World.Areas:FindFirstChild("GuardAreas"))
+        or (Workspace:FindFirstChild("__OBJECTS") and Workspace.__OBJECTS:FindFirstChild("Areas") and Workspace.__OBJECTS.Areas:FindFirstChild("GuardAreas"))
+    if guardAreas then
+        for _, area in ipairs(guardAreas:GetChildren()) do
+            local g = area:FindFirstChild("Guard") or area:FindFirstChild("ForestGuardAuthored")
+            if g then
+                checkGuardModel(g)
+            end
+        end
+    end
+
     return closestGuard, closestDist
 end
 
 local function matchesEggFilter(egg, filterState)
     if not filterState then return true end
+    if filterState.TargetAreas and next(filterState.TargetAreas) ~= nil and not filterState.TargetAreas["All Areas"] then
+        local eggArea = egg.AreaId or "Forest"
+        if not filterState.TargetAreas[eggArea] then
+            return false
+        end
+    end
     if filterState.TargetEggRarities and next(filterState.TargetEggRarities) ~= nil and not filterState.TargetEggRarities["All Rarities"] then
         if not filterState.TargetEggRarities[egg.Rarity] then
             return false
@@ -2029,7 +2100,32 @@ local function routeToLegit(targetPos, checkGuard, eggUid, slotKey, requireCarry
                 return true
             end
         elseif requireCarry == true then
-            if not isCarryingEgg() then
+            if isCarryingEgg() then
+                local hrp = getHRP()
+                local curState = LhEnv.LH_SAE_StealState
+                if hrp and curState and curState.GuardAutoDrop then
+                    local maxDist = curState.GuardDropDistance or 22
+                    local guard, dist = getNearbyGuard(hrp.Position, maxDist)
+                    if guard and dist <= maxDist then
+                        dropCarriedEgg()
+                        task.wait(0.35)
+                        if eggUid then
+                            local reGrabDeadline = os.clock() + 2.5
+                            while not isCarryingEgg() and os.clock() < reGrabDeadline and ScriptRunning do
+                                local gNow, dNow = getNearbyGuard(hrp.Position, maxDist)
+                                if not gNow or dNow > 14 then
+                                    if EggState and type(EggState.CarryFieldEgg) == "function" then
+                                        pcall(EggState.CarryFieldEgg, eggUid, slotKey)
+                                    elseif carryRF then
+                                        pcall(function() carryRF:InvokeServer({ Uid = eggUid, FirstAreaSlotKey = slotKey }) end)
+                                    end
+                                end
+                                task.wait(0.08)
+                            end
+                        end
+                    end
+                end
+            else
                 local hrp = getHRP()
                 if hrp and hrp.Position.X > (gx - 6) and (hrp.Position - safePos).Magnitude > 42 then
                     if eggUid then
@@ -2062,11 +2158,14 @@ do
         MovementMode = "Fast Glide (Safezone)",
         GlideSpeed = 160,
         TweenSpeed = 160,
+        TargetAreas = { ["All Areas"] = true },
         TargetEggRarities = { ["All Rarities"] = true },
         TargetEggTypes = { ["All Eggs"] = true },
         SortOrder = "Rarest First",
         WeightCondition = "Any Weight",
         TargetWeight = 1.0,
+        GuardAutoDrop = true,
+        GuardDropDistance = 22,
         PingAutoDrop = false,
         PingDropThreshold = 250,
         LastPingDropTime = 0,
@@ -2288,6 +2387,15 @@ do
             if curDist <= 3.5 or os.clock() >= deadline then
                 completed = true
                 return
+            end
+
+            if stealState and stealState.GuardAutoDrop and isCarryingEgg() then
+                local maxDist = stealState.GuardDropDistance or 22
+                local guard, dist = getNearbyGuard(curHRP.Position, maxDist)
+                if guard and dist <= maxDist then
+                    dropCarriedEgg()
+                    setStatus(string.format("Guard within %.0f studs! Dropped egg during glide.", dist))
+                end
             end
 
             local liveSpeed = getAdaptiveSpeed(speed)
@@ -2569,14 +2677,6 @@ do
         return clone
     end
 
-    local function dropCarriedEgg()
-        if EggState and type(EggState.DropFieldEgg) == "function" then
-            pcall(EggState.DropFieldEgg)
-        elseif _dropRF then
-            pcall(function() _dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
-        end
-    end
-
     local function clearRagdollPhysics()
         local char = LocalPlayer.Character
         if not char then return end
@@ -2656,10 +2756,17 @@ do
             return isCarryingEgg() and true or false
         end
 
-        setStatus("Teleporting to egg: " .. tostring(targetEgg.Name))
-        char:PivotTo(CFrame.new(targetEgg.Position + Vector3.new(0, 1.8, 0)))
-        clearRagdollPhysics()
-        settle()
+        setStatus("Walking to egg: " .. tostring(targetEgg.Name))
+        local targetPos = targetEgg.Position + Vector3.new(0, 1.5, 0)
+        local reached = routeToLegit(targetPos, false, targetEgg.Uid, targetEgg.SlotKey, false, function()
+            return not isAborted()
+        end)
+        if isAborted() then return false end
+        local curHRP = getHRP()
+        if not (reached or isCarryingEgg()) and curHRP and (curHRP.Position - targetEgg.Position).Magnitude > 14 then
+            setStatus("Could not reach egg: " .. tostring(targetEgg.Name))
+            return false
+        end
 
         setStatus("Picking up: " .. tostring(targetEgg.Name))
         if not grabConfirmed(targetEgg, 3.5) then
@@ -2810,6 +2917,25 @@ do
     })
 
     stealSection:Dropdown({
+        Title = "Target Area",
+        Flag = "Steal_TargetArea",
+        Values = areaNames,
+        Value = { "All Areas" },
+        Multi = true,
+        AllowNone = true,
+        Callback = function(val)
+            local map = {}
+            if type(val) == "table" then
+                for _, item in ipairs(val) do map[item] = true end
+            elseif type(val) == "string" and val ~= "" then
+                map[val] = true
+            end
+            if next(map) == nil then map["All Areas"] = true end
+            stealState.TargetAreas = map
+        end,
+    })
+
+    stealSection:Dropdown({
         Title = "Target Egg Rarity",
         Flag = "Steal_TargetEggRarity",
         Values = eggRarities,
@@ -2931,6 +3057,26 @@ do
         Value = { Min = 100, Max = 800, Default = 250 },
         Callback = function(val)
             stealState.PingDropThreshold = tonumber(val) or 250
+        end,
+    })
+
+    stealSection:Toggle({
+        Title = "Auto Drop Near Guard",
+        Desc = "Drops carried egg if guard approaches within danger distance to evade attacks.",
+        Flag = "Steal_GuardAutoDrop",
+        Value = true,
+        Callback = function(val)
+            stealState.GuardAutoDrop = val
+        end,
+    })
+
+    stealSection:Slider({
+        Title = "Guard Drop Distance (studs)",
+        Flag = "Steal_GuardDropDistance",
+        Step = 1,
+        Value = { Min = 12, Max = 40, Default = 22 },
+        Callback = function(val)
+            stealState.GuardDropDistance = tonumber(val) or 22
         end,
     })
 
