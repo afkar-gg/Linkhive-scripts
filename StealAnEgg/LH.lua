@@ -1219,12 +1219,13 @@ local function getGateway()
     local sep = areas and areas:FindFirstChild("SeparationLine")
     local gx = (sep and sep.Position.X) or (gameplay and gameplay.Position.X) or 552.5
     local gz = (sep and sep.Position.Z) or -364.5
-    return gx, gz
+    local gy = (sep and sep.Position.Y) or 68.5
+    return gx, gz, gy
 end
 
 local function getSafePoint()
-    local _, gz = getGateway()
-    return Vector3.new(508.0, 68.5, gz)
+    local _, gz, gy = getGateway()
+    return Vector3.new(508.0, gy or 68.5, gz)
 end
 
 local function getGatewaySafePos(yOffset)
@@ -1365,8 +1366,14 @@ end
 local function dropCarriedEgg()
     if EggState and type(EggState.DropFieldEgg) == "function" then
         pcall(EggState.DropFieldEgg)
-    elseif _dropRF then
+    end
+    if _dropRF then
         pcall(function() _dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
+    end
+    local net = ReplicatedStorage:FindFirstChild("Network")
+    local legacyDrop = net and net:FindFirstChild("Eggs: RequestAreaEggDrop")
+    if legacyDrop then
+        pcall(function() legacyDrop:InvokeServer() end)
     end
 end
 
@@ -1480,7 +1487,7 @@ local function getGroundEggs(filterState)
     local walkSpeed = math.max((hum and hum.WalkSpeed) or 16, 16)
     local gx, gz = getGateway()
     local _, _, secsLeft = getCycleState()
-    local isLegit = true
+    local isLegit = (stealState and stealState.MovementMode == "Legit")
 
     syncFieldEggsThrottled()
     local slotsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
@@ -1541,6 +1548,8 @@ local function getGroundEggs(filterState)
                             if estRoundTrip <= math.max(secsLeft, 18) then
                                 table.insert(reachableMatching, entry)
                             end
+                        else
+                            table.insert(reachableMatching, entry)
                         end
                     end
                 end
@@ -2004,7 +2013,8 @@ local function pathfindSegment(targetPos, stopDistance, timeout, shouldAbort)
 end
 
 local function buildMacroCheckpoints(fromPos, targetPos)
-    local gx, gz = getGateway()
+    local gx, gz, gy = getGateway()
+    gy = gy or 68.5
     local checkpoints = {}
     local inSafe = fromPos.X < (gx - 5)
     local targetInSafe = targetPos.X < (gx - 5)
@@ -2018,16 +2028,16 @@ local function buildMacroCheckpoints(fromPos, targetPos)
             for s = 1, steps - 1 do
                 local alpha = s / steps
                 local midPos = startPt:Lerp(endPt, alpha)
-                table.insert(checkpoints, Vector3.new(midPos.X, 68.5, midPos.Z))
+                table.insert(checkpoints, midPos)
             end
         end
         table.insert(checkpoints, endPt)
     end
 
     if inSafe and not targetInSafe then
-        local safeApproach = Vector3.new(530, 68.5, gz)
-        local gateCenter = Vector3.new(gx, 68.5, gz)
-        local arenaExit = Vector3.new(570, 68.5, gz)
+        local safeApproach = Vector3.new(530, gy, gz)
+        local gateCenter = Vector3.new(gx, gy, gz)
+        local arenaExit = Vector3.new(570, gy, gz)
 
         if fromPos.X < 525 then
             table.insert(checkpoints, safeApproach)
@@ -2036,9 +2046,9 @@ local function buildMacroCheckpoints(fromPos, targetPos)
         table.insert(checkpoints, arenaExit)
         appendChunked(arenaExit, targetPos)
     elseif not inSafe and targetInSafe then
-        local arenaApproach = Vector3.new(570, 68.5, gz)
-        local gateCenter = Vector3.new(gx, 68.5, gz)
-        local safeExit = Vector3.new(530, 68.5, gz)
+        local arenaApproach = Vector3.new(570, gy, gz)
+        local gateCenter = Vector3.new(gx, gy, gz)
+        local safeExit = Vector3.new(530, gy, gz)
         local safePoint = getSafePoint()
 
         appendChunked(fromPos, arenaApproach)
@@ -2447,10 +2457,107 @@ do
     end
     local fastTweenTo = fastGlideTo
 
+    local function executeDropBypass(targetUid, targetSlotKey)
+        local char = LocalPlayer.Character
+        local hrp = getHRP()
+        if not char or not hrp then return false end
+
+        local gx, gz, gy = getGateway()
+        gy = gy or 68.5
+        local dropPos = Vector3.new(gx + 14, gy, gz)
+
+        if hrp.Position.X < (gx - 2) then
+            return true
+        end
+
+        setStatus("Teleporting to boundary drop point...")
+        char:PivotTo(CFrame.new(dropPos))
+        clearRagdollPhysics()
+        task.wait(0.08)
+
+        if not isCarryingEgg() then
+            return true
+        end
+
+        setStatus("Dropping egg outside area...")
+        local dropDeadline = os.clock() + 2.5
+        while isCarryingEgg() and os.clock() < dropDeadline and ScriptRunning do
+            dropCarriedEgg()
+            task.wait(0.05)
+        end
+        clearRagdollPhysics()
+
+        task.wait(0.3)
+
+        setStatus("Re-acquiring dropped egg...")
+        local regrabEgg = nil
+        local findDeadline = os.clock() + 3.0
+        while not regrabEgg and os.clock() < findDeadline and ScriptRunning do
+            local eggs = getGroundEggs(nil)
+            local best, bestD = nil, math.huge
+            for _, egg in ipairs(eggs) do
+                if targetUid and egg.Uid == targetUid then
+                    best = egg
+                    break
+                end
+                local d = (egg.Position - dropPos).Magnitude
+                if d < 30 and d < bestD then
+                    best = egg
+                    bestD = d
+                end
+            end
+            regrabEgg = best
+            if not regrabEgg then
+                task.wait(0.05)
+            end
+        end
+
+        if not regrabEgg then
+            setStatus("Dropped egg not found near boundary")
+            return false
+        end
+
+        local grabDeadline = os.clock() + 3.5
+        local lastFire = 0
+        while not isCarryingEgg() and os.clock() < grabDeadline and ScriptRunning do
+            if os.clock() - lastFire >= 0.05 then
+                lastFire = os.clock()
+                local curHRP = getHRP()
+                if curHRP and (curHRP.Position - regrabEgg.Position).Magnitude > 6 and LocalPlayer.Character then
+                    LocalPlayer.Character:PivotTo(CFrame.new(regrabEgg.Position + Vector3.new(0, 1.8, 0)))
+                    clearRagdollPhysics()
+                end
+                fireEggProximityPrompt(regrabEgg)
+            end
+            task.wait(0.02)
+        end
+
+        if not isCarryingEgg() then
+            setStatus("Failed to re-grab egg at boundary")
+            return false
+        end
+
+        ActiveCarriedUid = regrabEgg.Uid or targetUid
+        ActiveCarriedSlotKey = regrabEgg.SlotKey or targetSlotKey
+
+        task.wait(0.2)
+
+        setStatus("Crossing into safe zone...")
+        char = LocalPlayer.Character
+        if char then
+            char:PivotTo(CFrame.new(gx - 10, gy, gz))
+            clearRagdollPhysics()
+            task.wait(0.12)
+        end
+
+        return true
+    end
+
     local function returnCarriedEggToSafezone(carriedEgg)
         local invBefore = getInventoryCount()
         local safePos = getSafePoint()
-        local gx, gz = getGateway()
+        local gx, gz, gy = getGateway()
+        gy = gy or 68.5
         local hrp = getHRP()
         if not hrp then return false end
 
@@ -2470,16 +2577,16 @@ do
         elseif stealState.MovementMode == "Teleport Drop Bypass" then
             local char = LocalPlayer.Character
             if char and hrp then
-                if hrp.Position.X > (gx + 10) then
-                    char:PivotTo(CFrame.new(gx + 10, 68.5, gz))
-                    task.wait(0.03)
+                if hrp.Position.X > (gx - 2) then
+                    executeDropBypass(ActiveCarriedUid or (carriedEgg and carriedEgg.Uid), ActiveCarriedSlotKey or (carriedEgg and carriedEgg.SlotKey))
                 end
                 if not checkDeposited() then
-                    char:PivotTo(CFrame.new(gx - 8, 68.5, gz))
-                    task.wait(0.03)
+                    char:PivotTo(CFrame.new(gx - 10, gy, gz))
+                    task.wait(0.05)
                 end
                 if not checkDeposited() then
-                    char:PivotTo(CFrame.new(safePos + Vector3.new(0, 1.8, 0)))
+                    local plotPos = getPlotTargetPos()
+                    char:PivotTo(CFrame.new(plotPos + Vector3.new(0, 1.8, 0)))
                 end
             end
         else
@@ -2489,7 +2596,7 @@ do
             end
 
             if not checkDeposited() then
-                local safeGatePos = Vector3.new(gx - 8, 68.5, gz)
+                local safeGatePos = Vector3.new(gx - 8, gy, gz)
                 fastGlideTo(safeGatePos, glideSpd, checkDeposited)
             end
         end
@@ -2726,6 +2833,10 @@ do
 
         if isAborted() then return false end
 
+        if isCarryingEgg() then
+            return returnCarriedEggToSafezone(targetEgg)
+        end
+
         local char = LocalPlayer.Character
         local hrp = getHRP()
         if not char or not hrp then return false end
@@ -2764,8 +2875,12 @@ do
         if isAborted() then return false end
         local curHRP = getHRP()
         if not (reached or isCarryingEgg()) and curHRP and (curHRP.Position - targetEgg.Position).Magnitude > 14 then
-            setStatus("Could not reach egg: " .. tostring(targetEgg.Name))
-            return false
+            char = LocalPlayer.Character
+            if char and not isAborted() then
+                char:PivotTo(CFrame.new(targetPos))
+                clearRagdollPhysics()
+                task.wait(0.05)
+            end
         end
 
         setStatus("Picking up: " .. tostring(targetEgg.Name))
@@ -2774,60 +2889,11 @@ do
             return false
         end
 
-        local carriedUid = targetEgg.Uid
-        ActiveCarriedUid = carriedUid
+        ActiveCarriedUid = targetEgg.Uid
         ActiveCarriedSlotKey = targetEgg.SlotKey
 
-        local gx, gz = getGateway()
-        local dropPos = Vector3.new(gx + 12, 68.5, gz)
+        return returnCarriedEggToSafezone(targetEgg)
 
-        setStatus("Teleporting closer to safe zone...")
-        char = LocalPlayer.Character
-        if not char then return false end
-        char:PivotTo(CFrame.new(dropPos))
-        clearRagdollPhysics()
-        settle()
-
-        setStatus("Dropping egg outside guard area...")
-        local dropDeadline = os.clock() + 2.0
-        while isCarryingEgg() and os.clock() < dropDeadline and not isAborted() do
-            dropCarriedEgg()
-            task.wait(0.04)
-        end
-        clearRagdollPhysics()
-
-        setStatus("Re-acquiring dropped egg...")
-        local regrab = nil
-        local tFind = os.clock()
-        while not regrab and (os.clock() - tFind < 2.5) and not isAborted() do
-            local best, bestD = nil, math.huge
-            for _, egg in ipairs(getGroundEggs(nil)) do
-                if egg.Uid == carriedUid then
-                    best, bestD = egg, 0
-                    break
-                end
-                local d = (egg.Position - dropPos).Magnitude
-                if d < 30 and d < bestD then
-                    best, bestD = egg, d
-                end
-            end
-            regrab = best
-            if not regrab then task.wait(0.04) end
-        end
-
-        if not regrab then
-            setStatus("Dropped egg not found near drop point")
-            return false
-        end
-
-        if not grabConfirmed(regrab, 3.5) then
-            setStatus("Failed to re-grab egg")
-            return false
-        end
-
-        ActiveCarriedUid = regrab.Uid
-        ActiveCarriedSlotKey = regrab.SlotKey
-        return returnCarriedEggToSafezone(regrab)
     end
 
     local function stealEggFast(targetEgg, isSingleRun)
