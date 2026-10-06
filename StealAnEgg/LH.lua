@@ -1657,23 +1657,33 @@ local function unthrottleGameSpeed()
         end)
     end
 end
-
 local function findEggProximityPrompt(egg)
     if not egg or not egg.Position then return nil end
     local hrp = getHRP()
     if not hrp then return nil end
     local eggPos = egg.Position
-    if (hrp.Position - eggPos).Magnitude > 14 then
+    if (hrp.Position - eggPos).Magnitude > 24 then
         return nil
     end
-    local bestPrompt, bestDist = nil, 12
+
+    local smartPart = Workspace:FindFirstChild("SmartPromptPart")
+    if smartPart and smartPart:IsA("BasePart") then
+        local pp = smartPart:FindFirstChild("CarryAreaEgg")
+        if pp and pp:IsA("ProximityPrompt") then
+            pcall(function() smartPart.CFrame = hrp.CFrame end)
+            return pp
+        end
+    end
+
+    local bestPrompt, bestDist = nil, 24
     for _, child in ipairs(Workspace:GetChildren()) do
         if child.Name == "SmartPromptPart" and child:IsA("BasePart") then
             local distToEgg = (child.Position - eggPos).Magnitude
             local distToMe = (child.Position - hrp.Position).Magnitude
-            if distToEgg < bestDist and distToMe <= 14 then
+            if distToEgg < bestDist or distToMe <= 16 then
                 local pp = child:FindFirstChild("CarryAreaEgg")
                 if pp and pp:IsA("ProximityPrompt") then
+                    pcall(function() child.CFrame = hrp.CFrame end)
                     bestDist = distToEgg
                     bestPrompt = pp
                 end
@@ -1690,7 +1700,7 @@ local function fireEggProximityPrompt(egg)
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not hrp then return false end
     local dist = (hrp.Position - egg.Position).Magnitude
-    if dist > 14 then
+    if dist > 20 then
         return false
     end
 
@@ -1714,26 +1724,42 @@ local function fireEggProximityPrompt(egg)
         else
             pcall(function() prompt.HoldDuration = 0 end)
         end
-        pcall(fireproximityprompt, prompt)
+        for _ = 1, 4 do
+            pcall(fireproximityprompt, prompt, 0)
+            pcall(fireproximityprompt, prompt)
+        end
     end
 
     if EggState and type(EggState.CarryFieldEgg) == "function" then
-        local ok, accepted = pcall(EggState.CarryFieldEgg, egg.Uid, egg.SlotKey)
-        if ok and accepted == true then
-            ActiveCarriedUid = egg.Uid
-            return true
-        end
-    elseif carryRF then
-        local ok, accepted = pcall(function()
-            return carryRF:InvokeServer({ Uid = egg.Uid, FirstAreaSlotKey = egg.SlotKey })
+        task.spawn(function()
+            pcall(EggState.CarryFieldEgg, egg.Uid, egg.SlotKey)
         end)
-        if ok and accepted == true then
-            ActiveCarriedUid = egg.Uid
-            return true
-        end
     end
-    return (isCarryingEgg())
+    if carryRF then
+        task.spawn(function()
+            pcall(function()
+                carryRF:InvokeServer({ Uid = egg.Uid, FirstAreaSlotKey = egg.SlotKey })
+            end)
+        end)
+    end
+    return isCarryingEgg()
 end
+
+pcall(function()
+    game:GetService("ProximityPromptService").PromptButtonHoldBegan:Connect(function(prompt)
+        if prompt and prompt.Name == "CarryAreaEgg" and type(fireproximityprompt) == "function" then
+            pcall(function()
+                if type(setproximitypromptduration) == "function" then
+                    setproximitypromptduration(prompt, 0)
+                else
+                    prompt.HoldDuration = 0
+                end
+            end)
+            pcall(fireproximityprompt, prompt, 0)
+            pcall(fireproximityprompt, prompt)
+        end
+    end)
+end)
 
 local PathfindingService = game:GetService("PathfindingService")
 
@@ -2041,6 +2067,9 @@ do
         SortOrder = "Rarest First",
         WeightCondition = "Any Weight",
         TargetWeight = 1.0,
+        PingAutoDrop = false,
+        PingDropThreshold = 250,
+        LastPingDropTime = 0,
         AutoPlace = false,
         AutoHatch = false,
         EggsStolen = 0,
@@ -2085,6 +2114,7 @@ do
 
     local placeStatusPara = nil
     local hatchStatusPara = nil
+    local fastGlideTo = nil
 
     local function placeOwnedEggsOnPlot()
         local records = getOwnedEggRecords()
@@ -2098,8 +2128,15 @@ do
 
         local plotPos = getPlotTargetPos()
         local hrp = getHRP()
+        local char = LocalPlayer.Character
         if hrp and (hrp.Position - plotPos).Magnitude > 26 then
-            pathfindTo(plotPos, 5, 25)
+            if stealState.MovementMode == "Teleport Drop Bypass" and char then
+                char:PivotTo(CFrame.new(plotPos + Vector3.new(0, 2, 0)))
+            elseif stealState.MovementMode == "Fast Glide (Safezone)" and type(fastGlideTo) == "function" then
+                fastGlideTo(plotPos, stealState.GlideSpeed)
+            else
+                pathfindTo(plotPos, 5, 25)
+            end
         end
 
         local slots = computePlotPlacementSlots(records)
@@ -2186,15 +2223,18 @@ do
     end
 
     local function getAdaptiveSpeed(requested)
-        local char = LocalPlayer.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        local curWS = (hum and hum.WalkSpeed) or 16
-        local maxLegal = math.max(curWS, 16) * 1.24 + 5.5
-        local req = tonumber(requested or (stealState and (stealState.GlideSpeed or stealState.TweenSpeed))) or maxLegal
-        return math.min(req, maxLegal)
+        local req = tonumber(requested or (stealState and (stealState.GlideSpeed or stealState.TweenSpeed)))
+        if stealState and stealState.MovementMode == "Legit" then
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            local curWS = (hum and hum.WalkSpeed) or 16
+            local maxLegal = math.max(curWS, 16) * 1.24 + 5.5
+            return math.min(req or maxLegal, maxLegal)
+        end
+        return math.clamp(req or 220, 40, 500)
     end
 
-    local function fastGlideTo(targetPos, speed, shouldAbort)
+    fastGlideTo = function(targetPos, speed, shouldAbort)
         local hrp = getHRP()
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -2226,6 +2266,7 @@ do
 
         local oldRotate = hum.AutoRotate
         hum.Sit = false
+        hum.PlatformStand = true
         hum.AutoRotate = false
 
         local startTime = os.clock()
@@ -2272,7 +2313,7 @@ do
 
             local nextPos = Vector3.new(nextH.X, desiredY, nextH.Z)
             curHRP.CFrame = CFrame.lookAt(nextPos, nextPos + flatDir)
-            curHRP.AssemblyLinearVelocity = flatDir * math.min(liveSpeed, 50)
+            curHRP.AssemblyLinearVelocity = Vector3.zero
             curHRP.AssemblyAngularVelocity = Vector3.zero
         end)
 
@@ -2285,6 +2326,7 @@ do
         if noclipConn then pcall(function() noclipConn:Disconnect() end) end
 
         if hum and hum.Parent then
+            hum.PlatformStand = false
             hum.AutoRotate = oldRotate
         end
         local finalHRP = getHRP()
@@ -2317,6 +2359,21 @@ do
 
         if stealState.MovementMode == "Legit" then
             routeToLegit(safePos, false, ActiveCarriedUid, ActiveCarriedSlotKey, true, checkDeposited)
+        elseif stealState.MovementMode == "Teleport Drop Bypass" then
+            local char = LocalPlayer.Character
+            if char and hrp then
+                if hrp.Position.X > (gx + 10) then
+                    char:PivotTo(CFrame.new(gx + 10, 68.5, gz))
+                    task.wait(0.03)
+                end
+                if not checkDeposited() then
+                    char:PivotTo(CFrame.new(gx - 8, 68.5, gz))
+                    task.wait(0.03)
+                end
+                if not checkDeposited() then
+                    char:PivotTo(CFrame.new(safePos + Vector3.new(0, 1.8, 0)))
+                end
+            end
         else
             if hrp.Position.X > (gx + 12) then
                 local arenaGatePos = Vector3.new(gx + 10, 78.5, gz)
@@ -2461,10 +2518,28 @@ do
         return bestPos, bestEgg
     end
 
+    local function getCurrentPingMs()
+        local ok, pingVal = pcall(function()
+            return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
+        end)
+        if ok and type(pingVal) == "number" and pingVal > 0 then
+            return pingVal
+        end
+        local okNet, netPing = pcall(function()
+            return LocalPlayer:GetNetworkPing()
+        end)
+        if okNet and type(netPing) == "number" and netPing > 0 then
+            return netPing * 1000
+        end
+        return 0
+    end
+
     local function getPingDelay()
-        local ping = 0
-        pcall(function() ping = LocalPlayer:GetNetworkPing() end)
-        return math.clamp(ping * 2, 0, 1.5) + 0.1
+        local pingMs = getCurrentPingMs()
+        if pingMs > 0 then
+            return math.clamp(pingMs / 1000, 0.03, 0.35)
+        end
+        return 0.05
     end
 
     local function spawnCharacterClone()
@@ -2556,7 +2631,7 @@ do
         if not char or not hrp then return false end
 
         local function settle()
-            task.wait(math.max(getPingDelay(), 0.12))
+            task.wait(math.clamp(getPingDelay() * 0.25, 0.02, 0.06))
         end
 
         local function grabConfirmed(egg, timeout)
@@ -2564,20 +2639,19 @@ do
             local lastFire = 0
             while os.clock() < deadline and not isAborted() do
                 if isCarryingEgg() then
-                    task.wait(math.max(getPingDelay() * 0.5, 0.1))
+                    task.wait(0.03)
                     if isCarryingEgg() then return true end
                 end
-                if os.clock() - lastFire >= 0.35 then
+                if os.clock() - lastFire >= 0.04 then
                     lastFire = os.clock()
                     local hrpNow = getHRP()
-                    if hrpNow and (hrpNow.Position - egg.Position).Magnitude > 10 and LocalPlayer.Character then
+                    if hrpNow and (hrpNow.Position - egg.Position).Magnitude > 8 and LocalPlayer.Character then
                         LocalPlayer.Character:PivotTo(CFrame.new(egg.Position + Vector3.new(0, 1.8, 0)))
                         clearRagdollPhysics()
-                        settle()
                     end
                     fireEggProximityPrompt(egg)
                 end
-                task.wait(0.05)
+                task.wait(0.02)
             end
             return isCarryingEgg() and true or false
         end
@@ -2608,17 +2682,17 @@ do
         settle()
 
         setStatus("Dropping egg outside guard area...")
-        local dropDeadline = os.clock() + 2.5
+        local dropDeadline = os.clock() + 2.0
         while isCarryingEgg() and os.clock() < dropDeadline and not isAborted() do
             dropCarriedEgg()
-            task.wait(math.max(getPingDelay(), 0.2))
+            task.wait(0.04)
         end
         clearRagdollPhysics()
 
         setStatus("Re-acquiring dropped egg...")
         local regrab = nil
         local tFind = os.clock()
-        while not regrab and (os.clock() - tFind < 3.0) and not isAborted() do
+        while not regrab and (os.clock() - tFind < 2.5) and not isAborted() do
             local best, bestD = nil, math.huge
             for _, egg in ipairs(getGroundEggs(nil)) do
                 if egg.Uid == carriedUid then
@@ -2626,12 +2700,12 @@ do
                     break
                 end
                 local d = (egg.Position - dropPos).Magnitude
-                if d < 25 and d < bestD then
+                if d < 30 and d < bestD then
                     best, bestD = egg, d
                 end
             end
             regrab = best
-            if not regrab then task.wait(0.1) end
+            if not regrab then task.wait(0.04) end
         end
 
         if not regrab then
@@ -2809,15 +2883,20 @@ do
         Values = { "Fast Glide (Safezone)", "Legit (Server-Validated)", "Teleport Drop Bypass" },
         Value = "Fast Glide (Safezone)",
         Callback = function(val)
-            local s = tostring(val)
-            if s:find("Fast") or s:find("Glide") then
-                stealState.MovementMode = "Fast Glide (Safezone)"
-            elseif s:find("Teleport") or s:find("Ragdoll") or s:find("Bypass") then
+            local raw = type(val) == "table" and (val[1] or val.Value) or val
+            local s = tostring(raw or "")
+            if s:find("Teleport") or s:find("Ragdoll") or s:find("Bypass") then
                 stealState.MovementMode = "Teleport Drop Bypass"
-            else
+            elseif s:find("Fast") or s:find("Glide") then
+                stealState.MovementMode = "Fast Glide (Safezone)"
+            elseif s:find("Legit") or s:find("Server") then
                 stealState.MovementMode = "Legit"
                 if stealState.Enabled then
                     unthrottleGameSpeed()
+                end
+            else
+                if not stealState.MovementMode or stealState.MovementMode == "" then
+                    stealState.MovementMode = "Teleport Drop Bypass"
                 end
             end
         end,
@@ -2827,11 +2906,31 @@ do
         Title = "Glide Speed",
         Flag = "Steal_GlideSpeed",
         Step = 10,
-        Value = { Min = 60, Max = 250, Default = 180 },
+        Value = { Min = 60, Max = 500, Default = 220 },
         Callback = function(val)
-            local spd = tonumber(val) or 180
+            local spd = tonumber(val) or 220
             stealState.GlideSpeed = spd
             stealState.TweenSpeed = spd
+        end,
+    })
+
+    stealSection:Toggle({
+        Title = "Auto Drop on Ping Spike",
+        Desc = "Drops carried egg if network latency spikes above threshold.",
+        Flag = "Steal_PingAutoDrop",
+        Value = false,
+        Callback = function(val)
+            stealState.PingAutoDrop = val
+        end,
+    })
+
+    stealSection:Slider({
+        Title = "Ping Drop Threshold (ms)",
+        Flag = "Steal_PingDropThreshold",
+        Step = 10,
+        Value = { Min = 100, Max = 800, Default = 250 },
+        Callback = function(val)
+            stealState.PingDropThreshold = tonumber(val) or 250
         end,
     })
 
@@ -3026,6 +3125,21 @@ do
 
     task.spawn(function()
         while stealLoop and ScriptRunning do
+            task.wait(0.08)
+            if stealState.PingAutoDrop and isCarryingEgg() then
+                local currentPing = getCurrentPingMs()
+                if currentPing >= (stealState.PingDropThreshold or 250) and (os.clock() - (stealState.LastPingDropTime or 0) >= 1.5) then
+                    stealState.LastPingDropTime = os.clock()
+                    dropCarriedEgg()
+                    setStatus(string.format("Auto dropped egg! Lag spike: %.0f ms", currentPing))
+                    Notify("Auto Drop", string.format("Egg dropped due to lag spike (%.0f ms)", currentPing), "triangle-alert", 3)
+                end
+            end
+        end
+    end)
+
+    task.spawn(function()
+        while stealLoop and ScriptRunning do
             task.wait(stealState.LoopDelay + math.random() * 0.15)
 
             local okLoop, loopErr = xpcall(function()
@@ -3045,7 +3159,16 @@ do
                             local gx = getGateway()
                             if hrp and hrp.Position.X >= gx - 4 then
                                 local plotPos = getPlotTargetPos()
-                                pathfindTo(plotPos, 5, 20)
+                                if stealState.MovementMode == "Teleport Drop Bypass" then
+                                    local char = LocalPlayer.Character
+                                    if char then
+                                        char:PivotTo(CFrame.new(plotPos + Vector3.new(0, 2, 0)))
+                                    end
+                                elseif stealState.MovementMode == "Fast Glide (Safezone)" and type(fastGlideTo) == "function" then
+                                    fastGlideTo(plotPos, stealState.GlideSpeed)
+                                else
+                                    pathfindTo(plotPos, 5, 20)
+                                end
                             end
                             if night then
                                 setStatus("Night reset — waiting in safe zone...")
