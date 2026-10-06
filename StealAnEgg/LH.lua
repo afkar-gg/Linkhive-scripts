@@ -79,10 +79,13 @@ local LocalPlayer = Players.LocalPlayer
 
 local function disarmMovementAnticheat()
     pcall(function() Workspace:SetAttribute("ClientObbyAntiTp", false) end)
+    pcall(function() Workspace.FallenPartsDestroyHeight = -50000 end)
     local function secureChar(char)
         task.spawn(function()
             local hrp = char:WaitForChild("HumanoidRootPart", 10)
             if hrp then pcall(function() hrp:SetAttribute("KillPartIgnore", true) end) end
+            local hum = char:WaitForChild("Humanoid", 10)
+            if hum then pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false) end) end
         end)
     end
     if LocalPlayer.Character then secureChar(LocalPlayer.Character) end
@@ -1185,6 +1188,16 @@ local function getSafePoint()
     return Vector3.new(508.0, 68.5, gz)
 end
 
+local function getGatewaySafePos(yOffset)
+    local gx, gz = getGateway()
+    return Vector3.new(gx - 8, yOffset or 68.5, gz)
+end
+
+local function getGatewayArenaPos(yOffset)
+    local gx, gz = getGateway()
+    return Vector3.new(gx + 10, yOffset or 78.5, gz)
+end
+
 local function getPlotTargetPos()
     local info = getLocalPlotInfo()
     if info then
@@ -2172,26 +2185,40 @@ do
         return hatchedCount
     end
 
+    local function getAdaptiveSpeed(requested)
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local curWS = (hum and hum.WalkSpeed) or 16
+        local maxLegal = math.max(curWS, 16) * 1.24 + 5.5
+        local req = tonumber(requested or (stealState and (stealState.GlideSpeed or stealState.TweenSpeed))) or maxLegal
+        return math.min(req, maxLegal)
+    end
+
     local function fastGlideTo(targetPos, speed, shouldAbort)
         local hrp = getHRP()
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not hrp or not hum then return false end
 
-        local curSpeed = math.max(hum.WalkSpeed or 16, 16)
-        speed = math.clamp(tonumber(speed) or (stealState and (stealState.GlideSpeed or stealState.TweenSpeed)) or curSpeed, 50, 220)
-
-        local delta = targetPos - hrp.Position
+        local effectiveSpeed = getAdaptiveSpeed(speed)
+        local startPos = hrp.Position
+        local delta = targetPos - startPos
         local dist = delta.Magnitude
         if dist <= 3.5 then return true end
 
         local flat = Vector3.new(delta.X, 0, delta.Z)
+        local flatDist = flat.Magnitude
+        local flatDir = flatDist > 0.01 and flat.Unit or Vector3.new(0, 0, 1)
+
+        pcall(function() hrp:SetAttribute("KillPartIgnore", true) end)
+
         local noclipConn = RunService.Stepped:Connect(function()
             local c = LocalPlayer.Character
             if c then
                 for _, part in ipairs(c:GetDescendants()) do
                     if part:IsA("BasePart") then
                         part.CanCollide = false
+                        part.CanTouch = false
                     end
                 end
             end
@@ -2202,8 +2229,8 @@ do
         hum.AutoRotate = false
 
         local startTime = os.clock()
-        local estDuration = dist / speed
-        local deadline = startTime + estDuration + 2.5
+        local estDuration = dist / effectiveSpeed
+        local deadline = startTime + estDuration + 3.0
 
         local completed = false
         local hbConn = RunService.Heartbeat:Connect(function(dt)
@@ -2221,11 +2248,31 @@ do
                 completed = true
                 return
             end
-            local step = math.min(speed * dt, curDist)
-            local dir = (targetPos - curHRP.Position).Unit
-            local lookDir = flat.Magnitude > 0.01 and flat.Unit or dir
-            curHRP.CFrame = CFrame.lookAt(curHRP.Position + dir * step, curHRP.Position + dir * step + lookDir)
-            curHRP.AssemblyLinearVelocity = dir * math.min(speed, 50)
+
+            local liveSpeed = getAdaptiveSpeed(speed)
+            local step = math.min(liveSpeed * dt, curDist)
+
+            local curPos = curHRP.Position
+            local nextH = curPos + Vector3.new(flatDir.X * step, 0, flatDir.Z * step)
+            local remFlat = (Vector3.new(targetPos.X, 0, targetPos.Z) - Vector3.new(nextH.X, 0, nextH.Z)).Magnitude
+            local travFlat = (Vector3.new(nextH.X, 0, nextH.Z) - Vector3.new(startPos.X, 0, startPos.Z)).Magnitude
+
+            local desiredY = targetPos.Y
+            if flatDist > 16 then
+                desiredY = 79.5
+                if remFlat < 14 and targetPos.Y < 79.5 then
+                    desiredY = targetPos.Y + (79.5 - targetPos.Y) * math.clamp(remFlat / 14, 0, 1)
+                elseif travFlat < 10 and startPos.Y < 79.5 then
+                    desiredY = startPos.Y + (79.5 - startPos.Y) * math.clamp(travFlat / 10, 0, 1)
+                end
+            else
+                local t = dist > 0 and math.clamp(curDist / dist, 0, 1) or 0
+                desiredY = targetPos.Y + (startPos.Y - targetPos.Y) * t
+            end
+
+            local nextPos = Vector3.new(nextH.X, desiredY, nextH.Z)
+            curHRP.CFrame = CFrame.lookAt(nextPos, nextPos + flatDir)
+            curHRP.AssemblyLinearVelocity = flatDir * math.min(liveSpeed, 50)
             curHRP.AssemblyAngularVelocity = Vector3.zero
         end)
 
@@ -2253,41 +2300,44 @@ do
     local function returnCarriedEggToSafezone(carriedEgg)
         local invBefore = getInventoryCount()
         local safePos = getSafePoint()
-        local gx = getGateway()
+        local gx, gz = getGateway()
         local hrp = getHRP()
         if not hrp then return false end
 
-        local eggZ = (carriedEgg and carriedEgg.Position and carriedEgg.Position.Z) or hrp.Position.Z
-        local returnZ = math.clamp(eggZ, -460, -260)
-        local safeReturnPos = Vector3.new(gx - 8, 68.5, returnZ)
-        local glideSpd = math.clamp(tonumber(stealState.GlideSpeed or stealState.TweenSpeed) or 160, 60, 220)
-
+        local glideSpd = tonumber(stealState.GlideSpeed or stealState.TweenSpeed) or 200
         setStatus("Returning egg to safe zone...")
 
+        local function checkDeposited()
+            local nowInv = getInventoryCount()
+            local curHRP = getHRP()
+            if invBefore >= 0 and nowInv > invBefore then return true end
+            if not isCarryingEgg() and curHRP and curHRP.Position.X <= (gx - 2) then return true end
+            return false
+        end
+
         if stealState.MovementMode == "Legit" then
-            routeToLegit(safePos, false, ActiveCarriedUid, ActiveCarriedSlotKey, true, function()
-                local nowInv = getInventoryCount()
-                return (invBefore >= 0 and nowInv > invBefore) or not isCarryingEgg()
-            end)
+            routeToLegit(safePos, false, ActiveCarriedUid, ActiveCarriedSlotKey, true, checkDeposited)
         else
-            fastGlideTo(safeReturnPos, glideSpd, function()
-                local nowInv = getInventoryCount()
-                return (invBefore >= 0 and nowInv > invBefore) or not isCarryingEgg()
-            end)
+            if hrp.Position.X > (gx + 12) then
+                local arenaGatePos = Vector3.new(gx + 10, 78.5, gz)
+                fastGlideTo(arenaGatePos, glideSpd, checkDeposited)
+            end
+
+            if not checkDeposited() then
+                local safeGatePos = Vector3.new(gx - 8, 68.5, gz)
+                fastGlideTo(safeGatePos, glideSpd, checkDeposited)
+            end
         end
 
         local deadline = os.clock() + 1.2
         while ScriptRunning and os.clock() < deadline do
-            local invAfter = getInventoryCount()
-            if (invBefore >= 0 and invAfter > invBefore) or not isCarryingEgg() then
-                break
-            end
-            task.wait(0.04)
+            if checkDeposited() then break end
+            task.wait(0.03)
         end
 
         local checkHRP = getHRP()
         local nowInv = getInventoryCount()
-        local deposited = (invBefore >= 0 and nowInv > invBefore) or (invBefore < 0 and not isCarryingEgg())
+        local deposited = (invBefore >= 0 and nowInv > invBefore) or (not isCarryingEgg() and checkHRP and checkHRP.Position.X <= (gx - 2))
 
         if not deposited and not isCarryingEgg() and checkHRP and checkHRP.Position.X > (gx - 4) then
             ActiveCarryState.IsCarrying = false
@@ -2547,9 +2597,8 @@ do
         ActiveCarriedUid = carriedUid
         ActiveCarriedSlotKey = targetEgg.SlotKey
 
-        local gx = getGateway()
-        local dropZ = math.clamp(targetEgg.Position.Z, -460, -260)
-        local dropPos = Vector3.new(gx + 14, 68.5, dropZ)
+        local gx, gz = getGateway()
+        local dropPos = Vector3.new(gx + 12, 68.5, gz)
 
         setStatus("Teleporting closer to safe zone...")
         char = LocalPlayer.Character
@@ -2597,7 +2646,7 @@ do
 
         ActiveCarriedUid = regrab.Uid
         ActiveCarriedSlotKey = regrab.SlotKey
-        return returnCarriedEggToPlot()
+        return returnCarriedEggToSafezone(regrab)
     end
 
     local function stealEggFast(targetEgg, isSingleRun)
@@ -2616,15 +2665,30 @@ do
 
         if isAborted() then return false end
 
+        local gx, gz = getGateway()
+        local glideSpd = tonumber(stealState.GlideSpeed or stealState.TweenSpeed) or 200
+
+        local curHRP = getHRP()
+        if curHRP and curHRP.Position.X < (gx - 4) then
+            setStatus("Navigating to gateway corridor...")
+            local safeGate = Vector3.new(gx - 8, 68.5, gz)
+            if (curHRP.Position - safeGate).Magnitude > 6 then
+                fastGlideTo(safeGate, glideSpd, isAborted)
+            end
+            if isAborted() then return false end
+            local arenaGate = Vector3.new(gx + 10, 78.5, gz)
+            fastGlideTo(arenaGate, glideSpd, isAborted)
+            if isAborted() then return false end
+        end
+
         local eggPos = targetEgg.Position
         local approachPos = eggPos + Vector3.new(0, 1.2, 0)
-        local glideSpd = math.clamp(tonumber(stealState.GlideSpeed or stealState.TweenSpeed) or 160, 60, 220)
 
         setStatus("Gliding to egg: " .. tostring(targetEgg.Name))
         local reached = fastGlideTo(approachPos, glideSpd, isAborted)
         if isAborted() then return false end
 
-        local curHRP = getHRP()
+        curHRP = getHRP()
         if not curHRP or (curHRP.Position - eggPos).Magnitude > 14 then
             if not reached then
                 setStatus("Could not reach egg: " .. tostring(targetEgg.Name))
@@ -2636,7 +2700,7 @@ do
         local t0 = os.clock()
         while not isCarryingEgg() and (os.clock() - t0 < 1.0) and not isAborted() do
             fireEggProximityPrompt(targetEgg)
-            task.wait(0.06)
+            task.wait(0.04)
         end
 
         if not isCarryingEgg() then
@@ -2763,9 +2827,9 @@ do
         Title = "Glide Speed",
         Flag = "Steal_GlideSpeed",
         Step = 10,
-        Value = { Min = 60, Max = 220, Default = 160 },
+        Value = { Min = 60, Max = 250, Default = 180 },
         Callback = function(val)
-            local spd = tonumber(val) or 160
+            local spd = tonumber(val) or 180
             stealState.GlideSpeed = spd
             stealState.TweenSpeed = spd
         end,
