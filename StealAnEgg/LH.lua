@@ -1362,17 +1362,28 @@ local function escapeTreadmill()
 end
 
 local function dropCarriedEgg()
+    local pgui = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:FindFirstChild("PlayerGui")
+    local dropGui = pgui and pgui:FindFirstChild("DropHeldEgg")
+    local btn = dropGui and dropGui:FindFirstChild("Button")
+    if btn and dropGui.Enabled and type(firesignal) == "function" then
+        pcall(firesignal, btn.Activated)
+        task.wait(0.05)
+        if not isCarryingEgg() then return true end
+    end
+
     if EggState and type(EggState.DropFieldEgg) == "function" then
-        pcall(EggState.DropFieldEgg)
+        local ok, res = pcall(EggState.DropFieldEgg, "PlayerRequest")
+        if ok and res then return true end
+        task.wait(0.05)
+        if not isCarryingEgg() then return true end
     end
+
     if _dropRF then
-        pcall(function() _dropRF:InvokeServer({ Reason = "PlayerRequest" }) end)
+        pcall(function()
+            _dropRF:InvokeServer({ Reason = "PlayerRequest" })
+        end)
     end
-    local net = ReplicatedStorage:FindFirstChild("Network")
-    local legacyDrop = net and net:FindFirstChild("Eggs: RequestAreaEggDrop")
-    if legacyDrop then
-        pcall(function() legacyDrop:InvokeServer() end)
-    end
+    return not isCarryingEgg()
 end
 
 local function getNearbyGuard(myPos, maxDist)
@@ -2545,12 +2556,17 @@ do
         end
 
         setStatus("Dropping egg outside area...")
-        local dropDeadline = os.clock() + 2.0
+        local dropDeadline = os.clock() + 2.5
         while isCarryingEgg() and os.clock() < dropDeadline and ScriptRunning do
             dropCarriedEgg()
-            task.wait(0.05)
+            task.wait(0.12)
         end
         clearRagdollPhysics()
+
+        if isCarryingEgg() then
+            setStatus("Failed to drop egg at boundary (aborted)")
+            return false
+        end
 
         task.wait(math.clamp(pingDelay * 1.5, 0.15, 0.35))
 
