@@ -2484,6 +2484,30 @@ do
         end
     end
 
+    local function getCurrentPingMs()
+        local ok, pingVal = pcall(function()
+            return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
+        end)
+        if ok and type(pingVal) == "number" and pingVal > 0 then
+            return pingVal
+        end
+        local okNet, netPing = pcall(function()
+            return LocalPlayer:GetNetworkPing()
+        end)
+        if okNet and type(netPing) == "number" and netPing > 0 then
+            return netPing * 1000
+        end
+        return 0
+    end
+
+    local function getPingDelay()
+        local pingMs = getCurrentPingMs()
+        if pingMs > 0 then
+            return math.clamp(pingMs / 1000, 0.03, 0.35)
+        end
+        return 0.05
+    end
+
     local function executeDropBypass(targetUid, targetSlotKey, checkDeposited)
         local char = LocalPlayer.Character
         local hrp = getHRP()
@@ -2500,7 +2524,21 @@ do
         setStatus("Teleporting to boundary drop point...")
         char:PivotTo(CFrame.new(dropPos))
         clearRagdollPhysics()
-        task.wait(0.08)
+        if hrp then
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end
+
+        local pingDelay = getPingDelay()
+        task.wait(math.clamp(pingDelay * 2.0, 0.22, 0.50))
+        RunService.Heartbeat:Wait()
+
+        local checkHRP = getHRP()
+        if checkHRP and (checkHRP.Position - dropPos).Magnitude > 6 then
+            char:PivotTo(CFrame.new(dropPos))
+            clearRagdollPhysics()
+            task.wait(0.1)
+        end
 
         if not isCarryingEgg() then
             return true
@@ -2514,7 +2552,7 @@ do
         end
         clearRagdollPhysics()
 
-        task.wait(0.15)
+        task.wait(math.clamp(pingDelay * 1.5, 0.15, 0.35))
 
         setStatus("Re-acquiring dropped egg...")
         local regrabEgg = nil
@@ -2523,14 +2561,16 @@ do
             local eggs = getGroundEggs(nil)
             local best, bestD = nil, math.huge
             for _, egg in ipairs(eggs) do
-                if targetUid and egg.Uid == targetUid then
-                    best = egg
-                    break
-                end
                 local d = (egg.Position - dropPos).Magnitude
-                if d < 25 and d < bestD then
-                    best = egg
-                    bestD = d
+                if d < 25 then
+                    if targetUid and egg.Uid == targetUid then
+                        best = egg
+                        bestD = d
+                        break
+                    elseif d < bestD then
+                        best = egg
+                        bestD = d
+                    end
                 end
             end
             regrabEgg = best
@@ -2539,14 +2579,20 @@ do
             end
         end
 
-        if not regrabEgg then
-            setStatus("Dropped egg not found near boundary")
+        if not regrabEgg or (regrabEgg.Position - dropPos).Magnitude >= 25 then
+            setStatus("Dropped egg not found near boundary (aborted)")
+            ActiveCarryState.IsCarrying = false
+            ActiveCarryState.Uid = nil
             return false
         end
 
         local grabDeadline = os.clock() + 3.0
         local lastFire = 0
         while not isCarryingEgg() and os.clock() < grabDeadline and ScriptRunning do
+            if (regrabEgg.Position - dropPos).Magnitude >= 25 then
+                setStatus("Egg moved outside boundary range (aborted)")
+                return false
+            end
             if os.clock() - lastFire >= 0.05 then
                 lastFire = os.clock()
                 local curHRP = getHRP()
@@ -2568,6 +2614,12 @@ do
         ActiveCarriedSlotKey = regrabEgg.SlotKey or targetSlotKey
 
         task.wait(0.05)
+
+        local curHRP = getHRP()
+        if curHRP and (curHRP.Position - dropPos).Magnitude > 30 then
+            setStatus("Player too far from boundary after grab (aborted)")
+            return false
+        end
 
         setStatus("Tweening past safe zone...")
         local safeGatePos = Vector3.new(gx - 10, gy, gz)
@@ -2610,7 +2662,10 @@ do
             local char = LocalPlayer.Character
             if char and hrp then
                 if hrp.Position.X > (gx - 2) then
-                    executeDropBypass(ActiveCarriedUid or (carriedEgg and carriedEgg.Uid), ActiveCarriedSlotKey or (carriedEgg and carriedEgg.SlotKey), checkDeposited)
+                    local okBypass = executeDropBypass(ActiveCarriedUid or (carriedEgg and carriedEgg.Uid), ActiveCarriedSlotKey or (carriedEgg and carriedEgg.SlotKey), checkDeposited)
+                    if not okBypass then
+                        return false
+                    end
                 end
                 if not checkDeposited() then
                     local safeGatePos = Vector3.new(gx - 10, gy, gz)
@@ -2773,29 +2828,6 @@ do
         return bestPos, bestEgg
     end
 
-    local function getCurrentPingMs()
-        local ok, pingVal = pcall(function()
-            return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
-        end)
-        if ok and type(pingVal) == "number" and pingVal > 0 then
-            return pingVal
-        end
-        local okNet, netPing = pcall(function()
-            return LocalPlayer:GetNetworkPing()
-        end)
-        if okNet and type(netPing) == "number" and netPing > 0 then
-            return netPing * 1000
-        end
-        return 0
-    end
-
-    local function getPingDelay()
-        local pingMs = getCurrentPingMs()
-        if pingMs > 0 then
-            return math.clamp(pingMs / 1000, 0.03, 0.35)
-        end
-        return 0.05
-    end
 
     local function _spawnCharacterClone()
         local char = LocalPlayer.Character
