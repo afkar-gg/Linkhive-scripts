@@ -73,7 +73,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
-local TweenService = game:GetService("TweenService")
+local _TweenService = game:GetService("TweenService")
 
 local LocalPlayer = Players.LocalPlayer
 
@@ -113,13 +113,6 @@ local function disarmMovementAnticheat()
 end
 pcall(disarmMovementAnticheat)
 
-if type(isfile) ~= "function" then isfile = function() return false end end
-if type(readfile) ~= "function" then readfile = function() return "" end end
-if type(writefile) ~= "function" then writefile = function() end end
-if type(isfolder) ~= "function" then isfolder = function() return false end end
-if type(makefolder) ~= "function" then makefolder = function() end end
-if type(fireproximityprompt) ~= "function" then fireproximityprompt = function() end end
-if type(setclipboard) ~= "function" then setclipboard = function() end end
 
 local WINDOW_FOLDER = "StealAnEgg"
 local DATA_FOLDER = "Linkhive_StealAnEgg"
@@ -440,6 +433,7 @@ local function formatUptime(seconds)
     end
 end
 
+local statsClosed = false
 do
     local ServerInfoSection = GameStatsTab:Section({ Title = "Server & Game Info", Icon = "server", Box = true, BoxBorder = true, Opened = true })
     local serverInfoParaFull = ServerInfoSection:Paragraph({
@@ -457,7 +451,7 @@ do
         end,
     })
 
-    local statsClosed = false
+    statsClosed = false
     task.spawn(function()
         while not statsClosed do
             task.wait(1)
@@ -1232,12 +1226,12 @@ local function getSafePoint()
     return Vector3.new(508.0, gy or 68.5, gz)
 end
 
-local function getGatewaySafePos(yOffset)
+local function _getGatewaySafePos(yOffset)
     local gx, gz = getGateway()
     return Vector3.new(gx - 8, yOffset or 68.5, gz)
 end
 
-local function getGatewayArenaPos(yOffset)
+local function _getGatewayArenaPos(yOffset)
     local gx, gz = getGateway()
     return Vector3.new(gx + 10, yOffset or 78.5, gz)
 end
@@ -1480,6 +1474,8 @@ end
 local function isOwnEgg(uid)
     return false
 end
+
+local stealState = nil
 
 local function getGroundEggs(filterState)
     local allMatching = {}
@@ -2166,7 +2162,7 @@ end
 do
     local ActiveCarriedSlotKey = nil
     local carryConn = nil
-    local stealState = {
+    stealState = {
         Enabled = false,
         LoopDelay = 0.5,
         MovementMode = "Fast Glide (Safezone)",
@@ -2460,6 +2456,34 @@ do
         return false
     end
 
+    local function clearRagdollPhysics()
+        local char = LocalPlayer.Character
+        if not char then return end
+        if RagdollJointsModule and type(RagdollJointsModule.Release) == "function" then
+            pcall(RagdollJointsModule.Release, char)
+        end
+        if RagdollModule and type(RagdollModule.ClearClientRagdoll) == "function" then
+            pcall(RagdollModule.ClearClientRagdoll, char)
+        end
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then
+                p.AssemblyLinearVelocity = Vector3.zero
+                p.AssemblyAngularVelocity = Vector3.zero
+            elseif p:IsA("Motor6D") then
+                p.Enabled = true
+            elseif p:GetAttribute("RagdollConstraint") or p:GetAttribute("RagdollAttachment")
+                or p.Name:find("RagdollConstraint") or p.Name:find("RagdollAttachment") then
+                pcall(function() p:Destroy() end)
+            end
+        end
+        local hum = char:FindFirstChildOfClass("Humanoid")
+        if hum then
+            hum.PlatformStand = false
+            hum.Sit = false
+            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
+        end
+    end
+
     local function executeDropBypass(targetUid, targetSlotKey, checkDeposited)
         local char = LocalPlayer.Character
         local hrp = getHRP()
@@ -2651,7 +2675,7 @@ do
         return false
     end
 
-    local function getForestNestPosition()
+    local function _getForestNestPosition()
         local world = Workspace:FindFirstChild("World")
         local areas = world and world:FindFirstChild("Areas")
         local ga = areas and areas:FindFirstChild("GuardAreas")
@@ -2664,7 +2688,7 @@ do
         return Vector3.new(605.0, 68.0, -326.5)
     end
 
-    local function isPlayerRagdolled()
+    local function _isPlayerRagdolled()
         local char = LocalPlayer.Character
         if not char then return false end
         if RagdollModule and type(RagdollModule.IsRagdolled) == "function" then
@@ -2685,7 +2709,7 @@ do
         return false
     end
 
-    local function getClosestForestEgg()
+    local function _getClosestForestEgg()
         local eggs = getGroundEggs(nil)
         local bestEgg, bestDist = nil, math.huge
         local safePos = getSafePoint()
@@ -2712,7 +2736,7 @@ do
         return bestEgg
     end
 
-    local function getClosestNestPosition(eggs)
+    local function _getClosestNestPosition(eggs)
         local world = Workspace:FindFirstChild("World")
         local areas = world and world:FindFirstChild("Areas")
         local ga = areas and areas:FindFirstChild("GuardAreas")
@@ -2773,7 +2797,7 @@ do
         return 0.05
     end
 
-    local function spawnCharacterClone()
+    local function _spawnCharacterClone()
         local char = LocalPlayer.Character
         if not char then return nil end
         local wasArchivable = char.Archivable
@@ -2800,35 +2824,7 @@ do
         return clone
     end
 
-    local function clearRagdollPhysics()
-        local char = LocalPlayer.Character
-        if not char then return end
-        if RagdollJointsModule and type(RagdollJointsModule.Release) == "function" then
-            pcall(RagdollJointsModule.Release, char)
-        end
-        if RagdollModule and type(RagdollModule.ClearClientRagdoll) == "function" then
-            pcall(RagdollModule.ClearClientRagdoll, char)
-        end
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") then
-                p.AssemblyLinearVelocity = Vector3.zero
-                p.AssemblyAngularVelocity = Vector3.zero
-            elseif p:IsA("Motor6D") then
-                p.Enabled = true
-            elseif p:GetAttribute("RagdollConstraint") or p:GetAttribute("RagdollAttachment")
-                or p.Name:find("RagdollConstraint") or p.Name:find("RagdollAttachment") then
-                pcall(function() p:Destroy() end)
-            end
-        end
-        local hum = char:FindFirstChildOfClass("Humanoid")
-        if hum then
-            hum.PlatformStand = false
-            hum.Sit = false
-            pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
-        end
-    end
-
-    local function isServerRagdollActive()
+    local function _isServerRagdollActive()
         local ragEnd = tonumber(LocalPlayer:GetAttribute("RagdollEndTime"))
         return ragEnd ~= nil and ragEnd > (Workspace:GetServerTimeNow() - 0.1)
     end
@@ -2857,7 +2853,7 @@ do
         local hrp = getHRP()
         if not char or not hrp then return false end
 
-        local function settle()
+        local function _settle()
             task.wait(math.clamp(getPingDelay() * 0.25, 0.02, 0.06))
         end
 
