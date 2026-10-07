@@ -113,13 +113,13 @@ local function disarmMovementAnticheat()
 end
 pcall(disarmMovementAnticheat)
 
-local isfile = type(isfile) == "function" and isfile or function() return false end
-local readfile = type(readfile) == "function" and readfile or function() return "" end
-local writefile = type(writefile) == "function" and writefile or function() end
-local isfolder = type(isfolder) == "function" and isfolder or function() return false end
-local makefolder = type(makefolder) == "function" and makefolder or function() end
-local fireproximityprompt = type(fireproximityprompt) == "function" and fireproximityprompt or function() end
-local setclipboard = type(setclipboard) == "function" and setclipboard or function() end
+if type(isfile) ~= "function" then isfile = function() return false end end
+if type(readfile) ~= "function" then readfile = function() return "" end end
+if type(writefile) ~= "function" then writefile = function() end end
+if type(isfolder) ~= "function" then isfolder = function() return false end end
+if type(makefolder) ~= "function" then makefolder = function() end end
+if type(fireproximityprompt) ~= "function" then fireproximityprompt = function() end end
+if type(setclipboard) ~= "function" then setclipboard = function() end end
 
 local WINDOW_FOLDER = "StealAnEgg"
 local DATA_FOLDER = "Linkhive_StealAnEgg"
@@ -387,21 +387,24 @@ Window:EditOpenButton({
     Enabled = true,
 })
 
-local HomeSection = Window:Section({ Title = "Home", Icon = "star", Opened = true })
-task.wait(UI_BUILD_DELAY)
-local DiscordTab = HomeSection:Tab({ Title = "Discord", Icon = "messages-square" })
-task.wait(UI_BUILD_DELAY)
-local GameStatsTab = HomeSection:Tab({ Title = "Game Stats", Icon = "bar-chart-2" })
-task.wait(UI_BUILD_DELAY)
-Window:Divider()
-local FeaturesSection = Window:Section({ Title = "Features", Icon = "box", Opened = true, Box = true })
-task.wait(UI_BUILD_DELAY)
-local MainTab = FeaturesSection:Tab({ Title = "Main", Icon = "egg", Box = true })
-task.wait(UI_BUILD_DELAY)
-local LocalTab = FeaturesSection:Tab({ Title = "Local", Icon = "user", Box = true })
-task.wait(UI_BUILD_DELAY)
-local MiscTab = FeaturesSection:Tab({ Title = "Misc", Icon = "boxes" })
-task.wait(UI_BUILD_DELAY)
+local DiscordTab, GameStatsTab, MainTab, LocalTab, MiscTab
+do
+    local HomeSection = Window:Section({ Title = "Home", Icon = "star", Opened = true })
+    task.wait(UI_BUILD_DELAY)
+    DiscordTab = HomeSection:Tab({ Title = "Discord", Icon = "messages-square" })
+    task.wait(UI_BUILD_DELAY)
+    GameStatsTab = HomeSection:Tab({ Title = "Game Stats", Icon = "bar-chart-2" })
+    task.wait(UI_BUILD_DELAY)
+    Window:Divider()
+    local FeaturesSection = Window:Section({ Title = "Features", Icon = "box", Opened = true, Box = true })
+    task.wait(UI_BUILD_DELAY)
+    MainTab = FeaturesSection:Tab({ Title = "Main", Icon = "egg", Box = true })
+    task.wait(UI_BUILD_DELAY)
+    LocalTab = FeaturesSection:Tab({ Title = "Local", Icon = "user", Box = true })
+    task.wait(UI_BUILD_DELAY)
+    MiscTab = FeaturesSection:Tab({ Title = "Misc", Icon = "boxes" })
+    task.wait(UI_BUILD_DELAY)
+end
 Window:Divider()
 local SettingsTab = Window:Tab({ Title = "Settings", Icon = "settings" })
 task.wait(UI_BUILD_DELAY)
@@ -437,35 +440,38 @@ local function formatUptime(seconds)
     end
 end
 
-local ServerInfoSection = GameStatsTab:Section({ Title = "Server & Game Info", Icon = "server", Box = true, BoxBorder = true, Opened = true })
-local serverInfoParaFull = ServerInfoSection:Paragraph({
-    Title = "Server Details",
-    Desc = string.format("Job ID: %s\nGame Version: %s\nUptime: loading...", game.JobId, tostring(game.PlaceVersion)),
-    Image = "activity",
-    ImageSize = 28,
-})
-ServerInfoSection:Button({
-    Title = "Copy Job ID",
-    Icon = "copy",
-    Callback = function()
-        setclipboard(game.JobId)
-        Notify("Server Info", "Job ID copied to clipboard!", "check", 3)
-    end,
-})
+do
+    local ServerInfoSection = GameStatsTab:Section({ Title = "Server & Game Info", Icon = "server", Box = true, BoxBorder = true, Opened = true })
+    local serverInfoParaFull = ServerInfoSection:Paragraph({
+        Title = "Server Details",
+        Desc = string.format("Job ID: %s\nGame Version: %s\nUptime: loading...", game.JobId, tostring(game.PlaceVersion)),
+        Image = "activity",
+        ImageSize = 28,
+    })
+    ServerInfoSection:Button({
+        Title = "Copy Job ID",
+        Icon = "copy",
+        Callback = function()
+            setclipboard(game.JobId)
+            Notify("Server Info", "Job ID copied to clipboard!", "check", 3)
+        end,
+    })
 
-local statsClosed = false
-task.spawn(function()
-    while not statsClosed do
-        task.wait(1)
-        pcall(function()
-            serverInfoParaFull:SetDesc(string.format("Job ID: %s\nGame Version: %s\nUptime: %s", game.JobId, tostring(game.PlaceVersion), formatUptime(Workspace.DistributedGameTime)))
-        end)
+    local statsClosed = false
+    task.spawn(function()
+        while not statsClosed do
+            task.wait(1)
+            pcall(function()
+                serverInfoParaFull:SetDesc(string.format("Job ID: %s\nGame Version: %s\nUptime: %s", game.JobId, tostring(game.PlaceVersion), formatUptime(Workspace.DistributedGameTime)))
+            end)
+        end
+    end)
+    LhEnv.LH_SAE_StatsCleanup = function()
+        statsClosed = true
+        LhEnv.LH_SAE_StatsCleanup = nil
     end
-end)
-LhEnv.LH_SAE_StatsCleanup = function()
-    statsClosed = true
-    LhEnv.LH_SAE_StatsCleanup = nil
 end
+
 
 local ConfigManager = Window.ConfigManager
 Window.PendingFlags = Window.PendingFlags or {}
@@ -677,8 +683,6 @@ local function setGuardStrikeBlocked(blocked)
 end
 
 local PlotsFolder = Workspace:FindFirstChild("Plots")
-local _AreaEggSlotsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
-local _SmartPromptPart = Workspace:FindFirstChild("SmartPromptPart")
 
 local ScriptRunning = true
 local ActiveCarriedUid = nil
@@ -2455,7 +2459,6 @@ do
         end
         return false
     end
-    local fastTweenTo = fastGlideTo
 
     local function executeDropBypass(targetUid, targetSlotKey, checkDeposited)
         local char = LocalPlayer.Character
@@ -2647,7 +2650,6 @@ do
         end
         return false
     end
-    local returnCarriedEggToPlot = returnCarriedEggToSafezone
 
     local function getForestNestPosition()
         local world = Workspace:FindFirstChild("World")
@@ -2969,7 +2971,6 @@ do
 
         return returnCarriedEggToSafezone(targetEgg)
     end
-    local stealEggRagdollBypass = stealEggFast
 
     stealSection:Toggle({
         Title = "Auto Steal Eggs",
@@ -3215,7 +3216,7 @@ do
                 if isCarryingEgg() then
                     ActiveCarriedUid = egg.Uid
                     ActiveCarriedSlotKey = egg.SlotKey
-                    returnCarriedEggToPlot()
+                    returnCarriedEggToSafezone()
                     Notify("Steal An Egg", "Stolen & returned: " .. tostring(egg.Name), "check", 2)
                 else
                     Notify("Steal An Egg", "Could not reach or grab: " .. tostring(egg.Name), "info", 2)
@@ -3226,105 +3227,112 @@ do
 
     task.wait(UI_BUILD_DELAY)
 
-    local placeSection = MainTab:Section({ Title = "Auto Place Egg", Icon = "map-pin", Box = true, BoxBorder = true, Opened = true })
+    do
+        local placeSection = MainTab:Section({ Title = "Auto Place Egg", Icon = "map-pin", Box = true, BoxBorder = true, Opened = true })
 
-    placeStatusPara = placeSection:Paragraph({
-        Title = "Status",
-        Desc = "Idle.",
-        Image = "map-pin",
-        ImageSize = 24,
-    })
+        placeStatusPara = placeSection:Paragraph({
+            Title = "Status",
+            Desc = "Idle.",
+            Image = "map-pin",
+            ImageSize = 24,
+        })
 
-    placeSection:Toggle({
-        Title = "Auto Place Egg on Plot",
-        Desc = "Automatically places stolen eggs from your inventory onto your plot.",
-        Flag = "Steal_AutoPlace",
-        Value = false,
-        Callback = function(val)
-            stealState.AutoPlace = val
-        end,
-    })
+        placeSection:Toggle({
+            Title = "Auto Place Egg on Plot",
+            Desc = "Automatically places stolen eggs from your inventory onto your plot.",
+            Flag = "Steal_AutoPlace",
+            Value = false,
+            Callback = function(val)
+                stealState.AutoPlace = val
+            end,
+        })
 
-    placeSection:Button({
-        Title = "Place Egg Now",
-        Icon = "map-pin",
-        Callback = function()
-            task.spawn(function()
-                local count = placeOwnedEggsOnPlot()
-                Notify("Place Egg", count > 0 and string.format("Placed %d egg(s) on plot!", count) or "No unplaced eggs in inventory.", count > 0 and "check" or "info", 3)
-            end)
-        end,
-    })
+        placeSection:Button({
+            Title = "Place Egg Now",
+            Icon = "map-pin",
+            Callback = function()
+                task.spawn(function()
+                    local count = placeOwnedEggsOnPlot()
+                    Notify("Place Egg", count > 0 and string.format("Placed %d egg(s) on plot!", count) or "No unplaced eggs in inventory.", count > 0 and "check" or "info", 3)
+                end)
+            end,
+        })
+    end
     task.wait(UI_BUILD_DELAY)
 
-    local hatchSection = MainTab:Section({ Title = "Auto Hatch", Icon = "sparkles", Box = true, BoxBorder = true, Opened = true })
+    do
+        local hatchSection = MainTab:Section({ Title = "Auto Hatch", Icon = "sparkles", Box = true, BoxBorder = true, Opened = true })
 
-    hatchStatusPara = hatchSection:Paragraph({
-        Title = "Status",
-        Desc = "Idle.",
-        Image = "sparkles",
-        ImageSize = 24,
-    })
+        hatchStatusPara = hatchSection:Paragraph({
+            Title = "Status",
+            Desc = "Idle.",
+            Image = "sparkles",
+            ImageSize = 24,
+        })
 
-    hatchSection:Toggle({
-        Title = "Auto Hatch Eggs",
-        Desc = "Automatically hatches ready eggs placed on your plot.",
-        Flag = "Steal_AutoHatch",
-        Value = false,
-        Callback = function(val)
-            stealState.AutoHatch = val
-            if val then
-                pcall(function() hatchStatusPara:SetDesc("Running — hatching when ready.") end)
-            else
-                pcall(function() hatchStatusPara:SetDesc("Stopped.") end)
-            end
-        end,
-    })
+        hatchSection:Toggle({
+            Title = "Auto Hatch Eggs",
+            Desc = "Automatically hatches ready eggs placed on your plot.",
+            Flag = "Steal_AutoHatch",
+            Value = false,
+            Callback = function(val)
+                stealState.AutoHatch = val
+                if val then
+                    pcall(function() hatchStatusPara:SetDesc("Running — hatching when ready.") end)
+                else
+                    pcall(function() hatchStatusPara:SetDesc("Stopped.") end)
+                end
+            end,
+        })
 
-    hatchSection:Button({
-        Title = "Hatch Now",
-        Icon = "sparkles",
-        Callback = function()
-            task.spawn(function()
-                local count = hatchReadyPlotEggs()
-                Notify("Hatch", count > 0 and string.format("Hatched %d egg(s)!", count) or "No plot eggs ready to hatch.", count > 0 and "check" or "info", 2)
-            end)
-        end,
-    })
+        hatchSection:Button({
+            Title = "Hatch Now",
+            Icon = "sparkles",
+            Callback = function()
+                task.spawn(function()
+                    local count = hatchReadyPlotEggs()
+                    Notify("Hatch", count > 0 and string.format("Hatched %d egg(s)!", count) or "No plot eggs ready to hatch.", count > 0 and "check" or "info", 2)
+                end)
+            end,
+        })
+    end
+    task.wait(UI_BUILD_DELAY)
 
-    local defenseSection = MainTab:Section({ Title = "Anti-Ragdoll & Defense", Icon = "shield-check", Box = true, BoxBorder = true, Opened = true })
+    do
+        local defenseSection = MainTab:Section({ Title = "Anti-Ragdoll & Defense", Icon = "shield-check", Box = true, BoxBorder = true, Opened = true })
 
-    local defenseStatusPara = defenseSection:Paragraph({
-        Title = "Protection Status",
-        Desc = "Idle — Anti-Ragdoll is disabled.",
-        Image = "shield",
-        ImageSize = 28,
-    })
+        local defenseStatusPara = defenseSection:Paragraph({
+            Title = "Protection Status",
+            Desc = "Idle — Anti-Ragdoll is disabled.",
+            Image = "shield",
+            ImageSize = 28,
+        })
 
-    defenseSection:Toggle({
-        Title = "Anti Ragdoll",
-        Desc = "Prevents your character from being ragdolled or knocked down.",
-        Flag = "Main_AntiRagdoll",
-        Value = false,
-        Callback = function(val)
-            setAntiRagdoll(val)
-            if val then
-                pcall(function() defenseStatusPara:SetDesc("Active — immune to ragdoll, trips, and physics knockdowns.") end)
-            else
-                pcall(function() defenseStatusPara:SetDesc("Disabled.") end)
-            end
-        end,
-    })
+        defenseSection:Toggle({
+            Title = "Anti Ragdoll",
+            Desc = "Prevents your character from being ragdolled or knocked down.",
+            Flag = "Main_AntiRagdoll",
+            Value = false,
+            Callback = function(val)
+                setAntiRagdoll(val)
+                if val then
+                    pcall(function() defenseStatusPara:SetDesc("Active — immune to ragdoll, trips, and physics knockdowns.") end)
+                else
+                    pcall(function() defenseStatusPara:SetDesc("Disabled.") end)
+                end
+            end,
+        })
 
-    defenseSection:Toggle({
-        Title = "Block Guard Strikes",
-        Desc = "Blocks mother/guard ForestStrike requests to the server so attacks never connect.",
-        Flag = "Defense_BlockGuardStrike",
-        Value = true,
-        Callback = function(val)
-            setGuardStrikeBlocked(val)
-        end,
-    })
+        defenseSection:Toggle({
+            Title = "Block Guard Strikes",
+            Desc = "Blocks mother/guard ForestStrike requests to the server so attacks never connect.",
+            Flag = "Defense_BlockGuardStrike",
+            Value = true,
+            Callback = function(val)
+                setGuardStrikeBlocked(val)
+            end,
+        })
+    end
     task.wait(UI_BUILD_DELAY)
 
     LhEnv.LH_SAE_DefenseCleanup = function()
@@ -3372,7 +3380,7 @@ do
                     local carried, carriedUid = isCarryingEgg()
                     if carried then
                         ActiveCarriedUid = ActiveCarriedUid or (type(carriedUid) == "string" and carriedUid or nil)
-                        returnCarriedEggToPlot()
+                        returnCarriedEggToSafezone()
                     else
                         local night, resetSoon, seconds, dayReady, dayReadyIn = refreshCycleState()
                         if night or resetSoon or not dayReady then
@@ -3434,7 +3442,7 @@ do
                                     if isCarryingEgg() then
                                         ActiveCarriedUid = egg.Uid
                                         ActiveCarriedSlotKey = egg.SlotKey
-                                        returnCarriedEggToPlot()
+                                        returnCarriedEggToSafezone()
                                     end
                                 end
                             end
