@@ -2457,14 +2457,14 @@ do
     end
     local fastTweenTo = fastGlideTo
 
-    local function executeDropBypass(targetUid, targetSlotKey)
+    local function executeDropBypass(targetUid, targetSlotKey, checkDeposited)
         local char = LocalPlayer.Character
         local hrp = getHRP()
         if not char or not hrp then return false end
 
         local gx, gz, gy = getGateway()
         gy = gy or 68.5
-        local dropPos = Vector3.new(gx + 14, gy, gz)
+        local dropPos = Vector3.new(gx + 12, gy, gz)
 
         if hrp.Position.X < (gx - 2) then
             return true
@@ -2480,14 +2480,14 @@ do
         end
 
         setStatus("Dropping egg outside area...")
-        local dropDeadline = os.clock() + 2.5
+        local dropDeadline = os.clock() + 2.0
         while isCarryingEgg() and os.clock() < dropDeadline and ScriptRunning do
             dropCarriedEgg()
             task.wait(0.05)
         end
         clearRagdollPhysics()
 
-        task.wait(0.3)
+        task.wait(0.15)
 
         setStatus("Re-acquiring dropped egg...")
         local regrabEgg = nil
@@ -2501,7 +2501,7 @@ do
                     break
                 end
                 local d = (egg.Position - dropPos).Magnitude
-                if d < 30 and d < bestD then
+                if d < 25 and d < bestD then
                     best = egg
                     bestD = d
                 end
@@ -2517,7 +2517,7 @@ do
             return false
         end
 
-        local grabDeadline = os.clock() + 3.5
+        local grabDeadline = os.clock() + 3.0
         local lastFire = 0
         while not isCarryingEgg() and os.clock() < grabDeadline and ScriptRunning do
             if os.clock() - lastFire >= 0.05 then
@@ -2540,15 +2540,20 @@ do
         ActiveCarriedUid = regrabEgg.Uid or targetUid
         ActiveCarriedSlotKey = regrabEgg.SlotKey or targetSlotKey
 
-        task.wait(0.2)
+        task.wait(0.05)
 
-        setStatus("Crossing into safe zone...")
-        char = LocalPlayer.Character
-        if char then
-            char:PivotTo(CFrame.new(gx - 10, gy, gz))
-            clearRagdollPhysics()
-            task.wait(0.12)
+        setStatus("Tweening past safe zone...")
+        local safeGatePos = Vector3.new(gx - 10, gy, gz)
+        local glideSpd = tonumber(stealState.GlideSpeed or stealState.TweenSpeed) or 220
+        if type(fastGlideTo) == "function" then
+            fastGlideTo(safeGatePos, glideSpd, checkDeposited)
+        else
+            char = LocalPlayer.Character
+            if char then
+                char:PivotTo(CFrame.new(safeGatePos))
+            end
         end
+        clearRagdollPhysics()
 
         return true
     end
@@ -2578,15 +2583,24 @@ do
             local char = LocalPlayer.Character
             if char and hrp then
                 if hrp.Position.X > (gx - 2) then
-                    executeDropBypass(ActiveCarriedUid or (carriedEgg and carriedEgg.Uid), ActiveCarriedSlotKey or (carriedEgg and carriedEgg.SlotKey))
+                    executeDropBypass(ActiveCarriedUid or (carriedEgg and carriedEgg.Uid), ActiveCarriedSlotKey or (carriedEgg and carriedEgg.SlotKey), checkDeposited)
                 end
                 if not checkDeposited() then
-                    char:PivotTo(CFrame.new(gx - 10, gy, gz))
-                    task.wait(0.05)
+                    local safeGatePos = Vector3.new(gx - 10, gy, gz)
+                    if type(fastGlideTo) == "function" then
+                        fastGlideTo(safeGatePos, glideSpd, checkDeposited)
+                    else
+                        char:PivotTo(CFrame.new(safeGatePos))
+                        task.wait(0.05)
+                    end
                 end
                 if not checkDeposited() then
                     local plotPos = getPlotTargetPos()
-                    char:PivotTo(CFrame.new(plotPos + Vector3.new(0, 1.8, 0)))
+                    if type(fastGlideTo) == "function" then
+                        fastGlideTo(plotPos + Vector3.new(0, 1.8, 0), glideSpd, checkDeposited)
+                    else
+                        char:PivotTo(CFrame.new(plotPos + Vector3.new(0, 1.8, 0)))
+                    end
                 end
             end
         else
@@ -2867,24 +2881,19 @@ do
             return isCarryingEgg() and true or false
         end
 
-        setStatus("Walking to egg: " .. tostring(targetEgg.Name))
-        local targetPos = targetEgg.Position + Vector3.new(0, 1.5, 0)
-        local reached = routeToLegit(targetPos, false, targetEgg.Uid, targetEgg.SlotKey, false, function()
-            return not isAborted()
-        end)
-        if isAborted() then return false end
-        local curHRP = getHRP()
-        if not (reached or isCarryingEgg()) and curHRP and (curHRP.Position - targetEgg.Position).Magnitude > 14 then
-            char = LocalPlayer.Character
-            if char and not isAborted() then
-                char:PivotTo(CFrame.new(targetPos))
-                clearRagdollPhysics()
-                task.wait(0.05)
-            end
+        setStatus("Teleporting to egg: " .. tostring(targetEgg.Name))
+        local targetPos = targetEgg.Position + Vector3.new(0, 1.8, 0)
+        char = LocalPlayer.Character
+        if char and not isAborted() then
+            char:PivotTo(CFrame.new(targetPos))
+            clearRagdollPhysics()
+            task.wait(0.05)
         end
 
+        if isAborted() then return false end
+
         setStatus("Picking up: " .. tostring(targetEgg.Name))
-        if not grabConfirmed(targetEgg, 3.5) then
+        if not grabConfirmed(targetEgg, 3.0) then
             setStatus("Failed to pick up: " .. tostring(targetEgg.Name))
             return false
         end
