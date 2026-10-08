@@ -79,7 +79,6 @@ local LocalPlayer = Players.LocalPlayer
 
 local function disarmMovementAnticheat()
     pcall(function() Workspace:SetAttribute("ClientObbyAntiTp", false) end)
-    pcall(function() Workspace.FallenPartsDestroyHeight = -50000 end)
     local function secureChar(char)
         task.spawn(function()
             local hrp = char:WaitForChild("HumanoidRootPart", 10)
@@ -100,7 +99,7 @@ local function disarmMovementAnticheat()
         local ok, oldNewIndex = pcall(function()
             local old
             old = hookmetamethod(game, "__newindex", newcclosure(function(self, key, value)
-                if LhEnv.LH_SAE_Running and key == "Health" and value == 0 and not checkcaller()
+                if LhEnv.LH_SAE_Running and (key == "Health" or key == "health") and typeof(value) == "number" and value <= 0 and not checkcaller()
                     and typeof(self) == "Instance" and self:IsA("Humanoid") and self:IsDescendantOf(LocalPlayer.Character or game) and self.Parent == LocalPlayer.Character then
                     return
                 end
@@ -2235,6 +2234,7 @@ do
     local placeStatusPara = nil
     local hatchStatusPara = nil
     local fastGlideTo = nil
+    local safeTeleportTo = nil
 
     local function placeOwnedEggsOnPlot()
         local records = getOwnedEggRecords()
@@ -2251,7 +2251,11 @@ do
         local char = LocalPlayer.Character
         if hrp and (hrp.Position - plotPos).Magnitude > 26 then
             if stealState.MovementMode == "Teleport Drop Bypass" and char then
-                char:PivotTo(CFrame.new(plotPos + Vector3.new(0, 2, 0)))
+                if type(safeTeleportTo) == "function" then
+                    safeTeleportTo(plotPos + Vector3.new(0, 2, 0))
+                else
+                    char:PivotTo(CFrame.new(plotPos + Vector3.new(0, 2, 0)))
+                end
             elseif stealState.MovementMode == "Fast Glide (Safezone)" and type(fastGlideTo) == "function" then
                 fastGlideTo(plotPos, stealState.GlideSpeed)
             else
@@ -2354,6 +2358,10 @@ do
         return math.clamp(req or 220, 40, 500)
     end
 
+    local groundRayParams = RaycastParams.new()
+    groundRayParams.FilterType = Enum.RaycastFilterType.Exclude
+    groundRayParams.IgnoreWater = true
+
     fastGlideTo = function(targetPos, speed, shouldAbort)
         local hrp = getHRP()
         local char = LocalPlayer.Character
@@ -2372,6 +2380,12 @@ do
 
         pcall(function() hrp:SetAttribute("KillPartIgnore", true) end)
 
+        local filterList = {}
+        if char then table.insert(filterList, char) end
+        local eggsFolder = Workspace:FindFirstChild("AreaEggSlotsClient")
+        if eggsFolder then table.insert(filterList, eggsFolder) end
+        groundRayParams.FilterDescendantsInstances = filterList
+
         local noclipConn = RunService.Stepped:Connect(function()
             local c = LocalPlayer.Character
             if c then
@@ -2385,9 +2399,11 @@ do
         end)
 
         local oldRotate = hum.AutoRotate
+        local oldWalkSpeed = hum.WalkSpeed
         hum.Sit = false
         hum.PlatformStand = true
         hum.AutoRotate = false
+        hum.WalkSpeed = 16
 
         local startTime = os.clock()
         local estDuration = dist / effectiveSpeed
@@ -2412,10 +2428,10 @@ do
 
             if stealState and stealState.GuardAutoDrop and isCarryingEgg() then
                 local maxDist = stealState.GuardDropDistance or 22
-                local guard, dist = getNearbyGuard(curHRP.Position, maxDist)
-                if guard and dist <= maxDist then
+                local guard, guardDist = getNearbyGuard(curHRP.Position, maxDist)
+                if guard and guardDist <= maxDist then
                     dropCarriedEgg()
-                    setStatus(string.format("Guard within %.0f studs! Dropped egg during glide.", dist))
+                    setStatus(string.format("Guard within %.0f studs! Dropped egg during glide.", guardDist))
                 end
             end
 
@@ -2424,25 +2440,15 @@ do
 
             local curPos = curHRP.Position
             local nextH = curPos + Vector3.new(flatDir.X * step, 0, flatDir.Z * step)
-            local remFlat = (Vector3.new(targetPos.X, 0, targetPos.Z) - Vector3.new(nextH.X, 0, nextH.Z)).Magnitude
-            local travFlat = (Vector3.new(nextH.X, 0, nextH.Z) - Vector3.new(startPos.X, 0, startPos.Z)).Magnitude
 
-            local desiredY = targetPos.Y
-            if flatDist > 16 then
-                desiredY = 79.5
-                if remFlat < 14 and targetPos.Y < 79.5 then
-                    desiredY = targetPos.Y + (79.5 - targetPos.Y) * math.clamp(remFlat / 14, 0, 1)
-                elseif travFlat < 10 and startPos.Y < 79.5 then
-                    desiredY = startPos.Y + (79.5 - startPos.Y) * math.clamp(travFlat / 10, 0, 1)
-                end
-            else
-                local t = dist > 0 and math.clamp(curDist / dist, 0, 1) or 0
-                desiredY = targetPos.Y + (startPos.Y - targetPos.Y) * t
-            end
+            local rayOrigin = Vector3.new(nextH.X, 75.0, nextH.Z)
+            local groundRay = Workspace:Raycast(rayOrigin, Vector3.new(0, -25.0, 0), groundRayParams)
+            local floorY = groundRay and groundRay.Position.Y or (targetPos.Y - 2.85)
+            local desiredY = math.clamp(floorY + 2.85, 67.5, 200)
 
             local nextPos = Vector3.new(nextH.X, desiredY, nextH.Z)
             curHRP.CFrame = CFrame.lookAt(nextPos, nextPos + flatDir)
-            curHRP.AssemblyLinearVelocity = Vector3.zero
+            curHRP.AssemblyLinearVelocity = Vector3.new(flatDir.X * liveSpeed, 0, flatDir.Z * liveSpeed)
             curHRP.AssemblyAngularVelocity = Vector3.zero
         end)
 
@@ -2457,6 +2463,7 @@ do
         if hum and hum.Parent then
             hum.PlatformStand = false
             hum.AutoRotate = oldRotate
+            hum.WalkSpeed = oldWalkSpeed or 16
         end
         local finalHRP = getHRP()
         if finalHRP then
@@ -2493,6 +2500,45 @@ do
             hum.Sit = false
             pcall(function() hum:ChangeState(Enum.HumanoidStateType.Running) end)
         end
+    end
+
+    safeTeleportTo = function(targetPos)
+        local char = LocalPlayer.Character
+        local hrp = getHRP()
+        if not char or not hrp then return false end
+
+        local targetY = math.clamp(targetPos.Y, 67.5, 200)
+        local safePos = Vector3.new(targetPos.X, targetY, targetPos.Z)
+
+        pcall(function() hrp:SetAttribute("KillPartIgnore", true) end)
+
+        local disabledConns = {}
+        if type(getconnections) == "function" then
+            local okConns, conns = pcall(getconnections, RunService.PostSimulation)
+            if okConns and type(conns) == "table" then
+                for _, conn in ipairs(conns) do
+                    if conn.Enabled and not conn.ForeignState then
+                        pcall(function()
+                            conn:Disable()
+                            table.insert(disabledConns, conn)
+                        end)
+                    end
+                end
+            end
+        end
+
+        char:PivotTo(CFrame.new(safePos))
+        clearRagdollPhysics()
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+
+        RunService.Heartbeat:Wait()
+
+        for _, conn in ipairs(disabledConns) do
+            pcall(function() conn:Enable() end)
+        end
+
+        return true
     end
 
     local function getCurrentPingMs()
@@ -2533,11 +2579,15 @@ do
         end
 
         setStatus("Teleporting to boundary drop point...")
-        char:PivotTo(CFrame.new(dropPos))
-        clearRagdollPhysics()
-        if hrp then
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.AssemblyAngularVelocity = Vector3.zero
+        if type(safeTeleportTo) == "function" then
+            safeTeleportTo(dropPos)
+        else
+            char:PivotTo(CFrame.new(dropPos))
+            clearRagdollPhysics()
+            if hrp then
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+            end
         end
 
         local pingDelay = getPingDelay()
@@ -2546,8 +2596,12 @@ do
 
         local checkHRP = getHRP()
         if checkHRP and (checkHRP.Position - dropPos).Magnitude > 6 then
-            char:PivotTo(CFrame.new(dropPos))
-            clearRagdollPhysics()
+            if type(safeTeleportTo) == "function" then
+                safeTeleportTo(dropPos)
+            else
+                char:PivotTo(CFrame.new(dropPos))
+                clearRagdollPhysics()
+            end
             task.wait(0.1)
         end
 
@@ -2613,8 +2667,12 @@ do
                 lastFire = os.clock()
                 local curHRP = getHRP()
                 if curHRP and (curHRP.Position - regrabEgg.Position).Magnitude > 6 and LocalPlayer.Character then
-                    LocalPlayer.Character:PivotTo(CFrame.new(regrabEgg.Position + Vector3.new(0, 1.8, 0)))
-                    clearRagdollPhysics()
+                    if type(safeTeleportTo) == "function" then
+                        safeTeleportTo(regrabEgg.Position + Vector3.new(0, 1.8, 0))
+                    else
+                        LocalPlayer.Character:PivotTo(CFrame.new(regrabEgg.Position + Vector3.new(0, 1.8, 0)))
+                        clearRagdollPhysics()
+                    end
                 end
                 fireEggProximityPrompt(regrabEgg)
             end
@@ -2687,6 +2745,9 @@ do
                     local safeGatePos = Vector3.new(gx - 10, gy, gz)
                     if type(fastGlideTo) == "function" then
                         fastGlideTo(safeGatePos, glideSpd, checkDeposited)
+                    elseif type(safeTeleportTo) == "function" then
+                        safeTeleportTo(safeGatePos)
+                        task.wait(0.05)
                     else
                         char:PivotTo(CFrame.new(safeGatePos))
                         task.wait(0.05)
@@ -2696,6 +2757,8 @@ do
                     local plotPos = getPlotTargetPos()
                     if type(fastGlideTo) == "function" then
                         fastGlideTo(plotPos + Vector3.new(0, 1.8, 0), glideSpd, checkDeposited)
+                    elseif type(safeTeleportTo) == "function" then
+                        safeTeleportTo(plotPos + Vector3.new(0, 1.8, 0))
                     else
                         char:PivotTo(CFrame.new(plotPos + Vector3.new(0, 1.8, 0)))
                     end
@@ -2703,7 +2766,7 @@ do
             end
         else
             if hrp.Position.X > (gx + 12) then
-                local arenaGatePos = Vector3.new(gx + 10, 78.5, gz)
+                local arenaGatePos = Vector3.new(gx + 10, gy, gz)
                 fastGlideTo(arenaGatePos, glideSpd, checkDeposited)
             end
 
@@ -2917,8 +2980,12 @@ do
                     lastFire = os.clock()
                     local hrpNow = getHRP()
                     if hrpNow and (hrpNow.Position - egg.Position).Magnitude > 8 and LocalPlayer.Character then
-                        LocalPlayer.Character:PivotTo(CFrame.new(egg.Position + Vector3.new(0, 1.8, 0)))
-                        clearRagdollPhysics()
+                        if type(safeTeleportTo) == "function" then
+                            safeTeleportTo(egg.Position + Vector3.new(0, 1.8, 0))
+                        else
+                            LocalPlayer.Character:PivotTo(CFrame.new(egg.Position + Vector3.new(0, 1.8, 0)))
+                            clearRagdollPhysics()
+                        end
                     end
                     fireEggProximityPrompt(egg)
                 end
@@ -2931,8 +2998,12 @@ do
         local targetPos = targetEgg.Position + Vector3.new(0, 1.8, 0)
         char = LocalPlayer.Character
         if char and not isAborted() then
-            char:PivotTo(CFrame.new(targetPos))
-            clearRagdollPhysics()
+            if type(safeTeleportTo) == "function" then
+                safeTeleportTo(targetPos)
+            else
+                char:PivotTo(CFrame.new(targetPos))
+                clearRagdollPhysics()
+            end
             task.wait(0.05)
         end
 
@@ -2978,7 +3049,7 @@ do
                 fastGlideTo(safeGate, glideSpd, isAborted)
             end
             if isAborted() then return false end
-            local arenaGate = Vector3.new(gx + 10, 78.5, gz)
+            local arenaGate = Vector3.new(gx + 10, 68.5, gz)
             fastGlideTo(arenaGate, glideSpd, isAborted)
             if isAborted() then return false end
         end
