@@ -79,19 +79,52 @@ local LocalPlayer = Players.LocalPlayer
 
 local function disarmMovementAnticheat()
     pcall(function() Workspace:SetAttribute("ClientObbyAntiTp", false) end)
+    Workspace:GetAttributeChangedSignal("ClientObbyAntiTp"):Connect(function()
+        if LhEnv.LH_SAE_Running and Workspace:GetAttribute("ClientObbyAntiTp") ~= false then
+            pcall(function() Workspace:SetAttribute("ClientObbyAntiTp", false) end)
+        end
+    end)
+
     local function secureChar(char)
         task.spawn(function()
             local hrp = char:WaitForChild("HumanoidRootPart", 10)
-            if hrp then pcall(function() hrp:SetAttribute("KillPartIgnore", true) end) end
+            if hrp then
+                pcall(function()
+                    hrp:SetAttribute("KillPartIgnore", true)
+                    hrp.RootPriority = 127
+                end)
+            end
             local hum = char:WaitForChild("Humanoid", 10)
-            if hum then pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false) end) end
+            if hum then
+                pcall(function()
+                    hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+                    hum.BreakJointsOnDeath = false
+                end)
+            end
         end)
     end
     if LocalPlayer.Character then secureChar(LocalPlayer.Character) end
     LocalPlayer.CharacterAdded:Connect(secureChar)
-    Workspace:GetAttributeChangedSignal("ClientObbyAntiTp"):Connect(function()
-        if LhEnv.LH_SAE_Running and Workspace:GetAttribute("ClientObbyAntiTp") ~= false then
-            pcall(function() Workspace:SetAttribute("ClientObbyAntiTp", false) end)
+
+    task.defer(function()
+        local ok, conns = pcall(getconnections, RunService.Heartbeat)
+        if not ok or type(conns) ~= "table" then return end
+        for _, con in ipairs(conns) do
+            local fn = con.Function
+            if fn and type(fn) == "function" then
+                local src = debug.info(fn, "s") or ""
+                local name = debug.info(fn, "n") or ""
+                if src:find("ObbyAntiTPClientController") or name == "check" then
+                    pcall(function() con:Disconnect() end)
+                    pcall(function() con.Enabled = false end)
+                    pcall(function() debug.setupvalue(fn, 12, math.huge) end)
+                    pcall(function() debug.setupvalue(fn, 3, true) end)
+                end
+                if src:find("Volume") or name == "monitorDeletedVolumes" then
+                    pcall(function() con:Disconnect() end)
+                    pcall(function() con.Enabled = false end)
+                end
+            end
         end
     end)
 
@@ -674,6 +707,13 @@ local function setGuardStrikeBlocked(blocked)
         originalForestStrike = nil
     end
 end
+
+if GuardRemotes and GuardRemotes.GuardPatrol and GuardRemotes.GuardPatrol.ForestStrike then
+    originalForestStrike = GuardRemotes.GuardPatrol.ForestStrike
+    GuardRemotes.GuardPatrol.ForestStrike = { FireServer = function() end }
+    strikeBlocked = true
+end
+
 
 local PlotsFolder = Workspace:FindFirstChild("Plots")
 
@@ -2510,11 +2550,23 @@ do
         local targetY = math.clamp(targetPos.Y, 67.5, 200)
         local safePos = Vector3.new(targetPos.X, targetY, targetPos.Z)
 
+        pcall(function() Workspace:SetAttribute("ClientObbyAntiTp", false) end)
         pcall(function() hrp:SetAttribute("KillPartIgnore", true) end)
+        pcall(function() hrp.RootPriority = 127 end)
+
+        local restoredCollide = {}
+        pcall(function()
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") and part ~= hrp and part.CanCollide then
+                    part.CanCollide = false
+                    table.insert(restoredCollide, part)
+                end
+            end
+        end)
 
         local disabledConns = {}
         if type(getconnections) == "function" then
-            local okConns, conns = pcall(getconnections, RunService.PostSimulation)
+            local okConns, conns = pcall(getconnections, RunService.Heartbeat)
             if okConns and type(conns) == "table" then
                 for _, conn in ipairs(conns) do
                     if conn.Enabled and not conn.ForeignState then
@@ -2527,8 +2579,12 @@ do
             end
         end
 
+        hrp.AssemblyLinearVelocity = Vector3.zero
+        hrp.AssemblyAngularVelocity = Vector3.zero
+
         char:PivotTo(CFrame.new(safePos))
         clearRagdollPhysics()
+
         hrp.AssemblyLinearVelocity = Vector3.zero
         hrp.AssemblyAngularVelocity = Vector3.zero
 
@@ -2538,8 +2594,13 @@ do
             pcall(function() conn:Enable() end)
         end
 
+        for _, part in ipairs(restoredCollide) do
+            pcall(function() part.CanCollide = true end)
+        end
+
         return true
     end
+
 
     local function getCurrentPingMs()
         local ok, pingVal = pcall(function()
