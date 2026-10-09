@@ -784,131 +784,175 @@ local function notify(title, content)
         WindUI:Notify({ Title = title, Content = content, Duration = 3, Icon = "solar:check-circle-bold" })
     end)
 end
+local function deliverCarriedEgg(carriedUid)
+    local char = LocalPlayer.Character
+    if not char then return false end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return false end
+
+    local doorstepPos, insideSafePos, gx = getSafeZoneDoorstep()
+
+    if hrp.Position.X < (gx - 2) then
+        if Config.debugMode then print("[LH] Already inside safe zone") end
+    else
+        if Config.debugMode then print("[LH] Fast return to doorstep, speed:", Config.fastSpeed) end
+        notify("Auto Steal", "Returning to safe zone doorstep...")
+        local okDoorstep = tweenAndWait(doorstepPos, Config.fastSpeed)
+        if not okDoorstep then return false end
+
+        hrp = char:FindFirstChild("HumanoidRootPart")
+        if hrp then
+            hrp.CFrame = CFrame.new(doorstepPos)
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+            hrp.Anchored = true
+        end
+        notify("Auto Steal", "Syncing position with server...")
+        task.wait(Config.settleDelay or 0.35)
+
+        notify("Auto Steal", "Dropping egg at boundary...")
+        local dropDeadline = os.clock() + 2.0
+        while getCarryState() and os.clock() < dropDeadline do
+            dropEgg()
+            task.wait(0.08)
+        end
+        task.wait(0.12)
+
+        if hrp and hrp.Parent then
+            hrp.Anchored = false
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.AssemblyAngularVelocity = Vector3.zero
+        end
+
+        notify("Auto Steal", "Re-grabbing egg...")
+        local reGrabbed, newUid = regrabDoorstepEgg(carriedUid, doorstepPos, Config.regrabTimeout)
+        if not reGrabbed then
+            notify("Auto Steal", "Failed to re-grab egg at doorstep")
+            task.wait(0.5)
+            return false
+        end
+        carriedUid = newUid or carriedUid
+
+        notify("Auto Steal", "Crossing safe zone boundary...")
+        local okCross = tweenAndWait(insideSafePos, Config.adaptiveSpeed)
+        if not okCross then return false end
+
+        task.wait(0.15)
+    end
+
+    if Config.autoPlace and carriedUid then
+        local plotPos = getPlotPosition()
+        if plotPos then
+            notify("Auto Steal", "Delivering to plot...")
+            local targetPos = plotPos + Vector3.new(0, 3, 0)
+            local placeCFrame = CFrame.new(targetPos)
+            task.wait(0.15)
+            tweenAndWait(targetPos, Config.fastSpeed)
+            task.wait(0.15)
+            placeEgg(carriedUid, placeCFrame)
+            task.wait(0.2)
+        end
+    end
+
+    notify("Auto Steal", "Egg delivered safely!")
+    return true
+end
 
 -- Runs one steal attempt: find egg -> tween -> grab -> deliver.
 local function singleStealIteration()
     local char = LocalPlayer.Character
     if not char or not char:FindFirstChild("HumanoidRootPart") then
-        task.wait(1)
+        task.wait(0.5)
         return
     end
 
     local carrying, carriedUid = getCarryState()
     if carrying then
-        local doorstepPos, insideSafePos, gx = getSafeZoneDoorstep()
-        local hrp = char:FindFirstChild("HumanoidRootPart")
-        if not hrp then return end
-
-        if hrp.Position.X < (gx - 2) then
-            if Config.debugMode then print("[LH] Already inside safe zone") end
-        else
-            if Config.debugMode then print("[LH] Fast return to doorstep, speed:", Config.fastSpeed) end
-            notify("Auto Steal", "Returning to safe zone doorstep...")
-            local okDoorstep = tweenAndWait(doorstepPos, Config.fastSpeed)
-            if not okDoorstep then return end
-
-            hrp = char:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                hrp.CFrame = CFrame.new(doorstepPos)
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
-                hrp.Anchored = true
-            end
-            notify("Auto Steal", "Syncing position with server...")
-            task.wait(Config.settleDelay or 0.35)
-
-            notify("Auto Steal", "Dropping egg at boundary...")
-            local dropDeadline = os.clock() + 2.0
-            while getCarryState() and os.clock() < dropDeadline do
-                dropEgg()
-                task.wait(0.1)
-            end
-            task.wait(0.15)
-
-            if hrp and hrp.Parent then
-                hrp.Anchored = false
-                hrp.AssemblyLinearVelocity = Vector3.zero
-                hrp.AssemblyAngularVelocity = Vector3.zero
-            end
-
-            notify("Auto Steal", "Re-grabbing egg...")
-            local reGrabbed, newUid = regrabDoorstepEgg(carriedUid, doorstepPos, Config.regrabTimeout)
-            if not reGrabbed then
-                notify("Auto Steal", "Failed to re-grab egg at doorstep")
-                task.wait(0.5)
-                return
-            end
-            carriedUid = newUid or carriedUid
-
-            notify("Auto Steal", "Crossing safe zone boundary...")
-            local okCross = tweenAndWait(insideSafePos, Config.adaptiveSpeed)
-            if not okCross then return end
-
-            task.wait(0.2)
-        end
-
-        if Config.autoPlace and carriedUid then
-            local plotPos = getPlotPosition()
-            if plotPos then
-                notify("Auto Steal", "Delivering to plot...")
-                local targetPos = plotPos + Vector3.new(0, 3, 0)
-                local placeCFrame = CFrame.new(targetPos)
-                task.wait(0.2)
-                tweenAndWait(targetPos, Config.fastSpeed)
-                task.wait(0.2)
-                placeEgg(carriedUid, placeCFrame)
-                task.wait(0.3)
-            end
-        end
-
-        notify("Auto Steal", "Egg delivered safely!")
-    else
-        local egg = findBestEgg()
-        if not egg then
-            if Config.debugMode then
-                print(string.format("[LH] No eggs found (total=%d, filtered=%d), waiting...",
-                    lastStats.total, lastStats.filtered))
-            end
-            task.wait(2)
-            return
-        end
-
-        local eggPos = egg.pos
-        if not eggPos then
-            task.wait(1)
-            return
-        end
-
-        unthrottleSpeed()
-
-        if Config.debugMode then
-            print(string.format("[LH] Targeting egg: uid=%s area=%s rarity=%s(rank=%d) dist=%.1f",
-                egg.uid, egg.areaId, egg.rarityId or "?", egg.rarityRank,
-                (eggPos - char.HumanoidRootPart.Position).Magnitude))
-        end
-        notify("Auto Steal", string.format("Stealing: %s (%s)", egg.assetCategory, egg.areaId))
-
-        local ok = tweenAndWait(eggPos, Config.adaptiveSpeed)
-        if not ok then return end
-
-        task.wait(0.3)
-
-        local success = carryEgg(egg.uid)
-        task.wait(0.4)
-
-        local carrying2, _ = getCarryState()
-        if not carrying2 and egg.prompt then
-            if Config.debugMode then print("[LH] Trying fireproximityprompt fallback") end
-            pcall(function() egg.prompt.Enabled = true end)
-            task.wait(0.1)
-            if fireproximityprompt then
-                pcall(fireproximityprompt, egg.prompt)
-            end
-            task.wait(1.4)
-        end
+        deliverCarriedEgg(carriedUid)
+        return
     end
 
-    task.wait(0.3)
+    local egg = findBestEgg()
+    if not egg then
+        if Config.debugMode then
+            print(string.format("[LH] No eggs found (total=%d, filtered=%d), waiting...",
+                lastStats.total, lastStats.filtered))
+        end
+        task.wait(1.5)
+        return
+    end
+
+    local eggPos = egg.pos
+    if not eggPos then
+        task.wait(0.5)
+        return
+    end
+
+    unthrottleSpeed()
+
+    if Config.debugMode then
+        print(string.format("[LH] Targeting egg: uid=%s area=%s rarity=%s(rank=%d) dist=%.1f",
+            egg.uid, egg.areaId, egg.rarityId or "?", egg.rarityRank,
+            (eggPos - char.HumanoidRootPart.Position).Magnitude))
+    end
+    notify("Auto Steal", string.format("Stealing: %s (%s)", egg.assetCategory, egg.areaId))
+
+    local ok = tweenAndWait(eggPos, Config.adaptiveSpeed)
+    if not ok then return end
+
+    -- Optimize proximity prompt for instant activation
+    local prompt = egg.prompt
+    if prompt then
+        pcall(function()
+            prompt.Enabled = true
+            prompt.RequiresLineOfSight = false
+            prompt.MaxActivationDistance = 50
+            if type(setproximitypromptduration) == "function" then
+                setproximitypromptduration(prompt, 0)
+            else
+                prompt.HoldDuration = 0
+            end
+        end)
+    end
+
+    -- Trigger both remote and prompt immediately
+    carryEgg(egg.uid)
+    if prompt and fireproximityprompt then
+        pcall(fireproximityprompt, prompt)
+    end
+
+    -- Reactive acquisition check: poll every 0.03s instead of hardcoded wait
+    local grabDeadline = os.clock() + 2.5
+    local acquired = false
+    local acquiredUid = egg.uid
+    local lastRetry = os.clock()
+
+    while os.clock() < grabDeadline do
+        local isCarrying, curUid = getCarryState()
+        if isCarrying then
+            acquired = true
+            acquiredUid = curUid or egg.uid
+            break
+        end
+
+        if os.clock() - lastRetry >= 0.25 then
+            lastRetry = os.clock()
+            carryEgg(egg.uid)
+            if prompt and fireproximityprompt then
+                pcall(fireproximityprompt, prompt)
+            end
+        end
+
+        task.wait(0.03)
+    end
+
+    -- Immediately proceed to return as soon as the egg is acquired
+    if acquired then
+        if Config.debugMode then print("[LH] Egg acquired instantly, initiating return") end
+        deliverCarriedEgg(acquiredUid)
+    else
+        if Config.debugMode then print("[LH] Failed to acquire egg within timeout") end
+    end
 end
 
 local function autoStealCycle()
