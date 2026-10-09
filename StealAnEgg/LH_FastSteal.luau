@@ -126,9 +126,9 @@ initRemotes()
 -- ======================= STATE =======================
 
 local Config = {
-    autoSteal        = true,
+    autoSteal        = false,
     adaptiveSpeed    = 400,
-    fastSpeed        = 800,
+    fastSpeed        = 8000,
     settleDelay      = 0.35,
     regrabTimeout    = 3.0,
     autoPlace        = true,
@@ -304,6 +304,9 @@ local function tweenTo(targetPos, speed, onDone)
 
     local finished = false
     local conn
+    local lookDir = (targetPos - startPos)
+    local lookUnit = lookDir.Magnitude > 0.1 and lookDir.Unit or Vector3.new(0, 0, 1)
+
     local function cleanup()
         for _, p in ipairs(parts) do
             if p and p.Parent then p.CanCollide = true end
@@ -316,6 +319,7 @@ local function tweenTo(targetPos, speed, onDone)
         end
         local hrp2 = c and c:FindFirstChild("HumanoidRootPart")
         if hrp2 then
+            hrp2.CFrame = CFrame.new(targetPos, targetPos + lookUnit)
             hrp2.AssemblyLinearVelocity = Vector3.zero
             hrp2.AssemblyAngularVelocity = Vector3.zero
         end
@@ -334,24 +338,23 @@ local function tweenTo(targetPos, speed, onDone)
 
         local elapsed = os.clock() - startTime
         local alpha = math.clamp(elapsed / duration, 0, 1)
-        local newPos = startPos:Lerp(targetPos, alpha)
-
-        local lookDir = (targetPos - startPos)
-        if lookDir.Magnitude > 0.1 then
-            hrp2.CFrame = CFrame.new(newPos, newPos + lookDir.Unit)
-            hrp2.AssemblyLinearVelocity = Vector3.new(lookDir.Unit.X * speed, 0, lookDir.Unit.Z * speed)
-        else
-            hrp2.CFrame = CFrame.new(newPos)
-            hrp2.AssemblyLinearVelocity = Vector3.zero
-        end
 
         if alpha >= 1 then
             finished = true
             conn:Disconnect()
+            hrp2.CFrame = CFrame.new(targetPos, targetPos + lookUnit)
+            hrp2.AssemblyLinearVelocity = Vector3.zero
+            hrp2.AssemblyAngularVelocity = Vector3.zero
             cleanup()
             currentTween = nil
             if onDone then onDone(true) end
+            return
         end
+
+        local newPos = startPos:Lerp(targetPos, alpha)
+        hrp2.CFrame = CFrame.new(newPos, newPos + lookUnit)
+        hrp2.AssemblyLinearVelocity = Vector3.zero
+        hrp2.AssemblyAngularVelocity = Vector3.zero
     end)
 
     currentTween = { conn = conn, cleanup = cleanup }
@@ -806,8 +809,10 @@ local function singleStealIteration()
 
             hrp = char:FindFirstChild("HumanoidRootPart")
             if hrp then
+                hrp.CFrame = CFrame.new(doorstepPos)
                 hrp.AssemblyLinearVelocity = Vector3.zero
                 hrp.AssemblyAngularVelocity = Vector3.zero
+                hrp.Anchored = true
             end
             notify("Auto Steal", "Syncing position with server...")
             task.wait(Config.settleDelay or 0.35)
@@ -819,6 +824,12 @@ local function singleStealIteration()
                 task.wait(0.1)
             end
             task.wait(0.15)
+
+            if hrp and hrp.Parent then
+                hrp.Anchored = false
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.AssemblyAngularVelocity = Vector3.zero
+            end
 
             notify("Auto Steal", "Re-grabbing egg...")
             local reGrabbed, newUid = regrabDoorstepEgg(carriedUid, doorstepPos, Config.regrabTimeout)
@@ -929,7 +940,7 @@ local MainTab = Window:Tab({ Title = "Main", Icon = "solar:play-bold" })
 MainTab:Toggle({
     Title = "Auto Steal",
     Desc  = "Automatically find, grab, and deliver eggs",
-    Value = true,
+    Value = false,
     Flag  = "auto_steal",
     Callback = function(state)
         Config.autoSteal = state
@@ -1153,8 +1164,8 @@ SettingsTab:Slider({
 SettingsTab:Slider({
     Title = "Fast Speed (return)",
     Desc  = "Tween speed returning to safe zone doorstep (studs/s)",
-    Value = { Min = 200, Max = 2000, Default = 800 },
-    Step = 50,
+    Value = { Min = 200, Max = 20000, Default = 8000 },
+    Step = 100,
     Flag = "fast_speed",
     Callback = function(v)
         Config.fastSpeed = v
@@ -1296,5 +1307,7 @@ task.spawn(function()
 end)
 
 -- ===== Initialize =====
-notify("Linkhive v2", "Steal An Egg loaded. Auto-steal starting...")
-task.spawn(autoStealCycle)
+notify("Linkhive v2", "Steal An Egg loaded. Ready.")
+if Config.autoSteal then
+    task.spawn(autoStealCycle)
+end
