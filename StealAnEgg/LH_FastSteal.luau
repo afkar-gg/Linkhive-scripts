@@ -129,7 +129,7 @@ local Config = {
     autoSteal        = false,
     adaptiveSpeed    = 400,
     fastSpeed        = 8000,
-    settleDelay      = 0.35,
+    settleDelay      = 0.45,
     regrabTimeout    = 3.0,
     autoPlace        = true,
     debugMode        = false,
@@ -663,26 +663,89 @@ local function regrabDoorstepEgg(targetUid, doorstepPos, timeout)
             break
         end
 
-        if targetUid then
-            carryEgg(targetUid)
-        end
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local droppedEggPos = nil
+        local bestEggUid = nil
 
         local snap = getFieldSnapshot()
         if snap and snap.Records then
+            local closestDist = math.huge
             for _, r in ipairs(snap.Records) do
                 if r.State == "Dropped" and r.Uid then
-                    carryEgg(r.Uid)
+                    local pos = nil
+                    if typeof(r.BottomCFrame) == "CFrame" then
+                        pos = r.BottomCFrame.Position
+                    elseif typeof(r.BoundsCFrame) == "CFrame" then
+                        pos = r.BoundsCFrame.Position
+                    end
+
+                    if r.Uid == targetUid and pos then
+                        droppedEggPos = pos
+                        bestEggUid = r.Uid
+                        break
+                    elseif pos then
+                        local d = (pos - doorstepPos).Magnitude
+                        if d < closestDist and d < 120 then
+                            closestDist = d
+                            droppedEggPos = pos
+                            bestEggUid = r.Uid
+                        end
+                    end
                 end
             end
         end
 
-        if fireproximityprompt then
+        if not droppedEggPos then
+            local closestDist = math.huge
             for _, d in ipairs(Workspace:GetChildren()) do
                 if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
-                    if (d.Position - doorstepPos).Magnitude < 25 then
+                    local dist = (d.Position - doorstepPos).Magnitude
+                    if dist < closestDist and dist < 120 then
+                        local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
+                        if pp and pp.Name == "CarryAreaEgg" then
+                            closestDist = dist
+                            droppedEggPos = d.Position
+                        end
+                    end
+                end
+            end
+        end
+
+        if hrp and droppedEggPos then
+            local distToEgg = (droppedEggPos - hrp.Position).Magnitude
+            if distToEgg > 3 then
+                tweenAndWait(droppedEggPos, math.clamp(Config.fastSpeed, 400, 1200))
+                if hrp and hrp.Parent then
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                    hrp.AssemblyAngularVelocity = Vector3.zero
+                end
+            end
+        end
+
+        if bestEggUid then
+            carryEgg(bestEggUid)
+        elseif targetUid then
+            carryEgg(targetUid)
+        end
+
+        if fireproximityprompt then
+            local checkPos = droppedEggPos or doorstepPos
+            for _, d in ipairs(Workspace:GetChildren()) do
+                if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
+                    if (d.Position - checkPos).Magnitude < 30 then
                         local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
                         if pp then
-                            pcall(function() pp.Enabled = true end)
+                            pcall(function()
+                                pp.Enabled = true
+                                pp.RequiresLineOfSight = false
+                                pp.MaxActivationDistance = 50
+                                if type(setproximitypromptduration) == "function" then
+                                    setproximitypromptduration(pp, 0)
+                                else
+                                    pp.HoldDuration = 0
+                                end
+                            end)
                             pcall(fireproximityprompt, pp)
                         end
                     end
@@ -690,7 +753,7 @@ local function regrabDoorstepEgg(targetUid, doorstepPos, timeout)
             end
         end
 
-        task.wait(0.12)
+        task.wait(0.08)
     end
 
     return reCarried, newUid
@@ -800,28 +863,40 @@ local function deliverCarriedEgg(carriedUid)
         local okDoorstep = tweenAndWait(doorstepPos, Config.fastSpeed)
         if not okDoorstep then return false end
 
-        hrp = char:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            hrp.CFrame = CFrame.new(doorstepPos)
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.AssemblyAngularVelocity = Vector3.zero
-            hrp.Anchored = true
-        end
         notify("Auto Steal", "Syncing position with server...")
-        task.wait(Config.settleDelay or 0.35)
+        local syncStart = os.clock()
+        local syncDuration = Config.settleDelay or 0.45
+        while (os.clock() - syncStart) < syncDuration do
+            local c = LocalPlayer.Character
+            local h = c and c:FindFirstChild("HumanoidRootPart")
+            if h then
+                h.CFrame = CFrame.new(doorstepPos)
+                h.AssemblyLinearVelocity = Vector3.zero
+                h.AssemblyAngularVelocity = Vector3.zero
+            end
+            RunService.Heartbeat:Wait()
+        end
 
         notify("Auto Steal", "Dropping egg at boundary...")
         local dropDeadline = os.clock() + 2.0
         while getCarryState() and os.clock() < dropDeadline do
+            local c = LocalPlayer.Character
+            local h = c and c:FindFirstChild("HumanoidRootPart")
+            if h then
+                h.CFrame = CFrame.new(doorstepPos)
+                h.AssemblyLinearVelocity = Vector3.zero
+                h.AssemblyAngularVelocity = Vector3.zero
+            end
             dropEgg()
             task.wait(0.08)
         end
         task.wait(0.12)
 
-        if hrp and hrp.Parent then
-            hrp.Anchored = false
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.AssemblyAngularVelocity = Vector3.zero
+        local c = LocalPlayer.Character
+        local h = c and c:FindFirstChild("HumanoidRootPart")
+        if h then
+            h.AssemblyLinearVelocity = Vector3.zero
+            h.AssemblyAngularVelocity = Vector3.zero
         end
 
         notify("Auto Steal", "Re-grabbing egg...")
@@ -1219,7 +1294,7 @@ SettingsTab:Slider({
 SettingsTab:Slider({
     Title = "Doorstep Settle Delay",
     Desc  = "Seconds to wait at doorstep for server position sync",
-    Value = { Min = 0.15, Max = 1.0, Default = 0.35 },
+    Value = { Min = 0.15, Max = 1.2, Default = 0.45 },
     Step = 0.05,
     Flag = "settle_delay",
     Callback = function(v)
