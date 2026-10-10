@@ -280,6 +280,20 @@ end
 local characterDied = false
 local autoStealToggleRef = nil   -- forward decl, captured at UI section below
 
+local function cancelTween()
+    if currentTween then
+        if currentTween.conn then
+            pcall(function() currentTween.conn:Disconnect() end)
+            currentTween.conn = nil
+        end
+        if currentTween.cleanup then
+            pcall(currentTween.cleanup)
+            currentTween.cleanup = nil
+        end
+    end
+    currentTween = nil
+end
+
 local function onCharacterDeath()
     characterDied = true
     cancelTween()
@@ -412,6 +426,7 @@ local function tweenTo(targetPos, speed, onDone)
             finished = true
             conn:Disconnect()
             cleanup()
+            currentTween = nil
             if onDone then onDone(false) end
             return
         end
@@ -427,6 +442,7 @@ local function tweenTo(targetPos, speed, onDone)
                 finished = true
                 conn:Disconnect()
                 cleanup()
+                currentTween = nil
                 if onDone then onDone(false) end
                 return
             end
