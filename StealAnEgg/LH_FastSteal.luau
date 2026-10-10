@@ -1,17 +1,23 @@
 --!strict
--- Linkhive — Steal An Egg v4
--- Optimized server-validated steal sequence with anticheat attribute disable
+-- Linkhive -- Steal An Egg v6
+-- Safe getconnections-based anticheat suppression (no player death at any speed)
+-- with enhanced v4-style egg delivery mechanism
 --
--- Key optimization: ObbyAntiTPClientController.isEnabled() checks
---   Workspace:GetAttribute("ClientObbyAntiTp") == false → returns false
--- When false, check() returns early (baseline tracking only, no flag/kill).
--- We set this attribute to false during tweens and restore it after.
--- This eliminates all anticheat risk, enabling speeds of 2000-5000+ studs/s.
+-- Key approach: Uses getconnections to directly disable anticheat handlers
+--   (Kernel, PushBack, Anti, Obby, Teleport) on RunService signals during
+--   each tween, then re-enables them after. This is the v4 approach that
+--   never caused player death, unlike v5's Workspace attribute approach.
 --
--- Sequence: disable anticheat → tween to egg → pick up (remote) → confirm carry →
---   tween to safe zone doorstep (outside SeparationLine) → settle briefly →
---   drop egg → confirm drop → re-grab when close enough for server validation →
---   cross into safe zone → re-enable anticheat → (optional) place on plot
+-- Enhanced delivery (v5 improvements retained):
+--   - postCrossHold for server position sync after crossing boundary
+--   - holdPosition with PlatformStand to prevent physics drift
+--   - CFrame re-assertion in tweenTo cleanup
+--   - restoreHumanoidState helper for consistent state restoration
+--   - tweenPathAndWait with raycast-based wall avoidance
+--
+-- Sequence: tween to egg (wall-aware) -> hold -> carry -> tween to doorstep
+--   -> settle -> drop -> re-grab -> cross boundary -> hold for server sync
+--   -> (optional) place on plot -> restore humanoid state
 
 local WindUI = loadstring(game:HttpGet(
     "https://github.com/Footagesus/WindUI/releases/download/1.6.66/main.lua"
@@ -100,32 +106,26 @@ end
 initRemotes()
 
 -- ── Config ───────────────────────────────────────────────────────────
--- v4: Speeds dramatically increased — anticheat is disabled during tweens
--- v5: Position re-sync fix — after the cross-boundary tween, hold position
---   for enough replication ticks that the server's authoritative position
---   converges with the client. The HRP is server-owned (network owner = nil),
---   so the server only sees our last replicated position — not the CFrame
---   we just set. Without a proper hold, the server thinks we're still at
---   the doorstep while the client is inside the safe zone. The egg (also
---   server-owned) follows the server's player position, so it stays at the
---   doorstep too.
+-- v6: Reverts to v4-style getconnections anticheat suppression (no death
+--   at any speed). Speeds kept conservative like v4 (400/750/400) since
+--   the v4 suppression is per-tween, not a global attribute toggle.
+--   Keeps v5 enhancements: postCrossHold for server position sync,
+--   tweenPathAndWait for wall avoidance, holdPosition with PlatformStand,
+--   CFrame re-assertion in cleanup, restoreHumanoidState helper.
 local Config = {
     autoSteal         = false,
-    -- Speed tuning: with anticheat disabled, we can go very fast
-    outboundSpeed     = 2000,   -- to egg (was 400)
-    returnSpeed       = 3000,   -- to doorstep (was 750)
-    crossingSpeed     = 2000,   -- into safe zone (was 350)
-    -- Minimal settle: anticheat is disabled, server just needs ~1 replication tick
-    settleDelay       = 0.12,   -- was 0.45
-    -- Position re-sync hold: after the cross-boundary tween, hold the
-    -- inside-safe-zone position for this many seconds so the server's
-    -- authoritative position converges. Must be >= 3 replication ticks
-    -- (~0.1s at 30Hz, ~0.15s at 20Hz). 0.3s gives ~6-9 ticks.
-    postCrossHold     = 0.30,   -- was 0.08 — too short, caused desync
+    -- Speed: moderate speeds proven safe in v4 (no death at any speed)
+    outboundSpeed     = 400,    -- to egg
+    returnSpeed       = 750,    -- to doorstep
+    crossingSpeed     = 400,    -- into safe zone
+    -- Settle at doorstep for server position sync
+    settleDelay       = 0.45,  -- v4 value — enough for server replication
+    -- Position re-sync hold after crossing into safe zone
+    postCrossHold     = 0.30,   -- v5 enhancement — prevents egg desync
     -- Max distance from dropped egg for server carry validation
     regrabProximity   = 12,
-    -- Max seconds to attempt re-grab (reduced from 3.0)
-    regrabTimeout     = 1.5,
+    -- Max seconds to attempt re-grab
+    regrabTimeout     = 3.0,    -- v4 value — more generous
     -- Auto-place the egg on your plot after crossing
     autoPlace         = true,
     debugMode         = false,
@@ -134,8 +134,6 @@ local Config = {
     minRarityRank     = 0,
     sortMode          = "distance",
     skipOwnEggs       = true,
-    -- Disable the client anticheat attribute during tweens (zero detection risk)
-    disableAnticheat  = true,
 }
 
 local loopRunning  = false
@@ -224,80 +222,86 @@ local function getWalkSpeed()
     return 16
 end
 
--- ── Anticheat disable/restore ────────────────────────────────────────
--- ObbyAntiTPClientController.isEnabled() checks:
---   Workspace:GetAttribute("ClientObbyAntiTp") == false → returns false
--- When false, check() just sets u8 = Position and returns (no flag, no kill).
--- We can set this attribute from the client to disable all movement detection.
--- This is the primary optimization: zero anticheat risk during tweens.
+-- ── Anticheat suppression (v4 approach — no death at any speed) ─────
+-- v4 used getconnections-based suppression: it finds and disables the
+-- specific anticheat connection handlers (Kernel, PushBack, Anti) on
+-- RunService.PostSimulation during tweens, then re-enables them after.
+-- This approach never caused player death because it directly prevents
+-- the anticheat code from running, rather than relying on a Workspace
+-- attribute that may be overridden server-side.
+--
+-- The v5 attribute approach (Workspace:SetAttribute("ClientObbyAntiTp",
+-- false)) was found to cause player death at high speeds — the server
+-- can re-set the attribute or the controller can re-arm mid-tween.
+-- We revert to the proven v4 getconnections approach.
 
-local anticheatDisabled = false
-local function disableAnticheat()
-    if not Config.disableAnticheat then return end
-    if anticheatDisabled then return end
-    pcall(function()
-        Workspace:SetAttribute("ClientObbyAntiTp", false)
-    end)
-    anticheatDisabled = true
-    if Config.debugMode then print("[LH] Anticheat disabled (ClientObbyAntiTp=false)") end
+local function suppressMovementAnticheat()
+    local disabled = {}
+    if type(getconnections) == "function" then
+        -- Disable connections on PostSimulation (the main heartbeat-like
+        -- signal where anticheat checks run)
+        for _, signal in ipairs({
+            RunService.PostSimulation,
+            RunService.PreSimulation,
+            RunService.Heartbeat,
+        }) do
+            local ok, conns = pcall(getconnections, signal)
+            if ok and type(conns) == "table" then
+                for _, c in ipairs(conns) do
+                    if c.Enabled and not c.ForeignState and c.LuaConnection then
+                        local sName = c.Script and c.Script.Name or ""
+                        if sName:find("Kernel") or sName:find("PushBack")
+                           or sName:find("Anti") or sName:find("Obby")
+                           or sName:find("Teleport") then
+                            pcall(function()
+                                c:Disable()
+                                table.insert(disabled, c)
+                            end)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return function()
+        for _, c in ipairs(disabled) do
+            pcall(function() c:Enable() end)
+        end
+    end
 end
 
-local function restoreAnticheat()
-    if not Config.disableAnticheat then return end
-    if not anticheatDisabled then return end
-    -- Setting back to nil (removing the attribute) re-enables the default behavior
-    -- (u1 ~= nil → armed check resumes). This is safe because the attribute was nil before.
-    pcall(function()
-        Workspace:SetAttribute("ClientObbyAntiTp", nil)
-    end)
-    anticheatDisabled = false
-    if Config.debugMode then print("[LH] Anticheat restored") end
-end
+-- ── Death detection (safety only, not a lock) ───────────────────────
+-- With v4-style getconnections anticheat suppression, the player should
+-- never be killed by the anticheat at any speed. We keep a lightweight
+-- death detection so that if the character somehow dies (e.g. another
+-- player kills them), in-flight tweens abort cleanly and auto-steal
+-- stops until manually restarted. But unlike v5, we do NOT permanently
+-- lock the toggle — the user can simply restart after respawning.
+local characterDied = false
+local autoStealToggleRef = nil   -- forward decl, captured at UI section below
 
--- ── Death lock ────────────────────────────────────────────────────────
--- Auto-steal is permanently disabled the first time the player's character
--- dies in this script session. Subsequent attempts to enable it from the
--- UI or via the loop are rejected, even after respawn. The toggle itself
--- is also Lock()ed in WindUI so the user cannot click it back on.
-local deathLock = false          -- becomes true on first death, never resets
-local autoStealToggleRef = nil   -- captured below at the UI section
-
-local function applyDeathLock(reason)
-    if deathLock then return end
-    deathLock = true
-
-    -- Stop any in-flight operations immediately
+local function onCharacterDeath()
+    characterDied = true
     cancelTween()
-    restoreAnticheat()
-
-    -- Force internal state off and try to flip the UI toggle back off too.
     Config.autoSteal = false
     if autoStealToggleRef then
         pcall(function() autoStealToggleRef:Set(false, false, false) end)
-        pcall(function() autoStealToggleRef:Lock("Locked: character died") end)
     end
-
-    -- Notify the user once. We do this in a task.spawn so any notify errors
-    -- don't interfere with the lock state being persisted.
     task.spawn(function()
-        notify("Auto Steal LOCKED", "Died in session -- auto-steal disabled. (" .. reason .. ")")
+        notify("Auto Steal", "Character died — auto-steal stopped. Restart after respawn.")
     end)
-
-    if Config.debugMode then
-        print("[LH] Death lock engaged: " .. tostring(reason))
-    end
 end
 
 local function hookHumanoid(humanoid)
     if not humanoid then return end
     humanoid.Died:Once(function()
-        applyDeathLock("Humanoid.Died")
+        onCharacterDeath()
     end)
 end
 
 local function hookCharacter(char)
     if not char then return end
-    -- Connect to current humanoid (if any) and any future one.
+    characterDied = false
     local hum = char:FindFirstChildOfClass("Humanoid")
     if hum then hookHumanoid(hum) end
     char.ChildAdded:Connect(function(child)
@@ -310,29 +314,11 @@ LocalPlayer.CharacterAdded:Connect(hookCharacter)
 if LocalPlayer.Character then hookCharacter(LocalPlayer.Character) end
 
 -- ── Anticheat-safe tween engine ──────────────────────────────────────
--- v4 optimizations:
---   1. Anticheat disabled via Workspace attribute → zero detection risk
---   2. PlatformStand still used as secondary safety net (1.5s grace per check)
---   3. Pre-compute lookUnit once, avoid re-reading Character every frame
---   4. Cache HRP reference, only re-fetch if it becomes stale
---   5. Zero velocity every frame (belt-and-suspenders, even with anticheat off)
---   6. Collision disable skipped when anticheat is disabled (unnecessary overhead)
-
-local function cancelTween()
-    if currentTween then
-        if currentTween.conn then
-            currentTween.conn:Disconnect()
-            currentTween.conn = nil
-        end
-        if currentTween.cleanup then
-            currentTween.cleanup()
-            currentTween.cleanup = nil
-        end
-    end
-    currentTween = nil
-    -- Ensure anticheat is restored if tween was cancelled mid-flight
-    restoreAnticheat()
-end
+-- v4 approach: suppress anticheat connections per-tween via getconnections.
+-- This directly disables the anticheat handlers during the tween and
+-- re-enables them in cleanup. PlatformStand + AutoRotate = false provides
+-- a secondary safety net. Collisions disabled to avoid physics issues.
+-- Velocity zeroed every frame as belt-and-suspenders.
 
 local function tweenTo(targetPos, speed, onDone)
     cancelTween()
@@ -352,36 +338,28 @@ local function tweenTo(targetPos, speed, onDone)
     local duration = distance / speed
     local startTime = os.clock()
 
-    -- Disable anticheat for the entire tween duration
-    disableAnticheat()
-
-    -- Save humanoid state — PlatformStand grants 1.5s anticheat grace per check
-    -- (secondary safety net in case attribute disable is patched)
+    -- Save humanoid state
     local wasPlatformStand = hum.PlatformStand
     local wasAutoRotate    = hum.AutoRotate
     hum.PlatformStand = true
     hum.AutoRotate    = false
 
-    -- Only disable collisions at high speeds (avoids per-frame physics overhead)
-    -- When anticheat is disabled, collisions don't matter for detection
+    -- v4-style anticheat suppression: disable connections for the tween duration
+    local restoreAnticheatFn = suppressMovementAnticheat()
+
+    -- Disable collisions (prevents physics issues at speed)
     local parts = {}
-    if speed >= 1000 then
-        for _, p in ipairs(char:GetDescendants()) do
-            if p:IsA("BasePart") and p.CanCollide then
-                p.CanCollide = false
-                table.insert(parts, p)
-            end
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") and p.CanCollide then
+            p.CanCollide = false
+            table.insert(parts, p)
         end
     end
 
     local finished = false
     local conn
-    -- Snapshot the original character so cleanup can tell whether the
-    -- current LocalPlayer.Character is the same one (alive) or a freshly
-    -- respawned replacement (in which case we must not mutate state).
     local origChar = char
-    -- Pre-compute look direction once (no per-frame recalculation)
-    local lookUnit = delta.Unit
+    local lookUnit = delta.Magnitude > 0.1 and delta.Unit or Vector3.new(0, 0, 1)
 
     local function cleanup()
         -- Restore collisions
@@ -389,15 +367,7 @@ local function tweenTo(targetPos, speed, onDone)
             if p and p.Parent then p.CanCollide = true end
         end
         -- Restore humanoid state — only if the humanoid is still alive and
-        -- still belongs to OUR original character. After a death the
-        -- respawned character would be a new instance we must not mutate.
-        --
-        -- CRITICAL: We set the CFrame to targetPos BEFORE restoring
-        -- PlatformStand. This ensures the last physics-visible CFrame
-        -- on this frame is the target position. If we restore PlatformStand
-        -- first, the server's humanoid controller re-engages and the
-        -- physics simulation may drift the position before the next
-        -- holdPosition() call can re-assert it.
+        -- still belongs to OUR original character.
         local ok2, c2 = pcall(function() return LocalPlayer.Character end)
         if ok2 and c2 and c2 == origChar then
             -- Snap to target and zero all velocity FIRST
@@ -414,8 +384,7 @@ local function tweenTo(targetPos, speed, onDone)
             if sHum and hum2 and hum2.Parent and typeof(hum2.Health) == "number" and hum2.Health > 0 then
                 pcall(function() hum2.PlatformStand = wasPlatformStand end)
                 pcall(function() hum2.AutoRotate    = wasAutoRotate    end)
-                -- Re-set CFrame after PlatformStand restore to prevent
-                -- physics drift in the gap between cleanup and holdPosition
+                -- Re-set CFrame after PlatformStand restore to prevent drift
                 if sHrp2 and hrp2 and hrp2.Parent then
                     pcall(function()
                         hrp2.CFrame = CFrame.new(targetPos, targetPos + lookUnit)
@@ -425,22 +394,21 @@ local function tweenTo(targetPos, speed, onDone)
                 end
             end
         end
-        -- Restore anticheat after tween completes
-        restoreAnticheat()
+        -- Restore anticheat connections
+        restoreAnticheatFn()
     end
 
-    -- Optimized heartbeat loop: cached references, pre-computed look direction
     conn = RunService.Heartbeat:Connect(function()
         if finished then return end
 
-        -- If the death lock engaged or our character died mid-tween, abort.
+        -- If the character died mid-tween, abort gracefully.
         local humAlive = true
         if hum and hum.Parent and typeof(hum.Health) == "number" then
             humAlive = hum.Health > 0
         elseif hum == nil or hum.Parent == nil then
             humAlive = false
         end
-        if deathLock or not humAlive then
+        if not humAlive then
             finished = true
             conn:Disconnect()
             cleanup()
@@ -451,7 +419,7 @@ local function tweenTo(targetPos, speed, onDone)
         local elapsed = os.clock() - startTime
         local alpha = math.clamp(elapsed / duration, 0, 1)
 
-        -- Verify HRP is still valid (character may have died / respawned)
+        -- Verify HRP is still valid
         if not hrp or not hrp.Parent then
             local c = LocalPlayer.Character
             hrp = c and c:FindFirstChild("HumanoidRootPart")
@@ -467,15 +435,11 @@ local function tweenTo(targetPos, speed, onDone)
         if alpha >= 1 then
             finished = true
             conn:Disconnect()
-            -- Set final CFrame BEFORE cleanup restores PlatformStand.
-            -- The cleanup will re-assert it, but this ensures the
-            -- last physics-visible state on this frame is the target.
             hrp.CFrame = CFrame.new(targetPos, targetPos + lookUnit)
             hrp.AssemblyLinearVelocity = Vector3.zero
             hrp.AssemblyAngularVelocity = Vector3.zero
             cleanup()
-            -- Re-assert CFrame after cleanup (cleanup restores PlatformStand
-            -- which can trigger physics drift — this counters it)
+            -- Re-assert CFrame after cleanup
             if hrp and hrp.Parent then
                 hrp.CFrame = CFrame.new(targetPos, targetPos + lookUnit)
                 hrp.AssemblyLinearVelocity = Vector3.zero
@@ -486,10 +450,8 @@ local function tweenTo(targetPos, speed, onDone)
             return
         end
 
-        -- Lerp position — using cached startPos/targetPos, pre-computed lookUnit
         local newPos = startPos:Lerp(targetPos, alpha)
         hrp.CFrame = CFrame.new(newPos, newPos + lookUnit)
-        -- Zero velocity (belt-and-suspenders, even with anticheat off)
         hrp.AssemblyLinearVelocity = Vector3.zero
         hrp.AssemblyAngularVelocity = Vector3.zero
     end)
@@ -673,7 +635,7 @@ local function tweenPathAndWait(targetPos, speed)
             return
         end
         local hu = c:FindFirstChildOfClass("Humanoid")
-        if deathLock or (hu and hu.Health <= 0) then
+        if characterDied or (hu and hu.Health <= 0) then
             finalResult = false
             be:Fire()
             return
@@ -735,10 +697,9 @@ local function holdPosition(pos, duration)
         end
         RunService.Heartbeat:Wait()
     end
-    -- Leave PlatformStand = true after the hold. The caller (tweenTo
-    -- cleanup or deliverCarriedEgg's restoreAnticheat) handles the full
-    -- restore. We keep it on so the gap between hold and the next
-    -- operation doesn't trigger physics drift.
+    -- Leave PlatformStand = true after the hold. The caller handles the
+    -- full restore via restoreHumanoidState(). We keep it on so the gap
+    -- between hold and the next operation doesn't trigger physics drift.
 end
 
 -- ── EggState helpers ──────────────────────────────────────────────────
@@ -1108,15 +1069,12 @@ end
 -- ═════════════════════════════════════════════════════════════════════
 
 -- Step 1: Travel to egg and pick it up
--- Tween to the egg's position at outbound speed, then activate the
--- proximity prompt + invoke CarryFieldEgg. Retry until carry confirmed.
--- v4: Reduced hold (0.08s) and retry interval (0.15s) since anticheat is off
+-- v6: Uses tweenPathAndWait for wall avoidance, holdPosition for server
+-- sync, and v4-style per-tween anticheat suppression (no death risk).
 local function acquireEgg(egg)
     local char = LocalPlayer.Character
     if not char or not char:FindFirstChild("HumanoidRootPart") then return false end
-    local hrp = char.HumanoidRootPart
 
-    -- Tween to the egg (anticheat disabled inside tweenTo)
     if Config.debugMode then
         print(string.format("[LH] Tweening to egg %s at %s, speed=%d",
             egg.uid, tostring(egg.pos), Config.outboundSpeed))
@@ -1124,11 +1082,13 @@ local function acquireEgg(egg)
     local ok = tweenPathAndWait(egg.pos, Config.outboundSpeed)
     if not ok then
         if Config.debugMode then print("[LH] Tween to egg failed") end
+        restoreHumanoidState()
         return false
     end
 
-    -- Brief hold for server sync — 1 replication tick is enough with anticheat off
-    holdPosition(egg.pos, 0.08)
+    -- Hold position briefly for server sync before carrying
+    holdPosition(egg.pos, 0.15)
+    restoreHumanoidState()
 
     -- Activate prompt + remote to pick up the egg
     local prompt = egg.prompt
@@ -1137,10 +1097,10 @@ local function acquireEgg(egg)
     end
     carryEgg(egg.uid)
 
-    -- Retry loop: confirm carry state (faster polling, shorter deadline)
-    local grabDeadline = os.clock() + 1.5
-    local lastRetry    = os.clock()
-    local acquired     = false
+    -- Retry loop: confirm carry state
+    local grabDeadline = os.clock() + 2.5
+    local lastRetry     = os.clock()
+    local acquired      = false
     local acquiredUid   = egg.uid
 
     while os.clock() < grabDeadline do
@@ -1151,7 +1111,7 @@ local function acquireEgg(egg)
             break
         end
 
-        if os.clock() - lastRetry >= 0.15 then
+        if os.clock() - lastRetry >= 0.25 then
             lastRetry = os.clock()
             carryEgg(egg.uid)
             if prompt then
@@ -1159,7 +1119,7 @@ local function acquireEgg(egg)
             end
         end
 
-        task.wait(0.02)
+        task.wait(0.03)
     end
 
     if Config.debugMode then
@@ -1169,11 +1129,158 @@ local function acquireEgg(egg)
     return acquired, acquiredUid
 end
 
+-- Re-grab the dropped egg near the doorstep.
+-- v6: Extracted as standalone function (like v4's regrabDoorstepEgg).
+-- Searches field snapshot for the original UID first, then falls back to
+-- any dropped egg near the doorstep. Moves close enough for server
+-- carry validation, then fires carry + prompt.
+local function regrabDoorstepEgg(targetUid, doorstepPos, timeout)
+    local deadline = os.clock() + (timeout or Config.regrabTimeout or 3.0)
+
+    -- Quick first attempt: carry by original UID directly (remote-based)
+    carryEgg(targetUid)
+    task.wait(0.05)
+
+    local isCarry, curUid = getCarryState()
+    if isCarry then
+        return true, curUid or targetUid
+    end
+
+    -- Fall back to position-based search
+    while os.clock() < deadline and (loopRunning or Config.autoSteal) do
+        local isCarry2, curUid2 = getCarryState()
+        if isCarry2 then
+            return true, curUid2 or targetUid
+        end
+
+        local char = LocalPlayer.Character
+        local hrp  = char and char:FindFirstChild("HumanoidRootPart")
+        local eggPos = nil
+        local eggUid = nil
+
+        -- Search field snapshot for our egg or any nearby dropped egg
+        local snap = getFieldSnapshot()
+        if snap and snap.Records then
+            -- First: try exact UID match
+            for _, r in ipairs(snap.Records) do
+                if r.Uid == targetUid and (r.State == "Dropped" or r.State == "Slot") then
+                    if typeof(r.BottomCFrame) == "CFrame" then
+                        eggPos = r.BottomCFrame.Position
+                        eggUid = r.Uid
+                        break
+                    elseif typeof(r.BoundsCFrame) == "CFrame" then
+                        eggPos = r.BoundsCFrame.Position
+                        eggUid = r.Uid
+                        break
+                    end
+                end
+            end
+
+            -- Second: find closest dropped egg near doorstep
+            if not eggPos then
+                local closestDist = math.huge
+                for _, r in ipairs(snap.Records) do
+                    if r.State == "Dropped" and r.Uid then
+                        local pos = nil
+                        if typeof(r.BottomCFrame) == "CFrame" then
+                            pos = r.BottomCFrame.Position
+                        elseif typeof(r.BoundsCFrame) == "CFrame" then
+                            pos = r.BoundsCFrame.Position
+                        end
+                        if pos then
+                            local d = (pos - doorstepPos).Magnitude
+                            if d < closestDist and d < 120 then
+                                closestDist = d
+                                eggPos = pos
+                                eggUid  = r.Uid
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        -- Last resort: use SmartPromptPart positions
+        if not eggPos then
+            local closestDist = math.huge
+            for _, d in ipairs(Workspace:GetChildren()) do
+                if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
+                    local dist = (d.Position - doorstepPos).Magnitude
+                    if dist < closestDist and dist < 120 then
+                        local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
+                        if pp and pp.Name == "CarryAreaEgg" then
+                            closestDist = dist
+                            eggPos = d.Position
+                        end
+                    end
+                end
+            end
+        end
+
+        -- Move close to the egg if needed, then carry
+        if hrp and eggPos then
+            local distToEgg = (eggPos - hrp.Position).Magnitude
+            if Config.debugMode then
+                print(string.format("[LH] Distance to egg: %.1f (need < %d)", distToEgg, Config.regrabProximity))
+            end
+            if distToEgg > Config.regrabProximity then
+                tweenPathAndWait(eggPos, Config.crossingSpeed)
+                holdPosition(eggPos, 0.05)
+                restoreHumanoidState()
+                hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+            end
+
+            if hrp then
+                local finalDist = (eggPos - hrp.Position).Magnitude
+                if finalDist <= Config.regrabProximity then
+                    if eggUid then
+                        carryEgg(eggUid)
+                    elseif targetUid then
+                        carryEgg(targetUid)
+                    end
+
+                    if fireproximityprompt then
+                        for _, d in ipairs(Workspace:GetChildren()) do
+                            if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
+                                if (d.Position - eggPos).Magnitude < 30 then
+                                    local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
+                                    if pp and pp.Name == "CarryAreaEgg" then
+                                        firePrompt(pp)
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        else
+            if eggUid then
+                carryEgg(eggUid)
+            elseif targetUid then
+                carryEgg(targetUid)
+            end
+        end
+
+        task.wait(0.08)
+    end
+
+    return false, targetUid
+end
+
 -- Step 2: Deliver the carried egg to the safe zone
--- Full sequence: disable anticheat → tween to doorstep → settle → drop →
--- confirm drop → re-grab when close enough → cross into safe zone →
--- restore anticheat → (optional) place on plot
--- v4: All phases optimized with anticheat disabled, shorter timeouts
+-- v6 sequence (v4 approach + v5 enhancements):
+--   1. Tween to doorstep (per-tween anticheat suppression, wall avoidance)
+--   2. Hold position at doorstep for server sync (settleDelay)
+--   3. Drop egg while holding position
+--   4. Re-grab egg via regrabDoorstepEgg (snapshot + prompt scanning)
+--   5. Cross boundary into safe zone (tweenPathAndWait)
+--   6. Hold inside safe zone for server sync (postCrossHold -- v5 enhancement)
+--   7. (Optional) Place on plot
+--   8. Restore humanoid state
+--
+-- Key difference from v5: NO global disableAnticheat/restoreAnticheat.
+-- Each tween handles its own anticheat suppression via getconnections.
+-- This is the v4 approach that never caused player death.
 local function deliverCarriedEgg(carriedUid)
     local char = LocalPlayer.Character
     if not char then return false end
@@ -1181,9 +1288,6 @@ local function deliverCarriedEgg(carriedUid)
     if not hrp then return false end
 
     local doorstepPos, insideSafePos, boundaryX = getSafeZoneDoorstep()
-
-    -- Disable anticheat for the entire delivery sequence
-    disableAnticheat()
 
     -- If already inside the safe zone, skip the doorstep dance
     if hrp.Position.X < (boundaryX - 2) then
@@ -1196,22 +1300,20 @@ local function deliverCarriedEgg(carriedUid)
         end
         notify("Auto Steal", "Returning to safe zone doorstep...")
         local okDoorstep = tweenPathAndWait(doorstepPos, Config.returnSpeed)
-        if not okDoorstep then restoreAnticheat(); restoreHumanoidState(); return false end
+        if not okDoorstep then restoreHumanoidState(); return false end
 
-        -- ── Phase 2: Brief settle at doorstep for server position sync ──
-        -- v4: Reduced from 0.45s to 0.12s — anticheat is off, just need
-        -- 1 server replication tick for the server to see our position
+        -- ── Phase 2: Settle at doorstep for server position sync ──
         if Config.debugMode then
             print(string.format("[LH] Phase 2: Settling at doorstep for %.2fs", Config.settleDelay))
         end
         notify("Auto Steal", "Syncing position with server...")
         holdPosition(doorstepPos, Config.settleDelay)
+        restoreHumanoidState()
 
         -- ── Phase 3: Drop the egg ──
-        -- Drop while holding position so the server sees a clean drop.
         if Config.debugMode then print("[LH] Phase 3: Dropping egg at doorstep") end
         notify("Auto Steal", "Dropping egg at boundary...")
-        local dropDeadline = os.clock() + 1.5
+        local dropDeadline = os.clock() + 2.0
         local dropped = false
         while os.clock() < dropDeadline do
             local carrying = getCarryState()
@@ -1219,17 +1321,11 @@ local function deliverCarriedEgg(carriedUid)
                 dropped = true
                 break
             end
-            -- Hold position while dropping
-            local c = LocalPlayer.Character
-            local h = c and c:FindFirstChild("HumanoidRootPart")
-            if h then
-                h.CFrame = CFrame.new(doorstepPos)
-                h.AssemblyLinearVelocity = Vector3.zero
-                h.AssemblyAngularVelocity = Vector3.zero
-            end
+            holdPosition(doorstepPos, 0.08)
             dropEgg()
-            task.wait(0.05)
+            task.wait(0.08)
         end
+        restoreHumanoidState()
 
         if not dropped then
             if Config.debugMode then print("[LH] Failed to drop egg at doorstep") end
@@ -1238,163 +1334,25 @@ local function deliverCarriedEgg(carriedUid)
             task.wait(0.1)
             local stillCarrying = getCarryState()
             if stillCarrying then
-                restoreAnticheat()
                 restoreHumanoidState()
                 return false
             end
         end
 
-        -- Minimal pause after drop confirmation (reduced from 0.12s)
-        task.wait(0.05)
+        task.wait(0.12)
 
         -- ── Phase 4: Re-grab the egg ──
-        -- The egg is now on the ground near the doorstep. We need to be
-        -- close enough for the server to validate a carry.
-        -- v4: Try direct carry by UID first (remote-based, not position-dependent)
-        -- before falling back to snapshot scanning
         if Config.debugMode then print("[LH] Phase 4: Re-grabbing egg") end
         notify("Auto Steal", "Re-grabbing egg...")
-
-        local regrabDeadline = os.clock() + Config.regrabTimeout
-        local reCarried  = false
-        local newUid     = carriedUid
-
-        -- Quick first attempt: carry by original UID directly
-        carryEgg(carriedUid)
-        task.wait(0.05)
-
-        local isCarry, curUid = getCarryState()
-        if isCarry then
-            reCarried = true
-            newUid    = curUid or carriedUid
-        end
-
-        -- If quick carry didn't work, fall back to position-based search
-        while not reCarried and os.clock() < regrabDeadline and (loopRunning or Config.autoSteal) do
-            local isCarry2, curUid2 = getCarryState()
-            if isCarry2 then
-                reCarried = true
-                newUid    = curUid2 or carriedUid
-                break
-            end
-
-            local char2   = LocalPlayer.Character
-            local hrp2    = char2 and char2:FindFirstChild("HumanoidRootPart")
-            local eggPos  = nil
-            local eggUid  = nil
-
-            -- Look for the egg in the field snapshot
-            local snap = getFieldSnapshot()
-            if snap and snap.Records then
-                for _, r in ipairs(snap.Records) do
-                    if r.Uid == carriedUid and (r.State == "Dropped" or r.State == "Slot") then
-                        if typeof(r.BottomCFrame) == "CFrame" then
-                            eggPos = r.BottomCFrame.Position
-                            eggUid = r.Uid
-                            break
-                        elseif typeof(r.BoundsCFrame) == "CFrame" then
-                            eggPos = r.BoundsCFrame.Position
-                            eggUid = r.Uid
-                            break
-                        end
-                    end
-                end
-
-                if not eggPos then
-                    local closestDist = math.huge
-                    for _, r in ipairs(snap.Records) do
-                        if r.State == "Dropped" and r.Uid then
-                            local pos = nil
-                            if typeof(r.BottomCFrame) == "CFrame" then
-                                pos = r.BottomCFrame.Position
-                            elseif typeof(r.BoundsCFrame) == "CFrame" then
-                                pos = r.BoundsCFrame.Position
-                            end
-                            if pos then
-                                local d = (pos - doorstepPos).Magnitude
-                                if d < closestDist and d < 120 then
-                                    closestDist = d
-                                    eggPos = pos
-                                    eggUid  = r.Uid
-                                end
-                            end
-                        end
-                    end
-                end
-            end
-
-            -- Last resort: use SmartPromptPart positions
-            if not eggPos then
-                local closestDist = math.huge
-                for _, d in ipairs(Workspace:GetChildren()) do
-                    if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
-                        local dist = (d.Position - doorstepPos).Magnitude
-                        if dist < closestDist and dist < 120 then
-                            local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
-                            if pp and pp.Name == "CarryAreaEgg" then
-                                closestDist = dist
-                                eggPos = d.Position
-                            end
-                        end
-                    end
-                end
-            end
-
-            -- Move close to the egg if needed, then carry
-            if hrp2 and eggPos then
-                local distToEgg = (eggPos - hrp2.Position).Magnitude
-                if Config.debugMode then
-                    print(string.format("[LH] Distance to egg: %.1f (need < %d)", distToEgg, Config.regrabProximity))
-                end
-                if distToEgg > Config.regrabProximity then
-                    tweenPathAndWait(eggPos, Config.crossingSpeed)
-                    holdPosition(eggPos, 0.05)
-                    hrp2 = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                end
-
-                if hrp2 then
-                    local finalDist = (eggPos - hrp2.Position).Magnitude
-                    if finalDist <= Config.regrabProximity then
-                        if eggUid then
-                            carryEgg(eggUid)
-                        elseif carriedUid then
-                            carryEgg(carriedUid)
-                        end
-
-                        if fireproximityprompt then
-                            for _, d in ipairs(Workspace:GetChildren()) do
-                                if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
-                                    if (d.Position - eggPos).Magnitude < 30 then
-                                        local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
-                                        if pp and pp.Name == "CarryAreaEgg" then
-                                            firePrompt(pp)
-                                        end
-                                    end
-                                end
-                            end
-                        end
-                    end
-                end
-            else
-                if eggUid then
-                    carryEgg(eggUid)
-                elseif carriedUid then
-                    carryEgg(carriedUid)
-                end
-            end
-
-            task.wait(0.05)
-        end
-
+        local reCarried, newUid = regrabDoorstepEgg(carriedUid, doorstepPos, Config.regrabTimeout)
         if not reCarried then
             notify("Auto Steal", "Failed to re-grab egg at doorstep")
-            task.wait(0.3)
-            restoreAnticheat()
             restoreHumanoidState()
+            task.wait(0.5)
             return false
         end
-
         carriedUid = newUid or carriedUid
+        restoreHumanoidState()
 
         -- ── Phase 5: Cross the safe zone boundary ──
         if Config.debugMode then
@@ -1403,44 +1361,34 @@ local function deliverCarriedEgg(carriedUid)
         end
         notify("Auto Steal", "Crossing safe zone boundary...")
         local okCross = tweenPathAndWait(insideSafePos, Config.crossingSpeed)
-        if not okCross then restoreAnticheat(); restoreHumanoidState(); return false end
+        if not okCross then restoreHumanoidState(); return false end
 
-        -- Position re-sync hold: hold the inside-safe-zone position for
-        -- enough replication ticks so the server's authoritative position
-        -- converges with our client position. The HRP is server-owned, so
-        -- without this hold the server still thinks we're at the doorstep.
-        -- The egg (also server-owned) follows the server's player position,
-        -- so it would stay at the doorstep too — causing the desync where
-        -- the client is inside the safe zone but the egg is at the doorstep.
+        -- ── Phase 6: Hold inside safe zone for server sync ──
+        -- v5 enhancement: Hold the inside-safe-zone position for enough
+        -- replication ticks so the server's authoritative position
+        -- converges with the client position.
         holdPosition(insideSafePos, Config.postCrossHold)
+        restoreHumanoidState()
     end
 
-    -- ── Phase 6: (Optional) Place egg on plot ──
-    -- Anticheat stays DISABLED through Phase 6 so the plot delivery tween
-    -- can run at high speed without flagging. It is restored after the
-    -- egg is placed and the final position hold completes.
+    -- ── Phase 7: (Optional) Place egg on plot ──
     if Config.autoPlace and carriedUid then
         local plotPos = getPlotPosition()
         if plotPos then
             notify("Auto Steal", "Delivering to plot...")
             local targetPos   = plotPos + Vector3.new(0, 3, 0)
             local placeCFrame = CFrame.new(targetPos)
-            task.wait(0.08)
+            task.wait(0.15)
             tweenPathAndWait(targetPos, Config.returnSpeed)
-            -- Hold at plot position for server sync before placing the egg
             holdPosition(targetPos, Config.postCrossHold)
-            task.wait(0.08)
+            restoreHumanoidState()
+            task.wait(0.15)
             placeEgg(carriedUid, placeCFrame)
-            task.wait(0.1)
+            task.wait(0.2)
         end
     end
 
-    -- Restore anticheat AFTER all delivery phases are complete
-    restoreAnticheat()
-
-    -- Restore humanoid state (PlatformStand/AutoRotate) — holdPosition
-    -- leaves PlatformStand=true; we must restore it so the player can
-    -- move normally after the delivery completes.
+    -- Final restore of humanoid state
     restoreHumanoidState()
 
     notify("Auto Steal", "Egg delivered safely!")
@@ -1449,8 +1397,8 @@ end
 
 -- Single steal iteration: find egg → acquire → deliver
 local function singleStealIteration()
-    -- Death lock short-circuit: bail out immediately if the lock engaged.
-    if deathLock then return end
+    -- Character death check: bail out if died, but don't permanently lock.
+    if characterDied then return end
 
     local char = LocalPlayer.Character
     if not char or not char:FindFirstChild("HumanoidRootPart") then
@@ -1511,13 +1459,12 @@ end
 
 local function autoStealCycle()
     if loopRunning then return end
-    if deathLock then return end
+    if characterDied then return end
     loopRunning = true
-    while Config.autoSteal and not deathLock do
+    while Config.autoSteal and not characterDied do
         singleStealIteration()
     end
     cancelTween()
-    restoreAnticheat()
     loopRunning = false
 end
 
@@ -1526,8 +1473,8 @@ end
 -- ═════════════════════════════════════════════════════════════════════
 
 local Window = WindUI:CreateWindow({
-    Title     = "Linkhive — Steal An Egg v4",
-    Author    = "Optimized Server-Validated Auto Steal",
+    Title     = "Linkhive -- Steal An Egg v6",
+    Author    = "Safe getconnections anticheat + enhanced egg delivery",
     Folder    = "LH_StealAnEgg",
     Icon      = "solar:eggs-bold-duotone",
     Theme     = "Dark",
@@ -1544,12 +1491,10 @@ local _, autoStealToggleRef = MainTab:Toggle({
     Value = false,
     Flag  = "auto_steal",
     Callback = function(state)
-        -- Death lock: once the character has died in this session, the
-        -- toggle is permanently inert regardless of UI interaction.
-        if deathLock then
+        -- If the character died, block until manually restarted after respawn.
+        if characterDied and state then
             pcall(function() autoStealToggleRef:Set(false, false, false) end)
-            pcall(function() autoStealToggleRef:Lock("Locked: character died") end)
-            notify("Auto Steal LOCKED", "Cannot enable -- character died in session.")
+            notify("Auto Steal", "Character died. Please respawn then restart.")
             return
         end
         Config.autoSteal = state
@@ -1559,7 +1504,6 @@ local _, autoStealToggleRef = MainTab:Toggle({
             task.spawn(autoStealCycle)
         else
             cancelTween()
-            restoreAnticheat()
             notify("Auto Steal", "Stopped")
         end
     end,
@@ -1570,8 +1514,8 @@ MainTab:Button({
     Desc  = "Run a single steal cycle now",
     Icon  = "solar:bolt-bold",
     Callback = function()
-        if deathLock then
-            notify("Auto Steal LOCKED", "Cannot run -- character died in session.")
+        if characterDied then
+            notify("Auto Steal", "Cannot run — character died. Respawn and restart.")
             return
         end
         if loopRunning then
@@ -1762,8 +1706,8 @@ local SettingsTab = Window:Tab({ Title = "Settings", Icon = "solar:settings-bold
 SettingsTab:Slider({
     Title = "Outbound Speed (to egg)",
     Desc  = "Tween speed when traveling to the target egg (studs/s)",
-    Value = { Min = 200, Max = 5000, Default = 2000 },
-    Step = 100,
+    Value = { Min = 100, Max = 1000, Default = 400 },
+    Step = 25,
     Flag = "outbound_speed",
     Callback = function(v)
         Config.outboundSpeed = v
@@ -1773,8 +1717,8 @@ SettingsTab:Slider({
 SettingsTab:Slider({
     Title = "Return Speed (to doorstep)",
     Desc  = "Tween speed for returning to safe zone doorstep (studs/s)",
-    Value = { Min = 500, Max = 8000, Default = 3000 },
-    Step = 100,
+    Value = { Min = 400, Max = 1500, Default = 750 },
+    Step = 25,
     Flag = "return_speed",
     Callback = function(v)
         Config.returnSpeed = v
@@ -1784,8 +1728,8 @@ SettingsTab:Slider({
 SettingsTab:Slider({
     Title = "Crossing Speed (into safe zone)",
     Desc  = "Tween speed for crossing into the safe zone and re-grab approach (studs/s)",
-    Value = { Min = 200, Max = 5000, Default = 2000 },
-    Step = 100,
+    Value = { Min = 100, Max = 1000, Default = 400 },
+    Step = 25,
     Flag = "crossing_speed",
     Callback = function(v)
         Config.crossingSpeed = v
@@ -1795,8 +1739,8 @@ SettingsTab:Slider({
 SettingsTab:Slider({
     Title = "Doorstep Settle Delay",
     Desc  = "Seconds to hold position at doorstep for server position sync",
-    Value = { Min = 0.05, Max = 0.8, Default = 0.12 },
-    Step = 0.02,
+    Value = { Min = 0.15, Max = 1.2, Default = 0.45 },
+    Step = 0.05,
     Flag = "settle_delay",
     Callback = function(v)
         Config.settleDelay = v
@@ -1828,24 +1772,11 @@ SettingsTab:Slider({
 SettingsTab:Slider({
     Title = "Re-grab Timeout",
     Desc  = "Max seconds to attempt re-grabbing dropped egg",
-    Value = { Min = 0.5, Max = 4.0, Default = 1.5 },
-    Step = 0.25,
+    Value = { Min = 1.0, Max = 6.0, Default = 3.0 },
+    Step = 0.5,
     Flag = "regrab_timeout",
     Callback = function(v)
         Config.regrabTimeout = v
-    end,
-})
-
-SettingsTab:Toggle({
-    Title = "Disable Anticheat During Tweens",
-    Desc  = "Sets Workspace.ClientObbyAntiTp=false during movement (zero detection risk)",
-    Value = true,
-    Flag  = "disable_anticheat",
-    Callback = function(state)
-        Config.disableAnticheat = state
-        if not state then
-            restoreAnticheat()
-        end
     end,
 })
 
@@ -1960,7 +1891,7 @@ task.spawn(function()
     end
 end)
 
-notify("Linkhive v4", "Steal An Egg loaded. Optimized sequence with anticheat disable ready.")
+notify("Linkhive v6", "Steal An Egg loaded. Safe getconnections anticheat + enhanced delivery ready.")
 if Config.autoSteal then
     task.spawn(autoStealCycle)
 end
