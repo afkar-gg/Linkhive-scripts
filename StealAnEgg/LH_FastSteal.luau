@@ -1,22 +1,3 @@
---[[
-    Linkhive Steal An Egg — Fast Auto Steal v2
-    Built using WindUI + Potassium Executor API.
-
-    v2 Improvements:
-      - FIXED: Egg finding now uses EggState.ReadFieldEggs().Records (65 entries with UIDs)
-        instead of relying on disabled ProximityPrompts that fireproximityprompt can't fire.
-      - FIXED: Carry uses EggState.CarryFieldEgg(uid) or direct remote — no prompt dependency.
-      - Dynamic rarity & area sorting from game modules (Rarity.Rarities, Areas.Directory).
-        No hardcoded lists — all data fetched at runtime.
-      - SmartSafeZone: nests through Workspace.World.Areas.EggCarryBounds.SafeZone.
-      - Anticheat-safe: ragdoll/PlatformStand during tween, speed capped under thresholds.
-      - Skip-own-eggs filter via UID pattern match.
-      - Area & rarity filter UI with multi-select dropdowns.
-      - Improved status display with live egg count, filtered count, and target info.
-]]
-
--- ======================= BOOTSTRAP =======================
-
 local WindUI = loadstring(game:HttpGet(
     "https://github.com/Footagesus/WindUI/releases/download/1.6.66/main.lua"
 ))()
@@ -30,22 +11,16 @@ local HttpService       = game:GetService("HttpService")
 
 local LocalPlayer = Players.LocalPlayer
 
--- ======================= GAME MODULES =======================
-
 local ok_EggState, EggState       = pcall(require, ReplicatedStorage.Client.EggState)
 local ok_PlotState, PlotState     = pcall(require, ReplicatedStorage.Client.PlotState)
 local ok_Save, Save               = pcall(require, ReplicatedStorage.Shared.Save)
 local ok_Treadmill, TreadmillUtil = pcall(require, ReplicatedStorage.Shared.Util.TreadmillUtil)
 
--- Dynamic rarity & area data (no hardcoding)
 local ok_Rarity, Rarity           = pcall(require, ReplicatedStorage.Data.Rarity)
 local ok_Areas, Areas             = pcall(require, ReplicatedStorage.Data.Areas)
 
--- ======================= DYNAMIC RARITY / AREA DATA =======================
-
--- Build sorted rarity list from Rarity.Rarities (sorted by Rank)
 local RarityList = {}
-local RarityLookup = {}  -- id -> {id, displayName, rank}
+local RarityLookup = {}
 if ok_Rarity and Rarity and type(Rarity.Rarities) == "table" then
     for id, data in pairs(Rarity.Rarities) do
         if type(data) == "table" then
@@ -61,9 +36,8 @@ if ok_Rarity and Rarity and type(Rarity.Rarities) == "table" then
     table.sort(RarityList, function(a, b) return a.rank < b.rank end)
 end
 
--- Build area list from Areas.Directory
 local AreaList = {}
-local AreaLookup = {}  -- id -> {id, displayName, rarityId, rarityRank}
+local AreaLookup = {}
 if ok_Areas and Areas and type(Areas.Directory) == "table" then
     for id, data in pairs(Areas.Directory) do
         if type(data) == "table" then
@@ -86,18 +60,14 @@ if ok_Areas and Areas and type(Areas.Directory) == "table" then
     table.sort(AreaList, function(a, b) return (a.rarityRank or 0) < (b.rarityRank or 0) end)
 end
 
--- ======================= REMOTE RESOLUTION =======================
-
 local Networking = ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networking")
 
 local function findRemote(fullName)
-    -- 1) exact name match
     for _, desc in ipairs(Networking:GetDescendants()) do
         if (desc:IsA("RemoteFunction") or desc:IsA("RemoteEvent")) and desc.Name == fullName then
             return desc
         end
     end
-    -- 2) last-segment match inside nested folders
     local last = fullName:match("([^/]+)$")
     for _, desc in ipairs(Networking:GetDescendants()) do
         if (desc:IsA("RemoteFunction") or desc:IsA("RemoteEvent")) and desc.Name == last then
@@ -113,24 +83,20 @@ end
 
 local Remotes = {}
 local function initRemotes()
-    Remotes.AskFieldEggCarry   = findRemote("RF/EggWorld/AskFieldEggCarry")
-    Remotes.AskFieldEggDrop    = findRemote("RF/EggWorld/AskFieldEggDrop")
-    Remotes.AskPlaceEgg        = findRemote("RF/EggWorld/AskPlaceEgg")
-    Remotes.AskHatch           = findRemote("RF/EggWorld/AskHatch")
-    Remotes.AskFinishHatch     = findRemote("RF/EggWorld/AskFinishHatch")
-    Remotes.AskSlowToggleSet   = findRemote("RF/Treadmill/AskSlowToggleSet")
+    Remotes.AskFieldEggCarry    = findRemote("RF/EggWorld/AskFieldEggCarry")
+    Remotes.AskFieldEggDrop     = findRemote("RF/EggWorld/AskFieldEggDrop")
+    Remotes.AskPlaceEgg         = findRemote("RF/EggWorld/AskPlaceEgg")
+    Remotes.AskHatch            = findRemote("RF/EggWorld/AskHatch")
+    Remotes.AskFinishHatch      = findRemote("RF/EggWorld/AskFinishHatch")
+    Remotes.AskSlowToggleSet    = findRemote("RF/Treadmill/AskSlowToggleSet")
     Remotes.AskFieldEggSnapshot = findRemote("RF/EggWorld/AskFieldEggSnapshot")
 end
 initRemotes()
 
--- ======================= STATE =======================
-
 local Config = {
     autoSteal        = false,
     adaptiveSpeed    = 400,
-    fastSpeed        = 8000,
-    settleDelay      = 0.45,
-    regrabTimeout    = 3.0,
+    fastSpeed        = 2200,
     autoPlace        = true,
     debugMode        = false,
     selectedAreas    = {},
@@ -141,20 +107,15 @@ local Config = {
 }
 
 local loopRunning = false
-local currentTween = nil  -- {conn = RBXScriptConnection}
+local currentTween = nil
 local lastStats = { total = 0, filtered = 0 }
-
--- ======================= SAFEZONE =======================
 
 local SafeZone = nil
 local SafeZoneBounds = nil
 
--- Deep search for SafeZone (it's nested in Workspace.World.Areas.EggCarryBounds.SafeZone)
 local function findSafeZone()
-    -- Try direct child first
     local sz = Workspace:FindFirstChild("SafeZone")
     if sz and sz:IsA("BasePart") then return sz end
-    -- Deep search
     for _, obj in ipairs(Workspace:GetDescendants()) do
         if obj.Name == "SafeZone" and obj:IsA("BasePart") then
             return obj
@@ -187,7 +148,6 @@ local function isInSafeZone(pos)
        and pos.Z >= SafeZoneBounds.minZ and pos.Z <= SafeZoneBounds.maxZ
 end
 
--- Returns doorstep outside safe zone, inside point, and separation X
 local function getSafeZoneDoorstep()
     local gx, gz, gy = 552.2, -364.5, 68.5
     local areas = Workspace:FindFirstChild("World") and Workspace.World:FindFirstChild("Areas")
@@ -206,8 +166,6 @@ local function getSafeZoneDoorstep()
     return doorstepPos, insideSafePos, gx
 end
 
--- ======================= SPEED =======================
-
 local function getWalkSpeed()
     if ok_Treadmill and TreadmillUtil and ok_Save and Save then
         local s, peek = pcall(function() return Save.Peek() end)
@@ -225,21 +183,22 @@ local function getWalkSpeed()
     return 16
 end
 
--- ======================= TWEEN ENGINE =======================
-
 local function suppressMovementAnticheat()
     local disabled = {}
     if type(getconnections) == "function" then
-        local ok, conns = pcall(getconnections, RunService.PostSimulation)
-        if ok and type(conns) == "table" then
-            for _, c in ipairs(conns) do
-                if c.Enabled and not c.ForeignState and c.LuaConnection then
-                    local sName = c.Script and c.Script.Name or ""
-                    if sName:find("Kernel") or sName:find("PushBack") or sName:find("Anti") then
-                        pcall(function()
-                            c:Disable()
-                            table.insert(disabled, c)
-                        end)
+        local signals = { RunService.PostSimulation, RunService.PreSimulation, RunService.Heartbeat }
+        for _, sig in ipairs(signals) do
+            local ok, conns = pcall(getconnections, sig)
+            if ok and type(conns) == "table" then
+                for _, c in ipairs(conns) do
+                    if c.Enabled and not c.ForeignState and c.LuaConnection then
+                        local sName = c.Script and c.Script.Name or ""
+                        if sName:find("Kernel") or sName:find("PushBack") or sName:find("Anti") or sName:find("ContentCatalog") then
+                            pcall(function()
+                                c:Disable()
+                                table.insert(disabled, c)
+                            end)
+                        end
                     end
                 end
             end
@@ -286,8 +245,11 @@ local function tweenTo(targetPos, speed, onDone)
 
     local wasPlatformStand = hum.PlatformStand
     local wasAutoRotate = hum.AutoRotate
+    local origWS = hum.WalkSpeed
+
     hum.PlatformStand = true
     hum.AutoRotate = false
+    hum.WalkSpeed = speed
 
     local restoreAnticheat = nil
     if speed >= 450 then
@@ -306,6 +268,7 @@ local function tweenTo(targetPos, speed, onDone)
     local conn
     local lookDir = (targetPos - startPos)
     local lookUnit = lookDir.Magnitude > 0.1 and lookDir.Unit or Vector3.new(0, 0, 1)
+    local simVelocity = lookUnit * speed
 
     local function cleanup()
         for _, p in ipairs(parts) do
@@ -316,6 +279,7 @@ local function tweenTo(targetPos, speed, onDone)
         if hum2 then
             hum2.PlatformStand = wasPlatformStand
             hum2.AutoRotate = wasAutoRotate
+            hum2.WalkSpeed = origWS
         end
         local hrp2 = c and c:FindFirstChild("HumanoidRootPart")
         if hrp2 then
@@ -353,7 +317,7 @@ local function tweenTo(targetPos, speed, onDone)
 
         local newPos = startPos:Lerp(targetPos, alpha)
         hrp2.CFrame = CFrame.new(newPos, newPos + lookUnit)
-        hrp2.AssemblyLinearVelocity = Vector3.zero
+        hrp2.AssemblyLinearVelocity = simVelocity
         hrp2.AssemblyAngularVelocity = Vector3.zero
     end)
 
@@ -372,11 +336,6 @@ local function tweenAndWait(targetPos, speed)
     return result
 end
 
--- ======================= EGG DATA SYSTEM =======================
-
--- Get the field egg snapshot from EggState.
--- Returns { Records = { [1]=record, [2]=record, ... }, ServerTime = number }
--- Each record: { Uid, AreaId, NestId, State, AssetCategory, HasParasite, ... }
 local function getFieldSnapshot()
     if ok_EggState and EggState then
         local s, snap = pcall(function() return EggState.ReadFieldEggs() end)
@@ -397,8 +356,6 @@ local function getCarryState()
     return false, nil, nil
 end
 
--- Build a UID -> position lookup from AreaEggSlotsClient.
--- Slot names ARE the UIDs (e.g. "FirstAreaEgg_<uid>_<id>_Forest:Slot_001" or hash GUIDs).
 local function buildSlotPositionMap()
     local map = {}
     local aes = Workspace:FindFirstChild("AreaEggSlotsClient")
@@ -411,21 +368,18 @@ local function buildSlotPositionMap()
             pos = slot.Position
         end
         if pos then
-            map[slot.Name] = pos  -- slot.Name is the UID
+            map[slot.Name] = pos
         end
     end
     return map
 end
 
--- Build a UID -> prompt lookup by matching SmartPromptPart positions to slot positions.
--- SmartPromptParts are direct children of Workspace and correspond to CarryAreaEgg prompts.
 local function buildPromptUidMap(slotPosMap)
-    local map = {}  -- uid -> ProximityPrompt
+    local map = {}
     for _, d in ipairs(Workspace:GetChildren()) do
         if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
             local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
             if pp and pp.Name == "CarryAreaEgg" then
-                -- Match this prompt to the nearest slot UID
                 local bestUid = nil
                 local bestDist = math.huge
                 for uid, slotPos in pairs(slotPosMap) do
@@ -444,7 +398,6 @@ local function buildPromptUidMap(slotPosMap)
     return map
 end
 
--- Get the rarity rank for an area ID from the AreaLookup
 local function getAreaRarityRank(areaId)
     if not areaId then return 0 end
     local area = AreaLookup[areaId]
@@ -459,9 +412,6 @@ local function getAreaRarityId(areaId)
     return nil
 end
 
--- Collect all stealeable eggs from field snapshot + slot positions.
--- Returns a list of egg entries:
---   { uid, pos, areaId, rarityId, rarityRank, assetCategory, isOwn, prompt }
 local function collectEggs()
     local snap = getFieldSnapshot()
     if not snap or not snap.Records then return {} end
@@ -472,15 +422,11 @@ local function collectEggs()
     local myUid = tostring(LocalPlayer.UserId)
     local eggs = {}
 
-    -- NOTE: snap.Records is an ARRAY (numeric indices), not a UID-keyed dictionary.
     for _, record in ipairs(snap.Records) do
         if type(record) == "table" and type(record.Uid) == "string" then
             local uid = record.Uid
-
-            -- Primary: position from slot map (UID matches slot name directly)
             local pos = slotPosMap[uid]
 
-            -- Fallback: search AreaEggSlotsClient by UID name
             if not pos then
                 local aes = Workspace:FindFirstChild("AreaEggSlotsClient")
                 if aes then
@@ -518,27 +464,21 @@ local function collectEggs()
     return eggs
 end
 
--- Filter eggs based on Config settings (areas, rarities, minRank, skipOwn)
 local function filterEggs(eggs)
     local filtered = {}
     for _, egg in ipairs(eggs) do
-        -- Skip own eggs if configured
         if Config.skipOwnEggs and egg.isOwn then
-            -- skip
         else
-            -- Area filter
             local areaOk = true
             if next(Config.selectedAreas) ~= nil then
                 areaOk = Config.selectedAreas[egg.areaId] == true
             end
 
-            -- Rarity filter
             local rarityOk = true
             if next(Config.selectedRarities) ~= nil and egg.rarityId then
                 rarityOk = Config.selectedRarities[egg.rarityId] == true
             end
 
-            -- Min rarity rank filter
             local rankOk = (egg.rarityRank or 0) >= Config.minRarityRank
 
             if areaOk and rarityOk and rankOk then
@@ -549,7 +489,6 @@ local function filterEggs(eggs)
     return filtered
 end
 
--- Sort eggs based on Config.sortMode and player position
 local function sortEggs(eggs, fromPos)
     local mode = Config.sortMode
     if mode == "rarity_desc" then
@@ -561,7 +500,7 @@ local function sortEggs(eggs, fromPos)
             if a.areaId ~= b.areaId then return a.areaId < b.areaId end
             return (fromPos and (a.pos - fromPos).Magnitude or 0) < (fromPos and (b.pos - fromPos).Magnitude or 0)
         end)
-    else -- "distance" (default)
+    else
         table.sort(eggs, function(a, b)
             local da = fromPos and (a.pos - fromPos).Magnitude or 0
             local db = fromPos and (b.pos - fromPos).Magnitude or 0
@@ -570,7 +509,6 @@ local function sortEggs(eggs, fromPos)
     end
 end
 
--- Find the best egg to steal based on filters and sort mode
 local function findBestEgg()
     local char = LocalPlayer.Character
     if not char then return nil end
@@ -590,12 +528,9 @@ local function findBestEgg()
     return filtered[1]
 end
 
--- ======================= EGG OPERATIONS =======================
-
 local function carryEgg(uid)
     if not uid then return false end
 
-    -- Method 1: EggState.CarryFieldEgg (module's own carry function)
     if ok_EggState and EggState and EggState.CarryFieldEgg then
         local s, res = pcall(EggState.CarryFieldEgg, uid)
         if Config.debugMode then
@@ -604,7 +539,6 @@ local function carryEgg(uid)
         if s then return true end
     end
 
-    -- Method 2: direct remote call
     if Remotes.AskFieldEggCarry then
         local s, res = pcall(function()
             return Remotes.AskFieldEggCarry:InvokeServer({ Uid = uid })
@@ -650,119 +584,7 @@ local function placeEgg(uid, cframe)
     return false
 end
 
-local function regrabDoorstepEgg(targetUid, doorstepPos, timeout)
-    local deadline = os.clock() + (timeout or Config.regrabTimeout or 3.0)
-    local reCarried = false
-    local newUid = targetUid
-
-    while os.clock() < deadline and (loopRunning or Config.autoSteal) do
-        local isCarry, curUid = getCarryState()
-        if isCarry then
-            reCarried = true
-            newUid = curUid or targetUid
-            break
-        end
-
-        local char = LocalPlayer.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        local droppedEggPos = nil
-        local bestEggUid = nil
-
-        local snap = getFieldSnapshot()
-        if snap and snap.Records then
-            local closestDist = math.huge
-            for _, r in ipairs(snap.Records) do
-                if r.State == "Dropped" and r.Uid then
-                    local pos = nil
-                    if typeof(r.BottomCFrame) == "CFrame" then
-                        pos = r.BottomCFrame.Position
-                    elseif typeof(r.BoundsCFrame) == "CFrame" then
-                        pos = r.BoundsCFrame.Position
-                    end
-
-                    if r.Uid == targetUid and pos then
-                        droppedEggPos = pos
-                        bestEggUid = r.Uid
-                        break
-                    elseif pos then
-                        local d = (pos - doorstepPos).Magnitude
-                        if d < closestDist and d < 120 then
-                            closestDist = d
-                            droppedEggPos = pos
-                            bestEggUid = r.Uid
-                        end
-                    end
-                end
-            end
-        end
-
-        if not droppedEggPos then
-            local closestDist = math.huge
-            for _, d in ipairs(Workspace:GetChildren()) do
-                if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
-                    local dist = (d.Position - doorstepPos).Magnitude
-                    if dist < closestDist and dist < 120 then
-                        local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
-                        if pp and pp.Name == "CarryAreaEgg" then
-                            closestDist = dist
-                            droppedEggPos = d.Position
-                        end
-                    end
-                end
-            end
-        end
-
-        if hrp and droppedEggPos then
-            local distToEgg = (droppedEggPos - hrp.Position).Magnitude
-            if distToEgg > 3 then
-                tweenAndWait(droppedEggPos, math.clamp(Config.fastSpeed, 400, 1200))
-                if hrp and hrp.Parent then
-                    hrp.AssemblyLinearVelocity = Vector3.zero
-                    hrp.AssemblyAngularVelocity = Vector3.zero
-                end
-            end
-        end
-
-        if bestEggUid then
-            carryEgg(bestEggUid)
-        elseif targetUid then
-            carryEgg(targetUid)
-        end
-
-        if fireproximityprompt then
-            local checkPos = droppedEggPos or doorstepPos
-            for _, d in ipairs(Workspace:GetChildren()) do
-                if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
-                    if (d.Position - checkPos).Magnitude < 30 then
-                        local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
-                        if pp then
-                            pcall(function()
-                                pp.Enabled = true
-                                pp.RequiresLineOfSight = false
-                                pp.MaxActivationDistance = 50
-                                if type(setproximitypromptduration) == "function" then
-                                    setproximitypromptduration(pp, 0)
-                                else
-                                    pp.HoldDuration = 0
-                                end
-                            end)
-                            pcall(fireproximityprompt, pp)
-                        end
-                    end
-                end
-            end
-        end
-
-        task.wait(0.08)
-    end
-
-    return reCarried, newUid
-end
-
--- ======================= PLOT RESOLVER =======================
-
 local function getPlotPosition()
-    -- Method 1: PlotState.ResolvePlot() returns { Slot = "N" } where N is the plot name
     if ok_PlotState and PlotState then
         local s, plot = pcall(function() return PlotState.ResolvePlot() end)
         if s and plot and type(plot) == "table" and plot.Slot then
@@ -776,7 +598,6 @@ local function getPlotPosition()
         end
     end
 
-    -- Method 2: ResolveFolder returns the Plots folder, find by owner
     if ok_PlotState and PlotState then
         local s2, folder = pcall(function() return PlotState.ResolveFolder() end)
         if s2 and typeof(folder) == "Instance" then
@@ -791,7 +612,6 @@ local function getPlotPosition()
         end
     end
 
-    -- Fallback: scan Plots folder for the player's plot by name
     local plotsFolder = Workspace:FindFirstChild("Plots")
     if plotsFolder then
         local myName = LocalPlayer.Name
@@ -802,7 +622,6 @@ local function getPlotPosition()
                 end
             end
         end
-        -- If no match, use the first plot's position
         for _, plot in ipairs(plotsFolder:GetChildren()) do
             if plot:IsA("Model") then
                 local cf = plot:GetPivot()
@@ -813,8 +632,6 @@ local function getPlotPosition()
     return nil
 end
 
--- ======================= SLOW TOGGLE UNTHROTTLE =======================
-
 local lastSlowToggle = 0
 local function unthrottleSpeed()
     if os.clock() - lastSlowToggle < 14 then return end
@@ -824,7 +641,6 @@ local function unthrottleSpeed()
             Remotes.AskSlowToggleSet:InvokeServer(false)
         end)
     end
-    -- Enforce natural walk speed
     if ok_Treadmill and TreadmillUtil and ok_Save and Save then
         pcall(function()
             local peek = Save.Peek()
@@ -840,100 +656,47 @@ local function unthrottleSpeed()
     end
 end
 
--- ======================= AUTO-STEAL FLOW =======================
-
 local function notify(title, content)
     pcall(function()
         WindUI:Notify({ Title = title, Content = content, Duration = 3, Icon = "solar:check-circle-bold" })
     end)
 end
+
 local function deliverCarriedEgg(carriedUid)
     local char = LocalPlayer.Character
     if not char then return false end
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return false end
 
-    local doorstepPos, insideSafePos, gx = getSafeZoneDoorstep()
+    local plotPos = getPlotPosition() or Vector3.new(465, 68, -423)
+    local laneZ = -364.5
+    local groundY = 69.5
+    local alignPoint = Vector3.new(hrp.Position.X, groundY, laneZ)
+    local safeGatePoint = Vector3.new(520, groundY, laneZ)
+    local targetPlotPos = plotPos + Vector3.new(0, 3, 0)
 
-    if hrp.Position.X < (gx - 2) then
-        if Config.debugMode then print("[LH] Already inside safe zone") end
-    else
-        if Config.debugMode then print("[LH] Fast return to doorstep, speed:", Config.fastSpeed) end
-        notify("Auto Steal", "Returning to safe zone doorstep...")
-        local okDoorstep = tweenAndWait(doorstepPos, Config.fastSpeed)
-        if not okDoorstep then return false end
+    notify("Auto Steal", "High-speed transit to base...")
 
-        notify("Auto Steal", "Syncing position with server...")
-        local syncStart = os.clock()
-        local syncDuration = Config.settleDelay or 0.45
-        while (os.clock() - syncStart) < syncDuration do
-            local c = LocalPlayer.Character
-            local h = c and c:FindFirstChild("HumanoidRootPart")
-            if h then
-                h.CFrame = CFrame.new(doorstepPos)
-                h.AssemblyLinearVelocity = Vector3.zero
-                h.AssemblyAngularVelocity = Vector3.zero
-            end
-            RunService.Heartbeat:Wait()
-        end
-
-        notify("Auto Steal", "Dropping egg at boundary...")
-        local dropDeadline = os.clock() + 2.0
-        while getCarryState() and os.clock() < dropDeadline do
-            local c = LocalPlayer.Character
-            local h = c and c:FindFirstChild("HumanoidRootPart")
-            if h then
-                h.CFrame = CFrame.new(doorstepPos)
-                h.AssemblyLinearVelocity = Vector3.zero
-                h.AssemblyAngularVelocity = Vector3.zero
-            end
-            dropEgg()
-            task.wait(0.08)
-        end
-        task.wait(0.12)
-
-        local c = LocalPlayer.Character
-        local h = c and c:FindFirstChild("HumanoidRootPart")
-        if h then
-            h.AssemblyLinearVelocity = Vector3.zero
-            h.AssemblyAngularVelocity = Vector3.zero
-        end
-
-        notify("Auto Steal", "Re-grabbing egg...")
-        local reGrabbed, newUid = regrabDoorstepEgg(carriedUid, doorstepPos, Config.regrabTimeout)
-        if not reGrabbed then
-            notify("Auto Steal", "Failed to re-grab egg at doorstep")
-            task.wait(0.5)
-            return false
-        end
-        carriedUid = newUid or carriedUid
-
-        notify("Auto Steal", "Crossing safe zone boundary...")
-        local okCross = tweenAndWait(insideSafePos, Config.adaptiveSpeed)
-        if not okCross then return false end
-
-        task.wait(0.15)
+    if (hrp.Position - alignPoint).Magnitude > 6 then
+        tweenAndWait(alignPoint, math.min(Config.fastSpeed, 1200))
     end
+
+    local okSafe = tweenAndWait(safeGatePoint, Config.fastSpeed)
+    if not okSafe then return false end
+
+    tweenAndWait(targetPlotPos, math.min(Config.fastSpeed, 1500))
+    task.wait(0.08)
 
     if Config.autoPlace and carriedUid then
-        local plotPos = getPlotPosition()
-        if plotPos then
-            notify("Auto Steal", "Delivering to plot...")
-            local targetPos = plotPos + Vector3.new(0, 3, 0)
-            local placeCFrame = CFrame.new(targetPos)
-            task.wait(0.15)
-            tweenAndWait(targetPos, Config.fastSpeed)
-            task.wait(0.15)
-            placeEgg(carriedUid, placeCFrame)
-            task.wait(0.2)
-        end
+        local placeCFrame = CFrame.new(targetPlotPos)
+        placeEgg(carriedUid, placeCFrame)
+        task.wait(0.12)
     end
 
-    notify("Auto Steal", "Egg delivered safely!")
+    notify("Auto Steal", "Egg delivered and planted!")
     return true
 end
 
--- Runs one steal attempt: find egg -> tween -> grab -> deliver.
 local function singleStealIteration()
     local char = LocalPlayer.Character
     if not char or not char:FindFirstChild("HumanoidRootPart") then
@@ -975,7 +738,6 @@ local function singleStealIteration()
     local ok = tweenAndWait(eggPos, Config.adaptiveSpeed)
     if not ok then return end
 
-    -- Optimize proximity prompt for instant activation
     local prompt = egg.prompt
     if prompt then
         pcall(function()
@@ -990,13 +752,11 @@ local function singleStealIteration()
         end)
     end
 
-    -- Trigger both remote and prompt immediately
     carryEgg(egg.uid)
     if prompt and fireproximityprompt then
         pcall(fireproximityprompt, prompt)
     end
 
-    -- Reactive acquisition check: poll every 0.03s instead of hardcoded wait
     local grabDeadline = os.clock() + 2.5
     local acquired = false
     local acquiredUid = egg.uid
@@ -1021,7 +781,6 @@ local function singleStealIteration()
         task.wait(0.03)
     end
 
-    -- Immediately proceed to return as soon as the egg is acquired
     if acquired then
         if Config.debugMode then print("[LH] Egg acquired instantly, initiating return") end
         deliverCarriedEgg(acquiredUid)
@@ -1040,8 +799,6 @@ local function autoStealCycle()
     loopRunning = false
 end
 
--- ======================= WINDUI =======================
-
 local Window = WindUI:CreateWindow({
     Title    = "Linkhive — Steal An Egg v2",
     Author   = "Fast Auto Steal",
@@ -1053,7 +810,6 @@ local Window = WindUI:CreateWindow({
     ToggleKey = Enum.KeyCode.G,
 })
 
--- ===== Main Tab =====
 local MainTab = Window:Tab({ Title = "Main", Icon = "solar:play-bold" })
 
 MainTab:Toggle({
@@ -1117,7 +873,6 @@ MainTab:Button({
 
 MainTab:Divider()
 
--- Status display
 local statusLabel = MainTab:Paragraph({
     Title = "Status",
     Desc  = "Idle",
@@ -1141,7 +896,6 @@ local function updateStatus()
     end)
 end
 
--- Update status every 2 seconds
 task.spawn(function()
     while true do
         updateStatus()
@@ -1149,10 +903,8 @@ task.spawn(function()
     end
 end)
 
--- ===== Filter Tab =====
 local FilterTab = Window:Tab({ Title = "Filter", Icon = "solar:filter-bold" })
 
--- Sort mode selector
 local sortValues = {
     "Nearest First",
     "Highest Rarity First",
@@ -1178,7 +930,6 @@ FilterTab:Dropdown({
 
 FilterTab:Divider()
 
--- Min rarity rank slider
 FilterTab:Slider({
     Title = "Min Rarity Rank",
     Desc  = "Only steal eggs from areas with this rarity rank or higher (0 = all)",
@@ -1192,9 +943,7 @@ FilterTab:Slider({
 
 FilterTab:Divider()
 
--- Area multi-select dropdown (dynamically built from game data)
--- Build display strings that include the area name and its rarity
-local areaDisplayToId = {}  -- display string -> area id
+local areaDisplayToId = {}
 local areaValues = {}
 for _, area in ipairs(AreaList) do
     local rarityName = area.rarityId and (RarityLookup[area.rarityId] and RarityLookup[area.rarityId].displayName or area.rarityId) or "?"
@@ -1220,14 +969,13 @@ if #areaValues > 0 then
                     end
                 end
             end
-        end,
+        end
     })
 end
 
 FilterTab:Divider()
 
--- Rarity multi-select dropdown (dynamically built from game data)
-local rarityDisplayToId = {}  -- display string -> rarity id
+local rarityDisplayToId = {}
 local rarityValues = {}
 for _, rarity in ipairs(RarityList) do
     local display = string.format("%s (Rank %d)", rarity.displayName, rarity.rank)
@@ -1252,7 +1000,7 @@ if #rarityValues > 0 then
                     end
                 end
             end
-        end,
+        end
     })
 end
 
@@ -1266,12 +1014,11 @@ FilterTab:Toggle({
     end,
 })
 
--- ===== Settings Tab =====
 local SettingsTab = Window:Tab({ Title = "Settings", Icon = "solar:settings-bold" })
 
 SettingsTab:Slider({
     Title = "Adaptive Speed (outbound / crossing)",
-    Desc  = "Speed for outbound travel and safe zone crossing (studs/s)",
+    Desc  = "Speed for outbound travel (studs/s)",
     Value = { Min = 100, Max = 1000, Default = 400 },
     Step = 25,
     Flag = "adaptive_speed",
@@ -1281,35 +1028,13 @@ SettingsTab:Slider({
 })
 
 SettingsTab:Slider({
-    Title = "Fast Speed (return)",
-    Desc  = "Tween speed returning to safe zone doorstep (studs/s)",
-    Value = { Min = 200, Max = 20000, Default = 8000 },
-    Step = 100,
+    Title = "Fast Speed (return glide)",
+    Desc  = "Transit speed returning to plot (studs/s)",
+    Value = { Min = 400, Max = 4500, Default = 2200 },
+    Step = 50,
     Flag = "fast_speed",
     Callback = function(v)
         Config.fastSpeed = v
-    end,
-})
-
-SettingsTab:Slider({
-    Title = "Doorstep Settle Delay",
-    Desc  = "Seconds to wait at doorstep for server position sync",
-    Value = { Min = 0.15, Max = 1.2, Default = 0.45 },
-    Step = 0.05,
-    Flag = "settle_delay",
-    Callback = function(v)
-        Config.settleDelay = v
-    end,
-})
-
-SettingsTab:Slider({
-    Title = "Doorstep Re-grab Timeout",
-    Desc  = "Max seconds to attempt re-grabbing dropped egg",
-    Value = { Min = 1.0, Max = 6.0, Default = 3.0 },
-    Step = 0.5,
-    Flag = "regrab_timeout",
-    Callback = function(v)
-        Config.regrabTimeout = v
     end,
 })
 
@@ -1333,7 +1058,6 @@ SettingsTab:Toggle({
     end,
 })
 
--- ===== Info Tab =====
 local InfoTab = Window:Tab({ Title = "Info", Icon = "solar:document-bold" })
 
 local function getRemoteStatus()
@@ -1416,7 +1140,6 @@ local eggInfoLabel = InfoTab:Paragraph({
     Image = "solar:eggs-bold",
 })
 
--- Refresh egg census periodically
 task.spawn(function()
     while true do
         local info = getEggListInfo()
@@ -1425,7 +1148,6 @@ task.spawn(function()
     end
 end)
 
--- ===== Initialize =====
 notify("Linkhive v2", "Steal An Egg loaded. Ready.")
 if Config.autoSteal then
     task.spawn(autoStealCycle)
