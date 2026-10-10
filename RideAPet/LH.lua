@@ -3881,15 +3881,6 @@ do
             return
         end
 
-        if LocalPlayer:GetAttribute("BACInvalidated") == true then
-            pickup.Status = "Session flagged by server anti-cheat (rejoin server)"
-            if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
-            task.wait(1.5)
-            pickup.Busy = false
-            pickup.SingleCycleRunning = false
-            return
-        end
-
         ensureMountedFastestPet()
 
         local remotes = ReplicatedStorage:FindFirstChild("Remotes") and ReplicatedStorage.Remotes:FindFirstChild("Game")
@@ -3970,6 +3961,8 @@ do
             local taken = false
             local abortedReason = nil
             local holdWaitUntil = 0
+            local farRefusals = 0
+            local lastNudge = 0
             local pickupConn = nil
 
             if pickupRemote then
@@ -3978,16 +3971,19 @@ do
                         taken = true
                     elseif status == "Refused" then
                         local rStr = tostring(reason or ""):lower()
-                        if rStr:find("hold", 1, true) or rStr:find("wait", 1, true) then
+                        if rStr:find("spawn point", 1, true) or rStr:find("too far", 1, true) then
+                            farRefusals = farRefusals + 1
+                            holdWaitUntil = os.clock() + 0.25
+                        elseif rStr:find("hold", 1, true) or rStr:find("wait", 1, true) then
                             holdWaitUntil = os.clock() + 1.1
-                        elseif rStr:find("gone", 1, true) or rStr:find("claimed", 1, true) or rStr:find("far", 1, true) then
+                        elseif rStr:find("gone", 1, true) or rStr:find("claimed", 1, true) then
                             abortedReason = tostring(reason)
                         end
                     end
                 end)
             end
 
-            local pickupDeadline = os.clock() + 4.0
+            local pickupDeadline = os.clock() + 8.0
             while os.clock() < pickupDeadline and not pickup.Closed and (pickup.Enabled or forceOnce) do
                 if taken or getCarriedEggCount() > 0 then
                     taken = true
@@ -4008,10 +4004,20 @@ do
                             moveTo(destPos, 6.0)
                             _, curR = getCharacterParts()
                             hDist = curR and ((destPos - curR.Position) * Vector3.new(1, 0, 1)).Magnitude or 999
+                        elseif farRefusals > 0 and curR and os.clock() - lastNudge > 1.0 then
+                            lastNudge = os.clock()
+                            curR.CFrame = CFrame.new(destPos + Vector3.new(0, 2 + (farRefusals % 3), 0))
+                            pcall(function()
+                                curR.AssemblyLinearVelocity = Vector3.zero
+                                curR.AssemblyAngularVelocity = Vector3.zero
+                            end)
                         end
                         local dropEnds = tonumber(activeEntry:GetAttribute("DropEndsAt")) or 0
                         if hDist <= 14 and Workspace:GetServerTimeNow() >= dropEnds then
-                            local prompt = targetEgg and targetEgg:FindFirstChildOfClass("ProximityPrompt", true)
+                            local prompt
+                            for _, d in ipairs(targetEgg:GetDescendants()) do
+                                if d:IsA("ProximityPrompt") then prompt = d; break end
+                            end
                             if prompt and type(fireproximityprompt) == "function" then
                                 pcall(fireproximityprompt, prompt)
                             end
@@ -4020,7 +4026,7 @@ do
                             end)
                         end
                     end
-                    holdWaitUntil = os.clock() + 0.5
+                    holdWaitUntil = os.clock() + 0.4
                 end
                 task.wait(0.08)
             end
