@@ -96,7 +96,9 @@ initRemotes()
 local Config = {
     autoSteal        = false,
     adaptiveSpeed    = 400,
-    fastSpeed        = 2200,
+    fastSpeed        = 750,
+    settleDelay      = 0.45,
+    regrabTimeout    = 3.0,
     autoPlace        = true,
     debugMode        = false,
     selectedAreas    = {},
@@ -186,19 +188,16 @@ end
 local function suppressMovementAnticheat()
     local disabled = {}
     if type(getconnections) == "function" then
-        local signals = { RunService.PostSimulation, RunService.PreSimulation, RunService.Heartbeat }
-        for _, sig in ipairs(signals) do
-            local ok, conns = pcall(getconnections, sig)
-            if ok and type(conns) == "table" then
-                for _, c in ipairs(conns) do
-                    if c.Enabled and not c.ForeignState and c.LuaConnection then
-                        local sName = c.Script and c.Script.Name or ""
-                        if sName:find("Kernel") or sName:find("PushBack") or sName:find("Anti") or sName:find("ContentCatalog") then
-                            pcall(function()
-                                c:Disable()
-                                table.insert(disabled, c)
-                            end)
-                        end
+        local ok, conns = pcall(getconnections, RunService.PostSimulation)
+        if ok and type(conns) == "table" then
+            for _, c in ipairs(conns) do
+                if c.Enabled and not c.ForeignState and c.LuaConnection then
+                    local sName = c.Script and c.Script.Name or ""
+                    if sName:find("Kernel") or sName:find("PushBack") or sName:find("Anti") then
+                        pcall(function()
+                            c:Disable()
+                            table.insert(disabled, c)
+                        end)
                     end
                 end
             end
@@ -245,11 +244,8 @@ local function tweenTo(targetPos, speed, onDone)
 
     local wasPlatformStand = hum.PlatformStand
     local wasAutoRotate = hum.AutoRotate
-    local origWS = hum.WalkSpeed
-
     hum.PlatformStand = true
     hum.AutoRotate = false
-    hum.WalkSpeed = speed
 
     local restoreAnticheat = nil
     if speed >= 450 then
@@ -268,7 +264,6 @@ local function tweenTo(targetPos, speed, onDone)
     local conn
     local lookDir = (targetPos - startPos)
     local lookUnit = lookDir.Magnitude > 0.1 and lookDir.Unit or Vector3.new(0, 0, 1)
-    local simVelocity = lookUnit * speed
 
     local function cleanup()
         for _, p in ipairs(parts) do
@@ -279,7 +274,6 @@ local function tweenTo(targetPos, speed, onDone)
         if hum2 then
             hum2.PlatformStand = wasPlatformStand
             hum2.AutoRotate = wasAutoRotate
-            hum2.WalkSpeed = origWS
         end
         local hrp2 = c and c:FindFirstChild("HumanoidRootPart")
         if hrp2 then
@@ -317,7 +311,7 @@ local function tweenTo(targetPos, speed, onDone)
 
         local newPos = startPos:Lerp(targetPos, alpha)
         hrp2.CFrame = CFrame.new(newPos, newPos + lookUnit)
-        hrp2.AssemblyLinearVelocity = simVelocity
+        hrp2.AssemblyLinearVelocity = Vector3.zero
         hrp2.AssemblyAngularVelocity = Vector3.zero
     end)
 
@@ -584,6 +578,115 @@ local function placeEgg(uid, cframe)
     return false
 end
 
+local function regrabDoorstepEgg(targetUid, doorstepPos, timeout)
+    local deadline = os.clock() + (timeout or Config.regrabTimeout or 3.0)
+    local reCarried = false
+    local newUid = targetUid
+
+    while os.clock() < deadline and (loopRunning or Config.autoSteal) do
+        local isCarry, curUid = getCarryState()
+        if isCarry then
+            reCarried = true
+            newUid = curUid or targetUid
+            break
+        end
+
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local droppedEggPos = nil
+        local bestEggUid = nil
+
+        local snap = getFieldSnapshot()
+        if snap and snap.Records then
+            local closestDist = math.huge
+            for _, r in ipairs(snap.Records) do
+                if r.State == "Dropped" and r.Uid then
+                    local pos = nil
+                    if typeof(r.BottomCFrame) == "CFrame" then
+                        pos = r.BottomCFrame.Position
+                    elseif typeof(r.BoundsCFrame) == "CFrame" then
+                        pos = r.BoundsCFrame.Position
+                    end
+
+                    if r.Uid == targetUid and pos then
+                        droppedEggPos = pos
+                        bestEggUid = r.Uid
+                        break
+                    elseif pos then
+                        local d = (pos - doorstepPos).Magnitude
+                        if d < closestDist and d < 120 then
+                            closestDist = d
+                            droppedEggPos = pos
+                            bestEggUid = r.Uid
+                        end
+                    end
+                end
+            end
+        end
+
+        if not droppedEggPos then
+            local closestDist = math.huge
+            for _, d in ipairs(Workspace:GetChildren()) do
+                if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
+                    local dist = (d.Position - doorstepPos).Magnitude
+                    if dist < closestDist and dist < 120 then
+                        local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
+                        if pp and pp.Name == "CarryAreaEgg" then
+                            closestDist = dist
+                            droppedEggPos = d.Position
+                        end
+                    end
+                end
+            end
+        end
+
+        if hrp and droppedEggPos then
+            local distToEgg = (droppedEggPos - hrp.Position).Magnitude
+            if distToEgg > 3 then
+                tweenAndWait(droppedEggPos, math.clamp(Config.fastSpeed, 400, 1200))
+                if hrp and hrp.Parent then
+                    hrp.AssemblyLinearVelocity = Vector3.zero
+                    hrp.AssemblyAngularVelocity = Vector3.zero
+                end
+            end
+        end
+
+        if bestEggUid then
+            carryEgg(bestEggUid)
+        elseif targetUid then
+            carryEgg(targetUid)
+        end
+
+        if fireproximityprompt then
+            local checkPos = droppedEggPos or doorstepPos
+            for _, d in ipairs(Workspace:GetChildren()) do
+                if d.Name == "SmartPromptPart" and d:IsA("BasePart") then
+                    if (d.Position - checkPos).Magnitude < 30 then
+                        local pp = d:FindFirstChildWhichIsA("ProximityPrompt")
+                        if pp then
+                            pcall(function()
+                                pp.Enabled = true
+                                pp.RequiresLineOfSight = false
+                                pp.MaxActivationDistance = 50
+                                if type(setproximitypromptduration) == "function" then
+                                    setproximitypromptduration(pp, 0)
+                                else
+                                    pp.HoldDuration = 0
+                                end
+                            end)
+                            pcall(fireproximityprompt, pp)
+                        end
+                    end
+                end
+            end
+        end
+
+        task.wait(0.08)
+    end
+
+    return reCarried, newUid
+end
+
 local function getPlotPosition()
     if ok_PlotState and PlotState then
         local s, plot = pcall(function() return PlotState.ResolvePlot() end)
@@ -668,32 +771,83 @@ local function deliverCarriedEgg(carriedUid)
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return false end
 
-    local plotPos = getPlotPosition() or Vector3.new(465, 68, -423)
-    local laneZ = -364.5
-    local groundY = 69.5
-    local alignPoint = Vector3.new(hrp.Position.X, groundY, laneZ)
-    local safeGatePoint = Vector3.new(520, groundY, laneZ)
-    local targetPlotPos = plotPos + Vector3.new(0, 3, 0)
+    local doorstepPos, insideSafePos, gx = getSafeZoneDoorstep()
 
-    notify("Auto Steal", "High-speed transit to base...")
+    if hrp.Position.X < (gx - 2) then
+        if Config.debugMode then print("[LH] Already inside safe zone") end
+    else
+        if Config.debugMode then print("[LH] Fast return to doorstep, speed:", Config.fastSpeed) end
+        notify("Auto Steal", "Returning to safe zone doorstep...")
+        local okDoorstep = tweenAndWait(doorstepPos, Config.fastSpeed)
+        if not okDoorstep then return false end
 
-    if (hrp.Position - alignPoint).Magnitude > 6 then
-        tweenAndWait(alignPoint, math.min(Config.fastSpeed, 1200))
+        notify("Auto Steal", "Syncing position with server...")
+        local syncStart = os.clock()
+        local syncDuration = Config.settleDelay or 0.45
+        while (os.clock() - syncStart) < syncDuration do
+            local c = LocalPlayer.Character
+            local h = c and c:FindFirstChild("HumanoidRootPart")
+            if h then
+                h.CFrame = CFrame.new(doorstepPos)
+                h.AssemblyLinearVelocity = Vector3.zero
+                h.AssemblyAngularVelocity = Vector3.zero
+            end
+            RunService.Heartbeat:Wait()
+        end
+
+        notify("Auto Steal", "Dropping egg at boundary...")
+        local dropDeadline = os.clock() + 2.0
+        while getCarryState() and os.clock() < dropDeadline do
+            local c = LocalPlayer.Character
+            local h = c and c:FindFirstChild("HumanoidRootPart")
+            if h then
+                h.CFrame = CFrame.new(doorstepPos)
+                h.AssemblyLinearVelocity = Vector3.zero
+                h.AssemblyAngularVelocity = Vector3.zero
+            end
+            dropEgg()
+            task.wait(0.08)
+        end
+        task.wait(0.12)
+
+        local c = LocalPlayer.Character
+        local h = c and c:FindFirstChild("HumanoidRootPart")
+        if h then
+            h.AssemblyLinearVelocity = Vector3.zero
+            h.AssemblyAngularVelocity = Vector3.zero
+        end
+
+        notify("Auto Steal", "Re-grabbing egg...")
+        local reGrabbed, newUid = regrabDoorstepEgg(carriedUid, doorstepPos, Config.regrabTimeout)
+        if not reGrabbed then
+            notify("Auto Steal", "Failed to re-grab egg at doorstep")
+            task.wait(0.5)
+            return false
+        end
+        carriedUid = newUid or carriedUid
+
+        notify("Auto Steal", "Crossing safe zone boundary...")
+        local okCross = tweenAndWait(insideSafePos, Config.adaptiveSpeed)
+        if not okCross then return false end
+
+        task.wait(0.15)
     end
-
-    local okSafe = tweenAndWait(safeGatePoint, Config.fastSpeed)
-    if not okSafe then return false end
-
-    tweenAndWait(targetPlotPos, math.min(Config.fastSpeed, 1500))
-    task.wait(0.08)
 
     if Config.autoPlace and carriedUid then
-        local placeCFrame = CFrame.new(targetPlotPos)
-        placeEgg(carriedUid, placeCFrame)
-        task.wait(0.12)
+        local plotPos = getPlotPosition()
+        if plotPos then
+            notify("Auto Steal", "Delivering to plot...")
+            local targetPos = plotPos + Vector3.new(0, 3, 0)
+            local placeCFrame = CFrame.new(targetPos)
+            task.wait(0.15)
+            tweenAndWait(targetPos, Config.fastSpeed)
+            task.wait(0.15)
+            placeEgg(carriedUid, placeCFrame)
+            task.wait(0.2)
+        end
     end
 
-    notify("Auto Steal", "Egg delivered and planted!")
+    notify("Auto Steal", "Egg delivered safely!")
     return true
 end
 
@@ -1018,7 +1172,7 @@ local SettingsTab = Window:Tab({ Title = "Settings", Icon = "solar:settings-bold
 
 SettingsTab:Slider({
     Title = "Adaptive Speed (outbound / crossing)",
-    Desc  = "Speed for outbound travel (studs/s)",
+    Desc  = "Speed for outbound travel and safe zone crossing (studs/s)",
     Value = { Min = 100, Max = 1000, Default = 400 },
     Step = 25,
     Flag = "adaptive_speed",
@@ -1028,13 +1182,35 @@ SettingsTab:Slider({
 })
 
 SettingsTab:Slider({
-    Title = "Fast Speed (return glide)",
-    Desc  = "Transit speed returning to plot (studs/s)",
-    Value = { Min = 400, Max = 4500, Default = 2200 },
-    Step = 50,
+    Title = "Fast Speed (return)",
+    Desc  = "Tween speed returning to safe zone doorstep (studs/s)",
+    Value = { Min = 400, Max = 1500, Default = 750 },
+    Step = 25,
     Flag = "fast_speed",
     Callback = function(v)
         Config.fastSpeed = v
+    end,
+})
+
+SettingsTab:Slider({
+    Title = "Doorstep Settle Delay",
+    Desc  = "Seconds to wait at doorstep for server position sync",
+    Value = { Min = 0.15, Max = 1.2, Default = 0.45 },
+    Step = 0.05,
+    Flag = "settle_delay",
+    Callback = function(v)
+        Config.settleDelay = v
+    end,
+})
+
+SettingsTab:Slider({
+    Title = "Doorstep Re-grab Timeout",
+    Desc  = "Max seconds to attempt re-grabbing dropped egg",
+    Value = { Min = 1.0, Max = 6.0, Default = 3.0 },
+    Step = 0.5,
+    Flag = "regrab_timeout",
+    Callback = function(v)
+        Config.regrabTimeout = v
     end,
 })
 

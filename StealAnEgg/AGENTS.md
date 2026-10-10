@@ -51,6 +51,24 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 
 ---
 
+## Decompiled Anticheat Reference
+
+When verifying detection vectors, thresholds, or remote telemetry, inspect the decompiled game anticheat dump located at [`anticheat_dump/StealAnEgg/`](file:///c:/Users/Ren/AppData/Local/Potassium/scripts/anticheat_dump/StealAnEgg):
+
+- **Movement & Physics Validation Engine**: [`Hidden/nil_Runtime.lua`](file:///c:/Users/Ren/AppData/Local/Potassium/scripts/anticheat_dump/StealAnEgg/Hidden/nil_Runtime.lua)
+  - `createEvidence()` tracks `Speed`, `Teleport`, and `Flight` counters.
+  - `createVerticalSegmentDecision()` models vertical trajectory based on `JumpPower`, `JumpHeight`, `Gravity`, and `AllowedDistance`.
+- **Surface & Boundary Checks**: [`Hidden/nil_Surface.lua`](file:///c:/Users/Ren/AppData/Local/Potassium/scripts/anticheat_dump/StealAnEgg/Hidden/nil_Surface.lua) and [`Hidden/nil_Validate.lua`](file:///c:/Users/Ren/AppData/Local/Potassium/scripts/anticheat_dump/StealAnEgg/Hidden/nil_Validate.lua)
+  - Validates ground raycast support (`IsStrictlySupported`, `Bind`) and finite numeric arguments.
+- **Obby Anti-Teleport Controller**: [`ReplicatedStorage.Controllers.Game.ObbyAntiTPClientController.lua`](file:///c:/Users/Ren/AppData/Local/Potassium/scripts/anticheat_dump/StealAnEgg/ReplicatedStorage.Controllers.Game.ObbyAntiTPClientController.lua)
+  - Tracks `WalkSpeed`, `JumpPower`, `PlatformStand`, `Velocity`, and `Heartbeat` ticks; checks `Workspace:GetAttribute("AnticheatSuspendedRegion")`.
+- **Virtualized Security Handlers**: [`luraph_obfuscated/`](file:///c:/Users/Ren/AppData/Local/Potassium/scripts/anticheat_dump/StealAnEgg/luraph_obfuscated)
+  - Contains 8 VM-flattened modules (`Exchange.lua`, `Blend.lua`, `Token.lua`, `ContentCatalog.lua`, `PhaseGate.lua`, `Playback.lua`, `Restore.lua`, `RigDriver.lua`) in `.lua` (UTF-8), `.bytecode.lua`, and `.luau.bin`.
+- **Remote Telemetry Catalog**: [`_remotes.txt`](file:///c:/Users/Ren/AppData/Local/Potassium/scripts/anticheat_dump/StealAnEgg/_remotes.txt)
+  - Full inventory of all 363 remotes including `RigSync/*`, `IdleRescue/*`, and `Telemetry/*`.
+
+---
+
 ## Core Automation Mechanics
 
 ### 1. Movement & Steal Methods
