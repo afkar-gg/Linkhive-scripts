@@ -110,31 +110,42 @@ do
 	end
 
 	------------------------------------------------------------------
-	-- Linkhive "Beeswarm" palette (ported from 1linkhive/StealAnEgg/LH.lua)
+	-- Linkhive "Beeswarm" palette.
+	--
+	-- Anchored on the Linkhive logo's own yellow, rgb(255,199,0): every accent,
+	-- glow and highlight below is that hue or a lighter/darker step of it, and
+	-- every surface is the same warm hue taken down to near-black. Nothing in the
+	-- chrome is allowed to drift blue/grey, so the whole hub reads as one scheme.
 	------------------------------------------------------------------
 	local C = {
-		BG       = Color3.fromHex("#120E06"),
-		HEADER   = Color3.fromHex("#120E06"),
-		ROW      = Color3.fromHex("#1C160C"),
-		BORDER   = Color3.fromHex("#523D18"),
+		-- surfaces: one warm hue, four depths
+		BG       = Color3.fromHex("#120E03"),   -- window / panel base
+		HEADER   = Color3.fromHex("#120E03"),
+		ROW      = Color3.fromHex("#1C1605"),   -- list rows
+		OFF_BG   = Color3.fromHex("#171203"),
+		ON_BG    = Color3.fromHex("#3D3009"),   -- toggled-on track
+		-- strokes: darker/lighter steps of the accent hue
+		BORDER   = Color3.fromHex("#58420E"),
+		-- text
 		WHITE    = Color3.fromHex("#FFFFFF"),
-		MOON     = c3(250, 180, 20),   -- Linkhive accent (amber)
-		MOON2    = c3(255, 205, 90),   -- light amber
-		MOONTEXT = Color3.fromHex("#261A07"),
-		DIM      = c3(180, 160, 100),
-		TABIDLE  = c3(255, 205, 90),
-		ON_BG    = Color3.fromHex("#3A2C10"),
-		OFF_BG   = Color3.fromHex("#171209"),
-		SILVER   = Color3.fromHex("#E2D4BA"),
-		SILVER2  = c3(200, 170, 110),
+		SILVER   = Color3.fromHex("#E2D4AA"),   -- warm cream
+		SILVER2  = c3(206, 178, 104),
+		MOONTEXT = Color3.fromHex("#261B00"),   -- text on top of the accent
+		DIM      = c3(186, 166, 96),
+		-- accent: exactly the logo yellow, plus a light step for hovers/glows
+		MOON     = c3(255, 199, 0),    -- Linkhive accent (the icon yellow)
+		MOON2    = c3(255, 216, 80),   -- light step (hover / glow / shimmer)
+		TABIDLE  = c3(255, 216, 80),
+		GOLD     = c3(255, 199, 0),
+		YELLOW   = c3(236, 206, 74),
+		-- semantic (deliberately NOT yellow, so states stay readable)
 		RED      = c3(220, 70, 70),
 		GREEN    = c3(90, 220, 130),
-		YELLOW   = c3(230, 200, 90),
-		GOLD     = c3(250, 180, 20),
-		DEEP1    = Color3.fromHex("#171209"),
-		DEEP2    = Color3.fromHex("#241C10"),
-		DEEP3    = Color3.fromHex("#523D18"),
-		DEEP4    = c3(250, 180, 20),
+		-- gradient stops used by liveGrad / addLivingStroke
+		DEEP1    = Color3.fromHex("#171203"),
+		DEEP2    = Color3.fromHex("#241D08"),
+		DEEP3    = Color3.fromHex("#58420E"),
+		DEEP4    = c3(255, 199, 0),
 	}
 	C.ACCENT, C.ACCENT2 = C.MOON, C.MOON2
 	C.TRACKOFF = C.OFF_BG
@@ -320,21 +331,24 @@ do
 	-- register the Linkhive theme and make it the active one
 	if Airflow then
 		pcall(function()
+			-- Same scheme as the `C` palette above, in Airflow's vocabulary: the
+			-- accent is the logo yellow, every surface is a warm near-black of the
+			-- same hue, and only the semantic states (success/error) stay off-hue.
 			Airflow:AddTheme("Linkhive", {
 				Base = "Default",
-				Accent = c3(250, 180, 20),
-				AccentDark = Color3.fromHex("#261A07"),
-				Background = Color3.fromHex("#120E06"),
-				Surface = Color3.fromHex("#241C10"),
-				Surface2 = Color3.fromHex("#1C160C"),
-				Surface3 = Color3.fromHex("#171209"),
-				Stroke = Color3.fromHex("#523D18"),
-				StrokeHover = c3(250, 180, 20),
+				Accent = c3(255, 199, 0),
+				AccentDark = Color3.fromHex("#261B00"),
+				Background = Color3.fromHex("#120E03"),
+				Surface = Color3.fromHex("#241D08"),
+				Surface2 = Color3.fromHex("#1C1605"),
+				Surface3 = Color3.fromHex("#171203"),
+				Stroke = Color3.fromHex("#58420E"),
+				StrokeHover = c3(255, 199, 0),
 				Text = Color3.fromHex("#FFFFFF"),
-				Muted = Color3.fromHex("#E2D4BA"),
-				Glow = c3(250, 180, 20),
+				Muted = Color3.fromHex("#E2D4AA"),
+				Glow = c3(255, 199, 0),
 				Success = c3(90, 220, 130),
-				Warning = c3(250, 180, 20),
+				Warning = c3(255, 199, 0),
 				Error = c3(220, 70, 70),
 			})
 			Airflow:SetTheme("Linkhive")
@@ -24332,12 +24346,14 @@ do
 			style.Fill = fill or c3(0, 0, 0)
 			style.Light = strokeColor
 		end
-		-- hub look: black translucent fill, living stroke, gradient text
+		-- hub look: warm translucent fill, living stroke, gradient text. The fills
+		-- are the palette's dark step so every row sits on the same hue as the
+		-- rest of the hub; only Cancel stays red (it means "abort").
 		local UC = LinkhiveLib.UI.C
-		moonStyle(tbl14.Hud, UC.MOON2, UC.SILVER, UC.DEEP3, c3(30, 18, 20))
+		moonStyle(tbl14.Hud, UC.MOON2, UC.SILVER, UC.DEEP3, c3(28, 22, 4))
 		moonStyle(tbl14.Steal, c3(255, 255, 255), UC.MOON2, UC.MOON2, UC.MOON)
-		moonStyle(tbl14.Queued, UC.SILVER2, UC.SILVER, UC.DEEP3, c3(26, 22, 24))
-		moonStyle(tbl14.PriorityOn, c3(255, 225, 140), c3(255, 190, 70), c3(255, 200, 60), c3(60, 44, 8))
+		moonStyle(tbl14.Queued, UC.SILVER2, UC.SILVER, UC.DEEP3, c3(24, 19, 4))
+		moonStyle(tbl14.PriorityOn, c3(255, 232, 150), c3(255, 205, 40), UC.MOON, c3(56, 43, 4))
 		moonStyle(tbl14.Cancel, c3(255, 170, 170), c3(255, 110, 120), UC.RED, c3(86, 20, 28))
 
 		LinkhiveLib.ThemeHooks[#LinkhiveLib.ThemeHooks + 1] = function(mapColor, mapSeq)
@@ -25265,7 +25281,7 @@ do
 			badge.Size = UDim2.fromOffset(24, 13)
 			badge.Font = Enum.Font.GothamBold
 			badge.TextSize = 9.5
-			badge.TextColor3 = Color3.fromRGB(0, 10, 20)
+			badge.TextColor3 = Color3.fromRGB(20, 14, 0)
 			badge.Text = "#1"
 			badge.Visible = false
 			badge.ZIndex = 6
@@ -29794,7 +29810,7 @@ do
 			frame = Instance.new("Frame")
 			frame.Name = slicedfn3()
 			frame.Active = true
-			frame.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+			frame.BackgroundColor3 = Color3.fromRGB(22, 18, 6)
 			frame.BackgroundTransparency = 0.28
 			frame.BorderSizePixel = 0
 			frame.Position = slicedfn20()
@@ -30176,17 +30192,19 @@ end)
 
 local tbl15
 
+-- Anti-Guard floating window. Same yellow scheme as the main hub (this panel
+-- used to be red, which read as a different product entirely).
 tbl15 = {
-	Card = Color3.fromRGB(8, 2, 2),
-	CardTop = Color3.fromRGB(40, 8, 8),
-	Stroke = Color3.fromRGB(140, 25, 25),
-	Text = Color3.fromRGB(255, 240, 240),
-	AccentA = Color3.fromRGB(220, 40, 40),
-	AccentB = Color3.fromRGB(255, 90, 90),
+	Card = Color3.fromRGB(14, 11, 2),
+	CardTop = Color3.fromRGB(48, 37, 6),
+	Stroke = Color3.fromRGB(140, 108, 16),
+	Text = Color3.fromRGB(255, 248, 226),
+	AccentA = Color3.fromRGB(214, 158, 0),
+	AccentB = Color3.fromRGB(255, 199, 0),
 	Good = Color3.fromRGB(80, 220, 140),
-	Work = Color3.fromRGB(255, 190, 70),
+	Work = Color3.fromRGB(255, 199, 0),
 	Bad = Color3.fromRGB(240, 90, 90),
-	Off = Color3.fromRGB(58, 40, 40),
+	Off = Color3.fromRGB(58, 48, 20),
 }
 
 local tbl16
@@ -30317,7 +30335,7 @@ do
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 10, 0.5, 0),
 		Size = UDim2.fromOffset(36, 36),
-		BackgroundColor3 = Color3.fromRGB(12, 4, 4),
+		BackgroundColor3 = Color3.fromRGB(26, 20, 3),
 		BorderSizePixel = 0,
 		ZIndex = 2,
 	})
@@ -30361,7 +30379,7 @@ do
 		TextColor3 = Color3.fromRGB(255, 255, 255),
 		Text = "Linkhive",
 		ZIndex = 2,
-	}), { Color = ColorSequence.new(Color3.fromRGB(255, 90, 90), Color3.fromRGB(255, 176, 176)) })
+	}), { Color = ColorSequence.new(Color3.fromRGB(255, 199, 0), Color3.fromRGB(255, 224, 128)) })
 
 	local guardTitle = slicedfn20("TextLabel", Frame2, {
 		BackgroundTransparency = 1,
@@ -30374,7 +30392,7 @@ do
 		Text = "Anti Guard",
 		ZIndex = 2,
 	})
-	slicedfn20("UIGradient", guardTitle, { Color = ColorSequence.new(Color3.fromRGB(255, 176, 176), Color3.fromRGB(255, 90, 90)) })
+	slicedfn20("UIGradient", guardTitle, { Color = ColorSequence.new(Color3.fromRGB(255, 224, 128), Color3.fromRGB(255, 199, 0)) })
 
 	local TextButton = slicedfn20("TextButton", Frame2, {
 		AnchorPoint = Vector2.new(1, 0.5),
@@ -30394,7 +30412,7 @@ do
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 3, 0.5, 0),
 		Size = UDim2.fromOffset(16, 16),
-		BackgroundColor3 = Color3.fromRGB(245, 245, 250),
+		BackgroundColor3 = Color3.fromRGB(255, 250, 235),
 		BorderSizePixel = 0,
 		ZIndex = 3,
 	})
