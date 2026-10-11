@@ -591,7 +591,6 @@ do
 		return nil
 	end
 
-	--!mv:omit
 	function Section:CreateToggle(cfg)
 		local key = pathKey(self, cfg.Name)
 		local value = cfg.Default == true
@@ -663,7 +662,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateButton(cfg)
 		local h = {Name = cfg.Name, Kind = "Button"}
 		if self.mode == "airflow" and self.afTab then
@@ -701,7 +699,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateText(cfg)
 		local text = tostring(cfg.Text or "")
 		local h = {Name = cfg.Name, Kind = "Text"}
@@ -726,12 +723,10 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateLabel(cfg)
 		return self:CreateText({Name = cfg.Name, Text = cfg.Text})
 	end
 
-	--!mv:omit
 	function Section:CreateSlider(cfg)
 		local key = pathKey(self, cfg.Name)
 		local minV, maxV = tonumber(cfg.Min) or 0, tonumber(cfg.Max) or 100
@@ -829,7 +824,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateDropdown(cfg)
 		local key = pathKey(self, cfg.Name)
 		local options = cfg.Options or {}
@@ -921,7 +915,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateMultiDropdown(cfg)
 		local key = pathKey(self, cfg.Name)
 		local options = cfg.Options or {}
@@ -1036,7 +1029,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateInput(cfg)
 		local key = pathKey(self, cfg.Name)
 		local value = cfg.Default and tostring(cfg.Default) or ""
