@@ -5,21 +5,16 @@ do
 	local _jf = tostring(game.JobId):gsub("-",""):sub(1,6)
 	local _ck = tostring(math.floor(os.clock()*1e5 % 0xFFFFF))
 	LinkhiveAD.NS = _h .. _t .. _jf .. _ck
-	-- Layer 1 — cloneref
 	LinkhiveAD.cr = (typeof(cloneref) == "function") and cloneref or function(x) return x end
-	-- Layer 2 — newcclosure
 	LinkhiveAD.ncc = (typeof(newcclosure) == "function") and newcclosure or function(f) return f end
-	-- Layer 3 — pseudo-legit part names
 	local names = {"Handle","Weld","Attachment","Joint","Motor","Bone","RootConstraint","BasePart","HRP","RootPart"}
 	function LinkhiveAD.partName()
 		return names[math.random(1, #names)] .. string.format("%04x", math.random(0, 0xFFFF))
 	end
-	-- Layer 6 — jitter helper
 	function LinkhiveAD.jitter(base, amp)
 		amp = amp or base * 0.18
 		return math.max(0, base + (math.random() - 0.5) * 2 * amp)
 	end
-	-- Layer 7 — script-source evasion
 	pcall(function()
 		local scr = getfenv and getfenv(0) and getfenv(0).script or nil
 		if not scr then return end
@@ -34,7 +29,6 @@ if not game:IsLoaded() then game.Loaded:Wait() end
 do
 	local lp = game:GetService("Players").LocalPlayer
 	if lp and not lp.Character then lp.CharacterAdded:Wait() end
-	-- clean relaunch: drop any previous Linkhive interface
 	pcall(function() local o = game:GetService("CoreGui"):FindFirstChild("LinkhiveGui"); if o then o:Destroy() end end)
 	pcall(function() local o = lp.PlayerGui:FindFirstChild("LinkhiveGui"); if o then o:Destroy() end end)
 	pcall(function()
@@ -42,27 +36,23 @@ do
 	end)
 end
 
--- Not available to the script (nothing may load remote code, open sockets,
--- queue itself on teleport or disable the game's own connections)
 local getconnections, queue_on_teleport, queueonteleport, loadstring, WebSocket, syn, fluxus = nil, nil, nil, nil, nil, nil, nil
 
--- ============================================================
--- LINKHIVE — UI layer.
---
--- The hand-drawn UI library that used to live inside this file has been
--- removed. The interface is now rendered by Airflow-UI:
---     https://github.com/PookiePepelsss/Airflow-UI
--- fetched once from its raw GitHub source and cached to disk afterwards.
---
--- Everything below is an adapter. It keeps the exact API the Linkhive
--- logic was written against (CreateWindow / CreateTab / CreateSection /
--- CreateToggle / CreateSlider / CreateDropdown / CreateMultiDropdown /
--- CreateText / CreateButton / CreateInput / CreateState /
--- CreateExclusiveGroup / Notify / Finalize) and forwards it to Airflow,
--- wearing the Linkhive (Steal An Egg) "Beeswarm" branding and palette.
--- No network access beyond the one-off library fetch.
--- ============================================================
-local lib = {handles = {}, states = {}, ThemeHooks = {}}
+local lib = {
+	handles = {},
+	states = {},
+	ThemeHooks = {},
+	mainWindow = nil,
+	eventsWindow = nil,
+	newWindow = nil,
+	_finalized = false,
+	LoadFailed = false,
+	Fps = nil,
+	RefFps = nil,
+	PeakFps = nil,
+	T0 = nil,
+	OnRefFps = nil,
+}
 
 do
 	local UIS = game:GetService("UserInputService")
@@ -73,9 +63,6 @@ do
 
 	local c3 = Color3.fromRGB
 
-	------------------------------------------------------------------
-	-- persistence (local config file, same keys as before)
-	------------------------------------------------------------------
 	local CONFIG_FILE = "Linkhive_Config.json"
 	local store = {}
 	pcall(function()
@@ -109,42 +96,27 @@ do
 		}
 	end
 
-	------------------------------------------------------------------
-	-- Linkhive "Beeswarm" palette.
-	--
-	-- The window itself is painted the logo's own yellow, rgb(255,199,0), so the
-	-- chrome is BRIGHT and every foreground is dark. Surfaces are steps of that
-	-- same hue: pale cream for panels and rows, deeper amber for insets and
-	-- tracks. The accent is a dark amber rather than yellow, because a yellow
-	-- accent would vanish against a yellow window. Nothing drifts blue or grey.
-	------------------------------------------------------------------
 	local C = {
-		-- surfaces: one hue, brightest at the window, lighter/darker steps around it
-		BG       = Color3.fromHex("#FFC700"),   -- window / panel base = the icon yellow
+		BG       = Color3.fromHex("#FFC700"),
 		HEADER   = Color3.fromHex("#FFC700"),
-		ROW      = Color3.fromHex("#FFF0C4"),   -- list rows (pale cream)
-		OFF_BG   = Color3.fromHex("#F2B900"),   -- untoggled track (deeper amber)
-		ON_BG    = Color3.fromHex("#5C4200"),   -- toggled-on track (dark on yellow)
-		-- strokes
+		ROW      = Color3.fromHex("#FFF0C4"),
+		OFF_BG   = Color3.fromHex("#F2B900"),
+		ON_BG    = Color3.fromHex("#5C4200"),
 		BORDER   = Color3.fromHex("#C79400"),
-		-- foreground (dark: the chrome is bright now)
-		TEXT     = Color3.fromHex("#2B1F00"),   -- primary text / icons
-		WHITE    = Color3.fromHex("#FFFFFF"),   -- literal white (knobs, badges)
-		SILVER   = Color3.fromHex("#7A5F00"),   -- secondary text
+		TEXT     = Color3.fromHex("#2B1F00"),
+		WHITE    = Color3.fromHex("#FFFFFF"),
+		SILVER   = Color3.fromHex("#7A5F00"),
 		SILVER2  = Color3.fromHex("#8A6B00"),
-		MOONTEXT = Color3.fromHex("#FFE9A8"),   -- text drawn on top of the accent
-		DIM      = Color3.fromHex("#9A7B00"),   -- tertiary text
-		-- accent: dark amber, so active states read against the yellow
+		MOONTEXT = Color3.fromHex("#FFE9A8"),
+		DIM      = Color3.fromHex("#9A7B00"),
 		MOON     = Color3.fromHex("#5C4200"),
 		MOON2    = Color3.fromHex("#3A2A00"),
 		TABIDLE  = Color3.fromHex("#7A5F00"),
 		GOLD     = Color3.fromHex("#5C4200"),
 		YELLOW   = Color3.fromHex("#5C4200"),
-		-- semantic (kept off-hue so states stay readable on yellow)
 		RED      = c3(179, 38, 30),
 		GREEN    = c3(30, 122, 60),
-		-- panel fills + gradient stops used by liveGrad / addLivingStroke
-		DEEP1    = Color3.fromHex("#FFF6DC"),   -- inset / field fills
+		DEEP1    = Color3.fromHex("#FFF6DC"),
 		DEEP2    = Color3.fromHex("#FFE9A8"),
 		DEEP3    = Color3.fromHex("#C79400"),
 		DEEP4    = Color3.fromHex("#5C4200"),
@@ -152,20 +124,19 @@ do
 	C.ACCENT, C.ACCENT2 = C.MOON, C.MOON2
 	C.TRACKOFF = C.OFF_BG
 
-	------------------------------------------------------------------
-	-- small drawing helpers, kept only for the hub's own overlay panels
-	-- (LinkhiveLib.UI.*). The main interface is Airflow's.
-	------------------------------------------------------------------
+	--!mv:omit
 	local function corner(inst, r)
 		local c = Instance.new("UICorner", inst)
 		c.CornerRadius = UDim.new(0, r or 8)
 		return c
 	end
+	--!mv:omit
 	local function stroke(inst, col, th, tr)
 		local s = Instance.new("UIStroke", inst)
 		s.Color = col or C.BORDER; s.Thickness = th or 1; s.Transparency = tr or 0
 		return s
 	end
+	--!mv:omit
 	local function label(parent, text, size, color, font, ax, ay)
 		local l = Instance.new("TextLabel", parent)
 		l.BackgroundTransparency = 1
@@ -177,6 +148,7 @@ do
 		l.TextYAlignment = ay or Enum.TextYAlignment.Center
 		return l
 	end
+	--!mv:omit
 	local function liveGrad(inst)
 		local old = inst:FindFirstChild("TextGrad")
 		if old then old:Destroy() end
@@ -191,14 +163,13 @@ do
 		})
 		return g
 	end
+	--!mv:omit
 	local function addLivingStroke(parent, thickness)
 		local s = Instance.new("UIStroke", parent)
 		s.Color = C.DEEP3; s.Thickness = thickness or 1.5
 		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		local g = Instance.new("UIGradient", s)
 		g.Rotation = 45
-		-- amber <-> dark amber: on the bright window a cream-on-cream stroke
-		-- would be invisible, so the "living" shimmer runs in the dark steps.
 		g.Color = ColorSequence.new({
 			ColorSequenceKeypoint.new(0, C.DEEP4),
 			ColorSequenceKeypoint.new(0.25, C.DEEP3),
@@ -208,6 +179,7 @@ do
 		})
 		return s
 	end
+	--!mv:omit
 	local function makeSwitch(parent, initial)
 		local pill = Instance.new("Frame", parent)
 		pill.Size = UDim2.new(0, 40, 0, 20)
@@ -239,6 +211,7 @@ do
 		end
 		return game:GetService("CoreGui")
 	end
+	--!mv:omit
 	local function drag(handle, target)
 		local dragging, dragStart, startPos = false, nil, nil
 		handle.InputBegan:Connect(function(inp)
@@ -260,7 +233,6 @@ do
 		end)
 	end
 
-	-- overlay container (banners, badges, the steal panel, the dock)
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "LinkhiveGui"
 	gui.ResetOnSpawn = false
@@ -274,21 +246,17 @@ do
 		addLivingStroke = addLivingStroke, makeSwitch = makeSwitch, gui = gui,
 		Tween = TweenService, drag = drag, Shimmer = function() end}
 
-	------------------------------------------------------------------
-	-- Airflow-UI: fetch once, cache, load
-	------------------------------------------------------------------
 	local AIRFLOW_URL = "https://raw.githubusercontent.com/PookiePepelsss/Airflow-UI/refs/heads/main/Source.luau"
 	local AIRFLOW_CACHE = "Linkhive_Airflow.luau"
-	local AIRFLOW_ICON = "rbxassetid://95796400321273"   -- Linkhive icon
+	local AIRFLOW_ICON = "rbxassetid://95796400321273"
 	local AIRFLOW_ICON_ID = AIRFLOW_ICON:match("(%d+)") or AIRFLOW_ICON
-	local WINDOW_TITLE = "Linkhive"
+	local HUB_NAME = "Linkhive"
 
-	-- drop any previous Airflow window (the ScreenGui carries the window name)
 	pcall(function()
 		local roots = {guiParent(), game:GetService("CoreGui"), Players.LocalPlayer:FindFirstChild("PlayerGui")}
 		for _, root in ipairs(roots) do
 			if typeof(root) == "Instance" then
-				local old = root:FindFirstChild(WINDOW_TITLE)
+				local old = root:FindFirstChild(HUB_NAME)
 				if old then old:Destroy() end
 			end
 		end
@@ -322,7 +290,6 @@ do
 
 		local ls = resolveLoadstring()
 		if type(src) == "string" and typeof(ls) == "function" then
-			-- loadstring returns the chunk; it has to be called to get the table
 			local ok, res = pcall(function() return ls(src)() end)
 			if ok and type(res) == "table" then Airflow = res end
 		end
@@ -332,13 +299,8 @@ do
 		end
 	end
 
-	-- register the Linkhive theme and make it the active one
 	if Airflow then
 		pcall(function()
-			-- Same scheme as the `C` palette above, in Airflow's vocabulary.
-			-- `Background` is the logo yellow, so the window reads bright; the
-			-- panels/rows are pale cream on top of it, all text is dark, and the
-			-- accent is dark amber (a yellow accent would disappear on yellow).
 			Airflow:AddTheme("Linkhive", {
 				Base = "Default",
 				Accent = Color3.fromHex("#5C4200"),
@@ -360,9 +322,6 @@ do
 		end)
 	end
 
-	------------------------------------------------------------------
-	-- theme hooks kept as no-ops (Airflow owns the palette now)
-	------------------------------------------------------------------
 	lib.ThemeNames = {"Linkhive"}
 	lib.ThemeName = "Linkhive"
 	lib.SetTheme = function() end
@@ -375,9 +334,6 @@ do
 	lib.AnimAuto = true
 	lib.SetNoAnim = function(on) lib.NoAnim = on == true; lib.AnimUser = not lib.NoAnim end
 
-	------------------------------------------------------------------
-	-- sound
-	------------------------------------------------------------------
 	local sounds = {}
 	lib.Sound = function(kind)
 		if lib.SoundOn == false or not lib.ParticlesOn then return end
@@ -395,9 +351,7 @@ do
 		end)
 	end
 
-	------------------------------------------------------------------
-	-- toasts / badges (Airflow toasts for notifications, overlay for the rest)
-	------------------------------------------------------------------
+	--!mv:omit
 	lib.Notify = function(title, text, dur)
 		pcall(function()
 			if Airflow and Airflow.Notify then
@@ -413,6 +367,7 @@ do
 	end
 
 	local bannerToken = 0
+	--!mv:omit
 	lib.Banner = function(text, dur)
 		pcall(function()
 			bannerToken = bannerToken + 1
@@ -443,6 +398,7 @@ do
 	end
 
 	local riskToken = 0
+	--!mv:omit
 	lib.RiskBadge = function(title, text, dur)
 		pcall(function()
 			riskToken = riskToken + 1
@@ -485,6 +441,7 @@ do
 		end)
 	end
 
+	--!mv:omit
 	lib.Splash = function(lines)
 		pcall(function()
 			lines = lines or {}
@@ -496,13 +453,13 @@ do
 			f.Position = UDim2.new(0.5, 0, 0.5, 0)
 			f.Size = UDim2.new(0, 258, 0, hh)
 			f.BackgroundColor3 = C.BG; f.BorderSizePixel = 0; f.ZIndex = 950
-			corner(f, 18); addLivingStroke(f, 1.5)
+			corner(f, 10); addLivingStroke(f, 1.5)
 			local bad = 0
 			for _, ln in ipairs(lines) do if ln.Ok == false then bad = bad + 1 end end
 			local t = label(f, "Linkhive", UDim2.new(1, -24, 0, 22), C.TEXT, Enum.Font.GothamBold)
 			t.Position = UDim2.new(0, 14, 0, 8); t.TextSize = 15; t.ZIndex = 951; liveGrad(t)
 			local sub = label(f, bad == 0 and "Everything loaded" or (bad .. " problem" .. (bad > 1 and "s" or "") .. " found"),
-				UDim2.new(1, -24, 0, 12), bad == 0 and C.GREEN or C.GOLD, Enum.Font.GothamMedium)
+				UDim2.new(1, -24, 0, 12), bad == 0 and C.GREEN or C.MOON2, Enum.Font.GothamMedium)
 			sub.Position = UDim2.new(0, 14, 0, 30); sub.TextSize = 9.5; sub.ZIndex = 951
 			for i, ln in ipairs(lines) do
 				local y = 50 + (i - 1) * rowH
@@ -520,18 +477,13 @@ do
 		end)
 	end
 
-	------------------------------------------------------------------
-	-- guide flags
-	------------------------------------------------------------------
 	lib.GuideSeen = function() return store["GuideSeen"] == true end
 	lib.MarkGuideSeen = function() setStored("GuideSeen", true) end
 
-	------------------------------------------------------------------
-	-- FPS watcher: keeps LinkhiveLib.RefFps / OnRefFps alive
-	------------------------------------------------------------------
 	do
 		local acc, frames = 0, 0
-		RunService.RenderStepped:Connect(function(dt)
+		--!mv:omit
+		local function onFpsFrame(dt)
 			acc = acc + dt; frames = frames + 1
 			if acc < 0.5 then return end
 			local fps = math.floor(frames / acc + 0.5)
@@ -550,21 +502,13 @@ do
 				lib.RefFps = ref
 				if lib.OnRefFps then pcall(lib.OnRefFps, ref) end
 			end
-		end)
+		end
+		RunService.RenderStepped:Connect(onFpsFrame)
 	end
 
-	------------------------------------------------------------------
-	-- controls
-	------------------------------------------------------------------
 	local fireAtFinalize = {}
 	local EVENT_SECTIONS = {["Dr Scramble Lab & Mech"] = true}
 
-	-- The hub creates its sections up front but fills them in whatever order the
-	-- logic happens to run (e.g. "Dr Scramble" is declared first yet its controls
-	-- are built last). The original library gave every section its own frame, so
-	-- that never mattered; Airflow appends by creation order, so building eagerly
-	-- would detach controls from their heading. Every Airflow control is therefore
-	-- queued on its section and flushed at Finalize, section by section.
 	local airflowSections = {}
 
 	local function pathKey(section, name)
@@ -582,7 +526,6 @@ do
 		h.Name = cfg.Name
 		h.Kind = kind
 		if h._holder == nil and h._af == nil then h._holder = section._lastHolder end
-		-- an element shows only when its section is open AND its SubOf parent is on
 		h._wantVisible = h._wantVisible ~= false
 		h._sectionOpen = section._afOpen
 		h._applyVis = function()
@@ -613,7 +556,7 @@ do
 		for i = 1, extra do if on[i] then on[i]:Set(false, true) end end
 	end
 
-	-- ---- compat row (only used by the hub's own tool panels) ----
+	--!mv:omit
 	local function compatRow(section, cfg, height)
 		section.count = section.count + 1
 		local holder = Instance.new("Frame", section.body)
@@ -638,11 +581,13 @@ do
 	local Section = {}
 	Section.__index = Section
 
+	--!mv:omit
 	local function afNote(cfg)
 		if cfg.Note and cfg.Note ~= "" then return tostring(cfg.Note) end
 		return nil
 	end
 
+	--!mv:omit
 	function Section:CreateToggle(cfg)
 		local key = pathKey(self, cfg.Name)
 		local value = cfg.Default == true
@@ -650,10 +595,6 @@ do
 		if store[key] ~= nil then value = store[key] == true; restored = value ~= (cfg.Default == true) end
 		local subs = newSignalList()
 		local h = {Name = cfg.Name, Kind = "Toggle"}
-		-- The hub reads toggle state through tbl4.Toggle / tbl6.ReadToggle, which
-		-- look at `_controller.GetValue` FIRST and return `false` (a boolean, so it
-		-- short-circuits) when the controller is missing. Without this the whole
-		-- Auto Steal / treadmill / place-egg logic believes every toggle is off.
 		h._controller = {GetValue = function() return value end}
 		local groupRef
 		local paint = function() end
@@ -718,6 +659,7 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateButton(cfg)
 		local h = {Name = cfg.Name, Kind = "Button"}
 		if self.mode == "airflow" and self.afTab then
@@ -755,6 +697,7 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateText(cfg)
 		local text = tostring(cfg.Text or "")
 		local h = {Name = cfg.Name, Kind = "Text"}
@@ -779,10 +722,12 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateLabel(cfg)
 		return self:CreateText({Name = cfg.Name, Text = cfg.Text})
 	end
 
+	--!mv:omit
 	function Section:CreateSlider(cfg)
 		local key = pathKey(self, cfg.Name)
 		local minV, maxV = tonumber(cfg.Min) or 0, tonumber(cfg.Max) or 100
@@ -880,6 +825,7 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateDropdown(cfg)
 		local key = pathKey(self, cfg.Name)
 		local options = cfg.Options or {}
@@ -971,6 +917,7 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateMultiDropdown(cfg)
 		local key = pathKey(self, cfg.Name)
 		local options = cfg.Options or {}
@@ -1032,7 +979,7 @@ do
 				local n = 0
 				for _ in pairs(selected) do n = n + 1 end
 				if n == 0 then box.Text = "All"
-				elseif n == 1 then box.Text = tostring(next(selected))
+				elseif n == 1 then box.Text = tostring((next(selected)))
 				else box.Text = n .. " picked" end
 			end
 			local function rebuild()
@@ -1085,6 +1032,7 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateInput(cfg)
 		local key = pathKey(self, cfg.Name)
 		local value = cfg.Default and tostring(cfg.Default) or ""
@@ -1133,16 +1081,6 @@ do
 		return h
 	end
 
-	------------------------------------------------------------------
-	-- tabs / sections
-	------------------------------------------------------------------
-	-- Airflow has no collapsible group, so a section is built at Finalize as a
-	-- heading plus its queued controls, and a transparent button over the heading
-	-- row toggles the whole group (the original library's Expanded behaviour).
-	--
-	-- Every section starts expanded no matter what `Expanded` flag it was declared
-	-- with -- several sections used to open collapsed on the first run. Clicking a
-	-- heading still collapses/expands it at runtime.
 	local FORCE_SECTIONS_OPEN = true
 	local function sectionStartsOpen(cfg)
 		if FORCE_SECTIONS_OPEN then return true end
@@ -1230,9 +1168,7 @@ do
 		end
 	end
 
-	------------------------------------------------------------------
-	-- tool windows (the Steal Panel): floating Linkhive-styled panel
-	------------------------------------------------------------------
+	--!mv:omit
 	lib.NewToolWindow = function(cfg)
 		local w = tonumber(cfg.w) or 262
 		local h = tonumber(cfg.h) or 410
@@ -1258,8 +1194,6 @@ do
 		local title = label(header, tostring(cfg.title or "Tool"), UDim2.new(1, -70, 1, 0), C.TEXT, Enum.Font.GothamBold)
 		title.Position = UDim2.new(0, 10, 0, 0); title.TextSize = 12
 		liveGrad(title)
-		local subtitle = label(header, tostring(cfg.subtitle or ""), UDim2.new(1, -70, 1, 0), C.DIM, Enum.Font.GothamMedium)
-		subtitle.Position = UDim2.new(0, 10, 0, 0); subtitle.TextSize = 8
 		local close = Instance.new("TextButton", header)
 		close.Size = UDim2.new(0, 20, 0, 20); close.Position = UDim2.new(1, -26, 0.5, -10)
 		close.BackgroundColor3 = C.DEEP2; close.Text = "X"; close.TextSize = 10
@@ -1303,14 +1237,6 @@ do
 		return win
 	end
 
-	------------------------------------------------------------------
-	-- window API
-	------------------------------------------------------------------
-	local function makeInertTab(main, name)
-		local tab = setmetatable({name = name, mode = "airflow", afTab = nil, window = main}, Tab)
-		return tab
-	end
-
 	local function makeMainWindow(cfg)
 		local w = tonumber(cfg.w) or 640
 		local h = tonumber(cfg.h) or 480
@@ -1318,16 +1244,16 @@ do
 		if Airflow then
 			local ok, res = pcall(function()
 				return Airflow:CreateWindow({
-					Name = WINDOW_TITLE,
-					LoadingSubtitle = "Linkhive",
+					Name = HUB_NAME,
+					LoadingSubtitle = "discord.gg/Linkhive",
 					Icon = AIRFLOW_ICON,
 					Theme = "Linkhive",
 					ToggleUIKeybind = "G",
 					Size = UDim2.fromOffset(w, h),
 					MinSize = Vector2.new(360, 320),
-					OpenButton = { Title = WINDOW_TITLE, Icon = AIRFLOW_ICON },
+					OpenButton = { Title = "Linkhive Hub", Icon = AIRFLOW_ICON },
 					Loading = {
-						Enabled = true, Title = WINDOW_TITLE, Text = "Starting",
+						Enabled = true, Title = "Linkhive Hub", Text = "Starting",
 						Steps = {"Preparing interface", "Loading icons", "Almost there"},
 						Duration = 1.2,
 					},
@@ -1338,13 +1264,6 @@ do
 			if ok then afWin = res end
 		end
 
-		-- Airflow paints every icon with the theme accent (ImageColor3 = Accent).
-		-- That is right for its monochrome lucide glyphs, but the Linkhive logo is
-		-- full-colour artwork: a tint multiplied into the logo's own amber
-		-- background turns the whole icon muddy orange and the white bee all but
-		-- disappears. Restore the logo's true colours on every ImageLabel Airflow
-		-- renders it into (topbar logo, loading mark, open button) and keep it
-		-- that way if Airflow re-tints it on a theme change.
 		if afWin then
 			pcall(function()
 				local ICON_WHITE = Color3.fromRGB(255, 255, 255)
@@ -1367,7 +1286,7 @@ do
 				end
 				local function sweep()
 					if afWin._logo then watch(afWin._logo) end
-					local winGui = guiParent():FindFirstChild(WINDOW_TITLE)
+					local winGui = guiParent():FindFirstChild(HUB_NAME)
 					if winGui then
 						for _, d in ipairs(winGui:GetDescendants()) do watch(d) end
 						if not afWin._iconHooked then
@@ -1377,7 +1296,6 @@ do
 					end
 				end
 				sweep()
-				-- the loading overlay and open button can be built a beat later
 				for _, d in ipairs({0.4, 1.5, 3.0}) do
 					task.delay(d, function() pcall(sweep) end)
 				end
@@ -1439,7 +1357,6 @@ do
 		lib.mainWindow = main
 		lib.eventsWindow = main
 		lib.newWindow = nil
-		-- a fresh window starts a fresh (deferred) build
 		lib._finalized = false
 		table.clear(airflowSections)
 		local w = setmetatable({main = main, events = main}, Win)
@@ -1448,9 +1365,6 @@ do
 		return w
 	end
 
-	------------------------------------------------------------------
-	-- config sharing + dock (unchanged behaviour, rebuilt on the new API)
-	------------------------------------------------------------------
 	local function importConfig(text)
 		text = (tostring(text or ""):gsub("^%s+", ""))
 		text = (text:gsub("%s+$", ""))
@@ -1577,8 +1491,6 @@ do
 	function lib:Finalize(cfg)
 		local main = lib.mainWindow
 		buildConfigTab()
-		-- flush every Airflow section in creation order so each heading is
-		-- followed by its own controls (see airflowSections above)
 		for _, sec in ipairs(airflowSections) do pcall(function() sec:_afBuild() end) end
 		lib._finalized = true
 		if main then
@@ -1594,7 +1506,6 @@ do
 	lib.CreateWindow = lib.CreateWindow
 end
 local LinkhiveLib = lib
-
 
 local fn, v, sliced2, defaultTab, Players, RunService, ReplicatedStorage, CoreGui, UserInputService, localPlayer
 local networking, slicedfn2, tbl, sliced3, slicedfn3, slicedfn4, tbl2, slicedfn5, slicedfn6, tbl3
@@ -1634,8 +1545,6 @@ do
 		localPlayer = Players.LocalPlayer
 		networking = (function()
 			local real = ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networking")
-			-- two remote names in the reference source are damaged ("...Finishaide"):
-			-- fall back to the remote of the same family whose name has "Finish"
 			local function find(name)
 				local r = real:FindFirstChild(name)
 				if r then return r end
@@ -1839,7 +1748,7 @@ do
 				local tbl11 = { k = 1000, m = 1000000, b = 1e9, t = 1e12 }
 
 				local function slicedfn16(arg3)
-					local sliced8 = string.gsub(string.lower(string.gsub(tostring(arg3 or ""), "[%s,/]", "")), "s$", "")
+					local sliced8 = string.gsub(string.lower((string.gsub(tostring(arg3 or ""), "[%s,/]", ""))), "s$", "")
 					if sliced8 == "" or sliced8 == "off" then
 						return 0
 					end
@@ -4139,9 +4048,6 @@ do
 			end,
 		})
 
-		-- three delivery modes. The mode is the only switch for the hops: Instant TP hops home the moment the egg is
-		-- in hand, Delivery Stop does the same with stops on the way, Normal walks (Anti Guard is its own option).
-		-- Go Method: how the character reaches the egg (Fly = the hub's tween above the ground, Run = on the ground)
 		tbl4.GoMethod = {
 			Names = { "Run", "Fly" },
 			Current = function()
@@ -4163,7 +4069,6 @@ do
 			end,
 		}
 
-		-- one speed ceiling for the whole delivery, in every mode: 115% (hop distance is not a speed and keeps its own ratio)
 		tbl4.SafeCarry.Cap = function(ratio)
 			return math.min(ratio, 1.15)
 		end
@@ -4300,7 +4205,6 @@ do
 			end,
 		})
 
-		-- clone left where the egg was taken (client side, removed when the delivery ends)
 		tbl4.PostClone = function()
 			tbl4.DropClone()
 			local character = localPlayer.Character
@@ -4332,7 +4236,6 @@ do
 			end
 		end
 
-		-- removes every client-side copy of the player (Anti Guard's copy and the one left at the egg)
 		tbl4.ClearClones = function()
 			if LinkhiveLib.ReleaseCamera then
 				pcall(LinkhiveLib.ReleaseCamera)
@@ -4351,7 +4254,6 @@ do
 			end
 		end
 
-		-- FPS dip while the delivery is running (restores the FPS Cap slider value afterwards)
 		tbl4.SafeCarry.CarryFps = 35
 		tbl4.CarryCap = {
 			Active = false,
@@ -4363,7 +4265,6 @@ do
 				cap.Active = true
 				cap.At = os.clock()
 				if fps == "pulse" then
-					-- 60 / 30 FPS battle: the cap keeps flipping between the two values while it is on
 					cap.Gen = (cap.Gen or 0) + 1
 					local mine = cap.Gen
 
@@ -4405,8 +4306,6 @@ do
 			end,
 		}
 
-		
-		-- screen-aware default: 35 FPS on a 60 FPS screen, 70 on 120, and so on (only while the slider is untouched)
 		LinkhiveLib.OnRefFps = function(ref)
 			local sc = tbl4.SafeCarry
 
@@ -4422,7 +4321,6 @@ do
 			end
 		end
 
-		-- ===== analyzer: records every delivery and copies a report to the clipboard =====
 		do
 			local A = {
 				Enabled = false,
@@ -4435,6 +4333,8 @@ do
 				ImpulseAt = 0,
 				Last = nil,
 				Run = 0,
+				SetQueue = nil,
+				CopyNext = nil,
 			}
 			tbl4.Analyzer = A
 
@@ -4480,7 +4380,6 @@ do
 			end
 			A.Ser = ser
 
-			-- guards can live in several containers: look in all of them
 			A.GuardObjects = function()
 				local list = {}
 				local seen = {}
@@ -4740,8 +4639,6 @@ do
 				end
 			end
 
-			-- reports are sent in 4 parts: each press copies the next one and says which it is
-			-- two separate queues: the delivery report and the game scan never overwrite each other
 			A.Queues = { report = { Parts = {}, Next = 1, N = 4 }, scan = { Parts = {}, Next = 1, N = 5 } }
 
 			A.SetQueue = function(text, which, forcedParts)
@@ -4750,8 +4647,6 @@ do
 				if which == "scan" then
 					q.N = forcedParts or 5
 				end
-				-- plain ASCII only (a cut in the middle of a multi-byte character makes setclipboard fail),
-				-- parts are cut on line boundaries
 				text = string.gsub(text, "[^\n\32-\126]", "?")
 				local target = math.max(1, math.ceil(#text / q.N))
 				q.Parts = {}
@@ -4822,7 +4717,6 @@ do
 				return true
 			end
 
-			-- server signals: everything that can explain a cancelled delivery
 			local function hook(name, fn)
 				local remote = networking:FindFirstChild(name)
 
@@ -4879,8 +4773,6 @@ do
 				end)
 			end
 
-			-- ===== delivery tuning: the hop pacing and the walk speed go back a step after every server rejection and
-			-- ===== return to their defaults after clean deliveries =====
 			tbl4.MethodStats = {}
 
 			local sc0 = tbl4.SafeCarry
@@ -4944,7 +4836,6 @@ do
 
 				tbl4.AntiGuard.Enabled = arg == true
 
-				-- Anti Guard only runs in Normal mode: while Instant TP / Delivery Stop is selected it switches itself back off
 				if tbl4.AntiGuard.Enabled and not tbl4.MethodApplying and tbl4.Method and tbl4.Method.Current() ~= "Normal" then
 					tbl4.AntiGuard.Enabled = false
 					pcall(tbl4.AntiGuard.Handle.Set, tbl4.AntiGuard.Handle, false)
@@ -6573,7 +6464,6 @@ do
 							local slicedn22 = vector + (slicedn16 - sliced27.Position) / math.max(0.08, slicedn21)
 							local enabled = tbl4.SafeCarry.Enabled and tbl4.SafeCarry.Pace() or slicedn4 + vector.Magnitude
 
-
 							if slicedn22.Magnitude > enabled then
 								slicedn22 = slicedn22.Unit * enabled
 							end
@@ -6814,7 +6704,6 @@ do
 					elseif state == 45 then
 						pcall(fireproximityprompt, sliced26)
 
-						-- Instant TP: also send the take request itself, both ways at once
 						if tbl4.SafeCarry.Teleport then
 							task.spawn(slicedfn28, carryUid)
 						end
@@ -7239,7 +7128,6 @@ do
 
 				local slicedn17 = math.clamp(z + sliced19.Lane, -425, -300)
 				local slicedn18 = position.Y + 3
-				-- Instant TP only: the way back from the base side is always on the ground, in run
 				local runHeight = (str3 == "safe" and safeCarry.Teleport) and 0 or safeCarry.RunHeight
 
 				local function slicedfn54(arg3)
@@ -7598,8 +7486,6 @@ do
 				return false
 			end
 
-			-- Instant TP without Anti Guard: the server let go of the egg on the way. Take it straight back,
-			-- teleporting onto it when it is far and running to it when it is close
 			tbl4.SafeCarry.Regrab = function(arg, uid, force)
 				local sc = tbl4.SafeCarry
 
@@ -7765,8 +7651,7 @@ do
 				slicedfn22()
 				local slicedn17 = math.clamp(sliced20.Position.Z, -425, -300)
 				local vector = Vector3.new(x + (safeCarry.Hops and safeCarry.HopStop or safeCarry.LineGap), y + 3.35, slicedn17)
-				
-				-- same arrival as Normal mode: first the checkpoint 7 studs past the line, then the base
+
 				local crossCheckpoint = Vector3.new(x - 7, sliced19.Y, slicedn17)
 				local function crossLine(ratio, stopFn)
 					slicedfn57(crossCheckpoint, tbl4.WalkSpeed() * ratio, 6, stopFn)
@@ -7776,7 +7661,6 @@ do
 					end
 				end
 
-				-- Anti Guard already put us in the safe zone (past the line): do not jump back in front of it
 				if sliced20.Position.X < x - 2 then
 					str2 = "Already in the safe zone"
 
@@ -7801,8 +7685,6 @@ do
 					slicedfn56()
 					return safeCarry.LastDelivered >= now
 				end
-
-
 
 				local function slicedfn58()
 					local rfEggWorldAskFieldEggSnapshot = networking:FindFirstChild("RF/EggWorld/AskFieldEggSnapshot")
@@ -7841,7 +7723,6 @@ do
 						return
 					end
 
-					-- Instant TP: never jump backwards, if we are already closer to the line than the landing spot, stay
 					if safeCarry.Teleport and sliced22.Position.X <= vector.X + 1 and sliced22.Position.Y > vector.Y - 25 then
 						pcall(function()
 							sliced22.AssemblyLinearVelocity = Vector3.zero
@@ -7876,13 +7757,11 @@ do
 						end
 						local hopStopsWanted = safeCarry.StopMode and not safeCarry.Straight and math.clamp(math.floor(tonumber(safeCarry.Stops) or 3) - 1, 0, 5) or 0
 
-						-- a clone stays where the egg was taken, the lag starts here
 						pcall(tbl4.PostClone)
 
 						if not (safeCarry.Teleport and safeCarry.TpFpsCap == false) then
 							pcall(tbl4.CarryCap.On)
 						end
-
 
 						local midRegrabs = 0
 
@@ -7917,7 +7796,6 @@ do
 								slicedn21 += RunService.Heartbeat:Wait()
 							end
 
-							-- failure detection: the server pulled us back (Relocate) or the body is far behind the hop target
 							local checkRoot = tbl4.Root()
 							local impulsed = tbl4.Analyzer.ImpulseAt > lastImpulse
 							lastImpulse = math.max(lastImpulse, tbl4.Analyzer.ImpulseAt)
@@ -7949,7 +7827,7 @@ do
 									if realRoot then
 										x2 = math.min(realRoot.Position.X, hopStartX)
 									end
-									
+
 									continue
 								else
 									str2 = "Delivery Stop: pulled back too often, finishing from here"
@@ -7984,7 +7862,6 @@ do
 								pcall(tbl4.Analyzer.Event, "ground", ground ~= nil and string.format("y=%.1f", ground.Y) or "none")
 
 								if ground and carryUid then
-									-- go down to the ground, drop the egg, take it back, climb back to the lane
 									pcall(function()
 										stepRoot.CFrame = CFrame.new(ground + Vector3.new(0, 3.5, 0)) * CFrame.Angles(0, 1.5707963267948966, 0)
 										stepRoot.AssemblyLinearVelocity = Vector3.zero
@@ -8039,7 +7916,6 @@ do
 										end)
 									end
 								else
-									-- nothing solid below (water / void): only a short pause, the egg is not dropped here
 									local held = 0
 
 									while held < 0.3 and steal.Carrying and not slicedfn13(arg) do
@@ -8105,7 +7981,6 @@ do
 				end
 
 				if safeCarry.Teleport then
-					-- arrived in front of the line: no copy of us may stay behind
 					tbl4.ClearClones()
 				end
 
@@ -8130,7 +8005,6 @@ do
 							slicedn20 += RunService.Heartbeat:Wait()
 						end
 
-						-- Instant TP: egg is down -> let go of everything (camera, clones, speed) and force the grab right away
 						if safeCarry.Teleport and not steal.Carrying then
 							slicedfn55()
 							tbl4.ClearClones()
@@ -8148,7 +8022,6 @@ do
 							if steal.Carrying then
 								tbl4.ClearClones()
 
-								-- no Anti Guard: egg is back in the hands, go straight to the safe zone (line checkpoint, then home)
 								if not tbl4.AntiGuard.Enabled then
 									slicedfn56()
 									str2 = "Instant TP: egg retaken, heading to the safe zone"
@@ -8330,7 +8203,6 @@ do
 					local slicedn24 = 0
 
 					while not steal.Carrying and slicedn24 < slicedn23 and not slicedfn13(arg) do
-						-- Instant TP: if the server pulled us back while retaking the egg, go straight back to where it lies
 						if safeCarry.Teleport and flag3 then
 							flag3 = false
 							sliced22 = slicedfn48(carryUid) or sliced22
@@ -8552,7 +8424,6 @@ do
 					local slicedn22 = flag3 and 0 or math.max(0, safeCarry.Height)
 					local sliced24, sliced25 = sliced21.Step(slicedn21, slicedn22 <= 0.5 and humanoid or nil, humanoid and humanoid.FloorMaterial ~= Enum.Material.Air)
 					if safeCarry.Teleport and not tbl4.AntiGuard.Enabled then
-						-- Instant TP without Anti Guard: straight line at full carry speed, no human slow-downs or zigzag
 						sliced24, sliced25 = 1, 0
 					end
 					local slicedn23 = math.clamp(slicedn19 + sliced25, -425, -300)
@@ -8655,8 +8526,6 @@ do
 				return safeCarry.LastDelivered >= now
 			end
 
-			-- Instant TP (the standalone's method, from the first hop to the safe zone). Used whenever Anti Guard is off;
-			-- with Anti Guard on, the hub's own line-drop route below still runs.
 			local InstantEngine = (function()
 				local conns, alive = {}, true
 				local EggState = tbl.EggState
@@ -8671,20 +8540,20 @@ do
 				end
 
 local CFG = {
-	SpeedCap = 1.15, -- never above 115% of the walk speed
-	HopRatio = 1.515, -- hop distance = walk speed * ratio (a distance, not a speed)
+	SpeedCap = 1.15,
+	HopRatio = 1.515,
 	HopMin = 40,
-	HopGap = 0.06, -- seconds between two hops (learned: grows after a pull-back, shrinks after a clean hop)
+	HopGap = 0.06,
 	HopGapMin = 0.06,
 	HopGapMax = 0.2,
 	HopRetries = 6,
-	HopLift = 42, -- height of the hops above the start
-	LandOffset = 14, -- landing spot in front of the line
+	HopLift = 42,
+	LandOffset = 14,
 	LandSettle = 0.08,
 	DropDelay = 0.05,
 	GrabInterval = 0.03,
-	RegrabFar = 40, -- egg further than this: teleport onto it, otherwise run to it
-	Height = 70, -- the safe-zone run starts above the base and comes down (same as the hub)
+	RegrabFar = 40,
+	Height = 70,
 	ClimbShare = 0.5,
 	CarryRatio = 0.9,
 	EasyRatio = 1.3,
@@ -8720,7 +8589,6 @@ pcall(function()
 	end)
 end)
 
--- the server pulling us back ("Relocate") is noted so the hop is simply repeated
 pcall(function()
 	conns[#conns + 1] = remote("RE/RigSync/Refresh").OnClientEvent:Connect(function(arg)
 		if type(arg) == "table" and arg.Action == "Relocate" then
@@ -8741,7 +8609,6 @@ local function dropEgg()
 	end
 end
 
--- the prompt of the egg itself (nearest egg prompt to the egg's position), never one of another egg
 local function promptNear(position, radius)
 	local best, bestDistance = nil, radius
 	for _, child in ipairs(workspace:GetChildren()) do
@@ -8758,7 +8625,6 @@ local function promptNear(position, radius)
 	return best
 end
 
--- the carried egg is welded to the character: used to catch a missed carry signal (same check as the hub)
 local function heldByMe(uid)
 	local character = localPlayer.Character
 	if type(uid) ~= "string" or not character then
@@ -8869,7 +8735,6 @@ local function fpsOff()
 	end
 end
 
--- a still copy of the player stays where the egg was taken during the flight; removed on arrival
 local stealClone = nil
 local function dropClone()
 	local copy = stealClone
@@ -8947,7 +8812,6 @@ local function place(position)
 	end)
 end
 
--- portals / arenas / teleporters are walked around (same list as the hub)
 local dangerCache, dangerAt = {}, 0
 local function dangers()
 	if os.clock() - dangerAt < 1 then
@@ -9004,7 +8868,6 @@ local function dangers()
 	return list
 end
 
--- if the straight line crosses a danger zone, aim at the corner of it instead
 local function avoid(from, to)
 	for _, d in ipairs(dangers()) do
 		local x0, x1, z0, z1 = d.MinX - 12, d.MaxX + 12, d.MinZ - 12, d.MaxZ + 12
@@ -9045,93 +8908,6 @@ local function avoid(from, to)
 	return to
 end
 
--- the hub's "Run" way to the egg: straight on the ground at 115% of the walk speed (never faster).
--- From the base side it first walks out to the safe-zone point, like the hub does.
-local function runToEgg(uid, egg)
-	local lineX = lineInfo()
-	local home = homePoint()
-	local character = localPlayer.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		humanoid.PlatformStand = false
-		if character:FindFirstChildWhichIsA("Tool") then
-			pcall(function()
-				humanoid:UnequipTools()
-			end)
-		end
-	end
-
-	local r = root()
-	if not r then
-		return false
-	end
-	local stage = "field"
-	if r.Position.X < lineX - 2 and Vector3.new(r.Position.X - home.X, 0, r.Position.Z - home.Z).Magnitude > 20 then
-		stage = "safe"
-	end
-
-	local started, lastCheck, lastPos, lastTake = os.clock(), os.clock(), r.Position, 0
-	while os.clock() - started < 120 and not state.Cancel do
-		r = root()
-		if not r then
-			return false
-		end
-		local flatEgg = Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z)
-		if stage == "field" and flatEgg.Magnitude <= 2.5 then
-			break
-		end
-		local target = egg
-		if stage == "safe" then
-			if Vector3.new(home.X - r.Position.X, 0, home.Z - r.Position.Z).Magnitude <= 6 then
-				stage = "field"
-			else
-				target = home
-			end
-		end
-
-		local waypoint = avoid(r.Position, target)
-		local flat = Vector3.new(waypoint.X - r.Position.X, 0, waypoint.Z - r.Position.Z)
-		local unit = flat.Magnitude > 0.01 and flat.Unit or Vector3.zero
-		local speed = math.max(walkSpeed() * CFG.SpeedCap, 8)
-		local v = unit * math.min(speed, flat.Magnitude / 0.05)
-		pcall(function()
-			r.AssemblyLinearVelocity = Vector3.new(v.X, r.AssemblyLinearVelocity.Y, v.Z)
-			if humanoid and unit.Magnitude > 0 then
-				humanoid:Move(unit, false)
-			end
-		end)
-
-		-- stuck on something: jump
-		if os.clock() - lastCheck >= 1.5 then
-			if (r.Position - lastPos).Magnitude < 3 and humanoid and flatEgg.Magnitude > 15 then
-				pcall(function()
-					humanoid.Jump = true
-				end)
-			end
-			lastPos, lastCheck = r.Position, os.clock()
-		end
-
-		-- close enough for the prompt: ask for the egg while arriving
-		if stage == "field" and flatEgg.Magnitude <= 9 and os.clock() - lastTake > 0.1 then
-			lastTake = os.clock()
-			takeEgg(uid)
-		end
-		RunService.Heartbeat:Wait()
-	end
-
-	r = root()
-	if r then
-		pcall(function()
-			r.AssemblyLinearVelocity = Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
-			if humanoid then
-				humanoid:Move(Vector3.zero, false)
-			end
-		end)
-	end
-	return state.Carrying or (r ~= nil and Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z).Magnitude <= 6)
-end
-
--- current position of an egg lying in the world (cheap), with the snapshot as fallback
 local function eggNow(uid, cache)
 	local node = workspace:FindFirstChild(uid)
 	local slots = workspace:FindFirstChild("AreaEggSlotsClient")
@@ -9152,7 +8928,6 @@ local function eggNow(uid, cache)
 	return cache.Pos
 end
 
--- take the egg that lies next to us (also used to take it back after the drop): follow it, fire its prompt and send the request
 local function grab(uid, timeout)
 	local cache = { At = 0 }
 	local waited, since = 0, 1
@@ -9230,13 +9005,11 @@ local function groundY(position, fallback)
 	return y
 end
 
--- safe zone: same route as the Normal mode: checkpoint 7 studs past the line, then the base.
--- Speed = the hub's carry plan (never above 115% of the walk speed), the run starts above the base and comes down.
 local function carrySpeed(distance)
 	local ws = walkSpeed()
 	local base = ws * math.min(CFG.CarryRatio, CFG.SpeedCap) * state.Mult
-	local fast = base * 1.5 -- SpeedRatio
-	local excess = 5.5 * base -- ExcessSeconds
+	local fast = base * 1.5
+	local excess = 5.5 * base
 	local limit = fast
 	if distance and distance > excess then
 		limit = math.min(fast, base * distance / (distance - excess))
@@ -9257,7 +9030,6 @@ local function runHome(lineX, laneZ)
 		humanoid.PlatformStand = false
 	end
 
-	-- rise above the base first (no horizontal move), like the hub
 	local r = root()
 	if r and character and height > 0.5 and home.Y + height - 2 > r.Position.Y then
 		pcall(function()
@@ -9267,7 +9039,6 @@ local function runHome(lineX, laneZ)
 		end)
 	end
 
-	-- the speed is planned once, at the start, from the distance still to go (the hub does the same)
 	local start = root()
 	local speed = carrySpeed(start and (Vector3.new(start.Position.X - home.X, 0, start.Position.Z - home.Z).Magnitude + math.max(0, height) * 2) or nil)
 
@@ -9315,7 +9086,6 @@ local function runHome(lineX, laneZ)
 	while settle < 2 and state.Delivered < started and state.Carrying and not state.Cancel do
 		settle += RunService.Heartbeat:Wait()
 	end
-	-- still in the hands at home: put it down so the base takes it
 	if state.Carrying and state.Delivered < started and not state.Cancel then
 		task.wait(0.2)
 		dropEgg()
@@ -9337,7 +9107,6 @@ local function instantTP(uid)
 	local laneZ = math.clamp(r.Position.Z, -425, -300)
 	local landing = Vector3.new(lineX + CFG.LandOffset, lineY + 3.35, laneZ)
 
-	-- hops towards the line; a pull-back repeats the same hop with a longer pause (the pause is learned)
 	local hopStep = math.max(walkSpeed() * CFG.HopRatio, CFG.HopMin)
 	local hopY = r.Position.Y + CFG.HopLift
 	local x = r.Position.X
@@ -9349,7 +9118,6 @@ local function instantTP(uid)
 
 	while x - hopStep > landing.X and not state.Cancel do
 		if not state.Carrying then
-			-- the server let go of the egg on the way: take it back right away
 			if not regrab(uid) then
 				break
 			end
@@ -9389,12 +9157,10 @@ local function instantTP(uid)
 		end
 	end
 
-	-- landing in front of the line
 	status("Instant TP: landing next to the line")
 	landing = Vector3.new(landing.X, groundY(landing, landing.Y), landing.Z)
 	local function land()
 		local current = root()
-		-- never jump backwards: if we are already closer to the line than the landing spot, stay
 		if current and current.Position.X <= landing.X + 1 and current.Position.Y > landing.Y - 25 then
 			pcall(function()
 				current.AssemblyLinearVelocity = Vector3.zero
@@ -9419,7 +9185,6 @@ local function instantTP(uid)
 	end
 	dropClone()
 
-	-- drop at the line, take it back
 	if state.Carrying and not state.Cancel then
 		local delay = 0
 		while delay < CFG.DropDelay do
@@ -9438,7 +9203,6 @@ local function instantTP(uid)
 				current.AssemblyAngularVelocity = Vector3.zero
 			end)
 		end
-		-- egg is down: let go of the camera and the copy, then take it back
 		releaseCamera()
 		dropClone()
 		status("Instant TP: taking the egg back")
@@ -9451,7 +9215,6 @@ local function instantTP(uid)
 	end
 	releaseCamera()
 
-	-- straight to the safe zone
 	local ok = false
 	if state.Carrying then
 		ok = runHome(lineX, laneZ)
@@ -9459,7 +9222,6 @@ local function instantTP(uid)
 	fpsOff()
 	return ok or state.Delivered >= started
 end
-
 
 				local E = {}
 
@@ -9613,8 +9375,6 @@ end
 						return false
 					end
 
-
-					-- the egg was left on the ground (Anti Guard) and we walked back to it, so finish like the Normal mode does
 					if tbl4.SafeCarry.Teleport then
 						tbl4.ClearClones()
 						str2 = "Egg retaken, carrying it home"
@@ -9754,7 +9514,6 @@ end
 				return false
 			end
 
-			-- delivery with analyzer; learns from the server's answer (see Tune)
 			local function slicedfn54(arg)
 				local sc = tbl4.SafeCarry
 				local A = tbl4.Analyzer
@@ -9762,7 +9521,6 @@ end
 				local island = A.Island()
 				pcall(A.Begin, mode, { mode })
 				tbl4.Tune.Apply()
-				-- Instant TP without Anti Guard: nothing to wait for, so hop faster and trust the direct margin more
 				if sc.Teleport and not tbl4.AntiGuard.Enabled then
 					sc.HopGap = math.max(0.05, (tonumber(sc.HopGap) or 0.1) * 0.6)
 					sc.DirectMargin = math.max(0.6, math.min(tonumber(sc.DirectMargin) or 1.2, 0.9))
@@ -9869,7 +9627,6 @@ end
 				local sliced19 = slicedn5
 				tbl4.Steal.Active = true
 
-				-- Instant TP: the 60 / 30 FPS battle from the very start of the steal, released when the steal is over
 				if tbl4.SafeCarry.Teleport and tbl4.SafeCarry.TpFpsCap ~= false then
 					pcall(tbl4.CarryCap.On, "pulse")
 					task.spawn(function()
@@ -10028,7 +9785,7 @@ end
 				if sliced25.Uid == sliced21.Uid then
 					return (slicedfn58("Target is the closest egg, taking it"))
 				end
-				local sliced27, sliced28 = slicedfn35(sliced25)
+				local _, sliced28 = slicedfn35(sliced25)
 				local sliced29
 
 				if sliced28 and sliced23 then
@@ -10539,7 +10296,8 @@ end
 			end
 		end
 
-		local connection = RunService.Heartbeat:Connect(function()
+		--!mv:omit
+		local function flushUiQueue()
 			local uiQueue = tbl4.UiQueue
 			if #uiQueue == 0 then
 				return
@@ -10549,7 +10307,9 @@ end
 			for _, sliced19 in ipairs(uiQueue) do
 				pcall(sliced19)
 			end
-		end)
+		end
+
+		local connection = RunService.Heartbeat:Connect(flushUiQueue)
 
 		slicedfn4(function()
 			pcall(function()
@@ -11399,7 +11159,7 @@ end
 					return false
 				end
 				slicedfn46()
-				local sliced24, sliced25, sliced26 = slicedfn43()
+				local _, _, sliced26 = slicedfn43()
 				local slicedn25 = slicedn19 - (tonumber(sliced26) or 0)
 				if slicedn25 <= 0 then
 					return false
@@ -11536,7 +11296,7 @@ end
 			end
 
 			tbl3.Add(function()
-				local sliced23, sliced24 = slicedfn46()
+				local _, sliced24 = slicedfn46()
 
 				if placeEggStatusRow and type(placeEggStatusRow.Set) == "function" then
 					pcall(placeEggStatusRow.Set, placeEggStatusRow, str3)
@@ -12455,7 +12215,7 @@ end
 				if not tbl4.Toggle(sliced21, false) then
 					return false
 				end
-				local sliced23, sliced24, sliced25, sliced26 = slicedfn38()
+				local sliced23, _, _, sliced26 = slicedfn38()
 
 				if sliced23 then
 					local sliced27 = slicedfn36(sliced26)
@@ -14351,6 +14111,7 @@ end
 			MainHold = 0.3,
 			SecondHold = 0.4,
 			LastSwing = 0,
+			DefeatedAt = nil,
 			Links = {},
 		}
 
@@ -16227,7 +15988,18 @@ end
 		}
 
 		tbl18 = {}
-		local tbl19 = { Link = nil, Goal = nil, Look = nil, Character = nil }
+		local tbl19 = {
+			Link = nil,
+			Goal = nil,
+			Look = nil,
+			Character = nil,
+			Track = nil,
+			Dir = nil,
+			Last = nil,
+			LastAt = nil,
+			Vel = nil,
+			SwapWait = nil,
+		}
 		local userId = localPlayer.UserId
 		local tbl20 = {}
 
@@ -16408,7 +16180,7 @@ end
 						if ok2 and type(result2) == "table" then
 							for _, sliced14 in pairs(result2) do
 								if type(sliced14) == "table" then
-									local key, sliced15 = next(sliced14)
+									local _, sliced15 = next(sliced14)
 									if type(sliced15) == "table" and sliced15.OwnerUserId ~= nil and sliced15.CFrame ~= nil then
 										sliced12 = sliced14
 										return sliced14
@@ -17461,7 +17233,6 @@ end
 						break
 					end
 					sliced13 = slicedfn62()
-					local flag5 = true
 					flag4 = true
 					if not slicedfn60(arg) then
 						break
@@ -17824,7 +17595,7 @@ end
 			Detail = "Turn it on to start applying Scrambled",
 			RarityColor = "#FFFFFF",
 			Icon = "",
-			Ui = {},
+			Ui = { Accent = nil, Card = nil, Egg = nil, Icon = nil, Meta = nil, Title = nil },
 			Row = nil,
 			Left = 0,
 			Pen = 0,
@@ -20820,8 +20591,7 @@ end
 
 		combat.Plan = function(arg, arg2, arg3, arg4)
 			if not arg3 then
-				local sliced14
-				sliced14, arg3 = combat.Parts(arg)
+				_, arg3 = combat.Parts(arg)
 			end
 
 			if not arg3 or not arg3.Parent then
@@ -21181,7 +20951,7 @@ end
 			local magnitude
 
 			if target and slicedfn40(target) then
-				local sliced13, sliced14 = combat.Parts(target)
+				local _, sliced14 = combat.Parts(target)
 				magnitude = (sliced14.Position - arg).Magnitude
 			else
 				magnitude = math.huge
@@ -21193,7 +20963,7 @@ end
 
 			for _, player in ipairs(Players:GetPlayers()) do
 				if player ~= target and slicedfn40(player) and not combat.Ragdolled(player) then
-					local sliced14, sliced15 = combat.Parts(player)
+					local _, sliced15 = combat.Parts(player)
 					local magnitude2 = (sliced15.Position - arg).Magnitude
 
 					if magnitude2 < huge then
@@ -24220,14 +23990,7 @@ do
 	local slicedn4 = 3
 	local slicedn5 = 0.002
 	local slicedn6 = 4
-	local slicedn7 = 0.3
-	local slicedn8 = 0.62
-	local slicedn9 = 0.86
-	local slicedn10 = 4.4262295081967213
-	local slicedn11 = 1.392
 	local slicedn12 = 1.03
-	local tweenInfo = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-	local tweenInfo2 = TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	local tweenInfo3 = TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 	local tweenInfo4 = TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 	local tweenInfo5 = TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -24345,21 +24108,18 @@ do
 			style.Stroke = strokeColor
 			style.StrokeSeq = ColorSequence.new({
 				ColorSequenceKeypoint.new(0, strokeColor),
-				ColorSequenceKeypoint.new(0.5, strokeColor:Lerp(c3(4, 7, 16), 0.65)),
+				ColorSequenceKeypoint.new(0.5, strokeColor:Lerp(c3(58, 42, 0), 0.65)),
 				ColorSequenceKeypoint.new(1, strokeColor),
 			})
 			style.Fill = fill or c3(0, 0, 0)
 			style.Light = strokeColor
 		end
-		-- hub look: warm translucent fill, living stroke, gradient text. The fills
-		-- are the palette's dark step so every row sits on the same hue as the
-		-- rest of the hub; only Cancel stays red (it means "abort").
 		local UC = LinkhiveLib.UI.C
-		moonStyle(tbl14.Hud, UC.MOON2, UC.SILVER, UC.DEEP3, c3(28, 22, 4))
-		moonStyle(tbl14.Steal, c3(255, 255, 255), UC.MOON2, UC.MOON2, UC.MOON)
-		moonStyle(tbl14.Queued, UC.SILVER2, UC.SILVER, UC.DEEP3, c3(24, 19, 4))
-		moonStyle(tbl14.PriorityOn, c3(255, 232, 150), c3(255, 205, 40), UC.MOON, c3(56, 43, 4))
-		moonStyle(tbl14.Cancel, c3(255, 170, 170), c3(255, 110, 120), UC.RED, c3(86, 20, 28))
+		moonStyle(tbl14.Hud, UC.TEXT, UC.TEXT, UC.BORDER, UC.DEEP1)
+		moonStyle(tbl14.Steal, UC.MOONTEXT, UC.MOONTEXT, UC.MOON, UC.MOON)
+		moonStyle(tbl14.Queued, UC.TEXT, UC.SILVER, UC.BORDER, UC.ROW)
+		moonStyle(tbl14.PriorityOn, UC.MOON2, UC.MOON2, UC.MOON, UC.DEEP2)
+		moonStyle(tbl14.Cancel, UC.RED, UC.RED, UC.RED, UC.DEEP1)
 
 		LinkhiveLib.ThemeHooks[#LinkhiveLib.ThemeHooks + 1] = function(mapColor, mapSeq)
 			for _, st in pairs(tbl14) do
@@ -24543,7 +24303,6 @@ do
 
 	local flag4 = false
 	local slicedn13 = 0
-	local flag5 = false
 	local sliced10 = nil
 	local sliced11 = nil
 	local sliced12 = nil
@@ -24680,31 +24439,9 @@ do
 		end
 	end
 
-	local slicedfn29
-
-	slicedfn29 = function()
-		slicedfn28()
-	end
-
-	local slicedfn30
-
-	slicedfn30 = function(arg)
-		if not arg then
-			return nil
-		end
-
-		return {
-			Button = arg,
-			Gradient = arg:FindFirstChildOfClass("UIGradient"),
-			Stroke = arg:FindFirstChild("UIStroke"),
-			Light = arg:FindFirstChild("UIStrokeClr"),
-			Label = arg:FindFirstChild("Label") or arg:FindFirstChild("TextLabel"),
-			Scale = arg:FindFirstChild("BtnScale"),
-		}
-	end
-
 	local slicedfn31
 
+	--!mv:omit
 	slicedfn31 = function(arg, style)
 		if not arg or arg.Style == style then
 			return
@@ -24739,6 +24476,7 @@ do
 
 	local slicedfn32
 
+	--!mv:omit
 	slicedfn32 = function(arg)
 		if not arg then
 			return
@@ -24780,6 +24518,7 @@ do
 		local tweenInfo8 = TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 		local tbl22 = {}
 
+		--!mv:omit
 		slicedfn33 = function(arg)
 			for _, sliced19 in ipairs(tbl22) do
 				pcall(function()
@@ -24809,8 +24548,8 @@ do
 			local light = arg.Light
 
 			if light then
-				light.Color = color3(226, 178, 255)
-				slicedfn34(TweenService:Create(light, tweenInfo8, { Color = color3(255, 245, 255) }))
+				light.Color = color3(255, 233, 168)
+				slicedfn34(TweenService:Create(light, tweenInfo8, { Color = color3(255, 252, 235) }))
 			end
 		end
 	end
@@ -24877,50 +24616,6 @@ do
 			return flag11 or false
 		end
 
-		local function slicedfn36()
-			local flag11 = false
-
-			for _, sliced20 in ipairs({ sliced10.ActivePets, sliced10.GrowingEggs }) do
-				if sliced20 and sliced20.Enabled then
-					local frame = sliced20:FindFirstChild("Frame")
-					frame = frame and frame:FindFirstChild("Close")
-					local flag12 = frame and typeof(getconnections) == "function"
-					local flag13 = false
-
-					if flag12 then
-						local ok, result = pcall(getconnections, frame.Activated)
-						local flag14 = ok and type(result) == "table"
-						local flag15 = false
-
-						if flag14 then
-							local sliced21, sliced22, sliced23 = ipairs(result)
-							local flag16 = false
-
-							for _, sliced24 in sliced21, sliced22, sliced23 do
-								if pcall(function()
-									sliced24:Fire()
-								end) then
-									flag16 = true
-								end
-							end
-
-							flag13 = flag16
-						else
-							flag13 = flag15
-						end
-					end
-
-					if not flag13 then
-						sliced20.Enabled = false
-					end
-
-					flag11 = true
-				end
-			end
-
-			return flag11
-		end
-
 		local function slicedfn37(arg, arg2)
 			local column = sliced10 and sliced10.Column
 			if not column or not column.Parent then
@@ -24943,17 +24638,15 @@ do
 		end
 
 		local slicedn16 = 0.106
-		local udim2 = UDim2.new(0.955, 0, 0.6, 0)
-		local udim22 = UDim2.new(0.955 - slicedn16, 0, 0.6, 0)
-		local udim23 = UDim2.new(0.2, 0, 0.56, 0)
-		local slicedn17 = 0.955 - slicedn16
 
+		--!mv:omit
 		local function slicedfn38(arg, visible)
 			if arg and arg.Button.Visible ~= visible then
 				arg.Button.Visible = visible
 			end
 		end
 
+		--!mv:omit
 		local function slicedfn39(arg, rank, badgeStyle, arg2)
 			local visible = rank ~= nil
 			arg.Rank = rank
@@ -25131,16 +24824,12 @@ do
 			end
 		end
 
-		local function slicedfn42()
-		end
-
-		-- Moon-style gradient pill button (same wrapper shape as the reference: Button/Gradient/Stroke/Label)
-		-- with press feedback and a pulse played whenever its style changes (activation animation)
+		--!mv:omit
 		local function mkBtn(parent, text, size, pos, anchor, style)
 			local U = LinkhiveLib.UI
 			local button = Instance.new("TextButton")
 			button.AutoButtonColor = false
-			button.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+			button.BackgroundColor3 = U.C.ROW
 			button.BackgroundTransparency = 0.05
 			button.BorderSizePixel = 0
 			button.Text = ""
@@ -25194,6 +24883,7 @@ do
 			return w
 		end
 
+		--!mv:omit
 		local function slicedfn43(arg)
 			local U = LinkhiveLib.UI
 			local row = Instance.new("Frame")
@@ -25297,6 +24987,7 @@ do
 
 			local tbl24 = {
 				Uid = arg,
+				Rank = nil,
 				Frame = row,
 				Icon = icon,
 				Label = nameLabel,
@@ -25512,7 +25203,6 @@ do
 				if hero and hero.Name and hero.Name.Parent then
 					hero.Name.Text = sliced21 and tostring(sliced21.Style.Name) or "None"
 
-					
 					hero.Value.Text = sliced21 and slicedfn21(sliced21.Value) or ""
 				end
 
@@ -25584,14 +25274,7 @@ do
 			win.SetOpen(false)
 		end
 
-		local function slicedfn52()
-			return true
-		end
-
-		local function slicedfn53()
-		end
-
-		-- Steal Panel built on the same Moon window + widgets as the Events window
+		--!mv:omit
 		local function slicedfn54()
 			local U = LinkhiveLib.UI
 			win = LinkhiveLib.NewToolWindow({
@@ -25600,14 +25283,12 @@ do
 				frameName = "LinkhiveSteal",
 				title = "Steal Panel",
 				tabTitle = "Steal",
-				subtitle = "Live egg field",
 				w = 262,
 				h = 410,
 				pos = UDim2.new(1, -274, 0.5, -math.floor(math.min(410, math.max(240, ((workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.Y) or 600) - 60)) / 2)),
 			})
 			local tab = win.tab
 
-			-- pinned toolbar: the three things used all the time
 			local page = tab.page
 			local bar = Instance.new("Frame")
 			bar.Name = "Bar"
@@ -25618,7 +25299,6 @@ do
 			page.Position = UDim2.new(0, 0, 0, 148)
 			page.Size = UDim2.new(1, 0, 1, -148)
 
-			-- hero card: picture of the strongest egg on the field right now
 			local hero = Instance.new("Frame")
 			hero.Name = "Hero"
 			hero.BackgroundColor3 = U.C.ROW
@@ -25649,6 +25329,7 @@ do
 			imageLabel = heroIcon
 			tbl4.Hero = { Name = heroName, Value = heroValue }
 
+			--!mv:omit
 			local function makeSwitchButton(text, pos, onChange)
 				local btn = mkBtn(bar, text .. ": OFF", UDim2.new(0.5, -11, 0, 26), pos, nil, tbl14.Queued)
 				btn.Label.TextSize = 10
@@ -25686,7 +25367,6 @@ do
 			modeButton.Label.TextSize = 8.5
 			modeButton.Label.TextTruncate = Enum.TextTruncate.AtEnd
 
-			-- small guide badge: shows the current mode and says it is edited with the Mode button next to it
 			local modeBadge = Instance.new("Frame")
 			modeBadge.Name = "ModeBadge"
 			modeBadge.BackgroundColor3 = U.C.ROW
@@ -25706,6 +25386,7 @@ do
 			modeBadgeHint.Position = UDim2.new(0, 5, 0, 11)
 			modeBadgeHint.TextSize = 7
 
+			--!mv:omit
 			local function layoutMode()
 				if modeBadge.Visible then
 					modeButton.Button.Size = UDim2.new(0, 112, 0, 22)
@@ -25714,13 +25395,13 @@ do
 				end
 			end
 
+			--!mv:omit
 			local function hideGuide()
 				modeBadge.Visible = false
 				layoutMode()
 				LinkhiveLib.MarkGuideSeen()
 			end
 
-			-- "?" stays available for everyone and opens a short explanation of the delivery system
 			local helpButton = mkBtn(bar, "?", UDim2.fromOffset(24, 22), UDim2.new(1, -32, 0, 35), nil, tbl14.Hud)
 			helpButton.Label.TextSize = 11
 			local guideCard = Instance.new("Frame")
@@ -25765,11 +25446,13 @@ do
 			local guideClose = mkBtn(guideCard, "Got it", UDim2.new(1, -16, 0, 24), UDim2.new(0, 8, 1, -30), nil, tbl14.Steal)
 			guideClose.Label.TextSize = 10
 
+			--!mv:omit
 			local function openGuide()
 				guideCard.Visible = true
 				page.ScrollingEnabled = false
 			end
 
+			--!mv:omit
 			local function closeGuide()
 				guideCard.Visible = false
 				page.ScrollingEnabled = true
@@ -25804,10 +25487,10 @@ do
 				modeButton.Label.Text = "Mode: " .. name
 			end
 
-			-- Mode opens a small card of option chips: "Deliver" (how the egg gets home) and "Go" (how you reach it)
 			local branch = nil
 			local branchButtons = {}
 
+			--!mv:omit
 			local function refreshBranch()
 				for _, entry in ipairs(branchButtons) do
 					slicedfn31(entry.Button, entry.Name == entry.Group.Current() and tbl14.Steal or tbl14.Queued)
@@ -25879,6 +25562,7 @@ do
 
 			local slicedn29 = 0
 
+			--!mv:omit
 			local function cycleSort()
 				if os.clock() - slicedn29 < 0.25 then
 					return
@@ -25918,7 +25602,6 @@ do
 				end,
 			}
 
-			-- trip strip: what the delivery is doing right now
 			local strip = Instance.new("Frame")
 			strip.Name = "Strip"
 			strip.BackgroundTransparency = 1
@@ -25978,6 +25661,7 @@ do
 
 			local shownStops = -1
 
+			--!mv:omit
 			local function updateStrip()
 				local now = os.clock()
 				local trip = tbl4.Trip
@@ -26016,11 +25700,10 @@ do
 				modeBadgeTitle.Text = tostring(tbl4.Method.Current()) .. " | " .. tostring(tbl4.GoMethod.Current())
 				fill.Size = UDim2.new(math.clamp(progress, 0, 1), 0, 1, 0)
 
-
 				local guard = tbl4.AntiGuard
 				local running = guard.Busy == true
-				guardDot.BackgroundColor3 = running and Color3.fromRGB(255, 200, 60) or (guard.Enabled and U.C.MOON or U.C.DIM)
-				guardText.TextColor3 = running and Color3.fromRGB(255, 200, 60) or (guard.Enabled and U.C.MOON2 or U.C.DIM)
+				guardDot.BackgroundColor3 = running and U.C.MOON2 or (guard.Enabled and U.C.MOON or U.C.DIM)
+				guardText.TextColor3 = running and U.C.MOON2 or (guard.Enabled and U.C.MOON or U.C.DIM)
 			end
 
 			local stripWin = win
@@ -26036,6 +25719,7 @@ do
 
 			local speed = tab:CreateSection({ Name = "Speed", Expanded = false })
 
+			--!mv:omit
 			local function linkSlider(name, minV, maxV, handle, unit, fallback)
 				local start = fallback or 100
 
@@ -26076,7 +25760,6 @@ do
 			linkSlider("Go Speed", 50, 115, tbl4.SafeCarry.RunHandle)
 			linkSlider("Carry Speed", 80, 115, tbl4.SafeCarry.CarryHandle)
 			linkSlider("Delivery Steps", 1, 6, tbl4.SafeCarry.StopsHandle, "", 3)
-			
 
 			local eggs = tab:CreateSection({ Name = "Field Eggs", Expanded = true })
 			local list = Instance.new("Frame")
@@ -26095,6 +25778,7 @@ do
 			emptyLabel.TextSize = 10.5
 			emptyLabel.LayoutOrder = -1
 
+			--!mv:omit
 			local function refreshEmpty()
 				local count = 0
 
@@ -26139,6 +25823,7 @@ do
 			return true
 		end
 
+		--!mv:omit
 		local function slicedfn55()
 			if not flag4 then
 				return
@@ -26188,6 +25873,7 @@ do
 			sliced10 = nil
 		end
 
+		--!mv:omit
 		slicedfn23 = function()
 			if flag4 then
 				return
@@ -26243,7 +25929,6 @@ do
 				table.insert(tbl20, areaEggSlotsClient.ChildRemoved:Connect(slicedfn47))
 			end
 
-			-- the panel only works while it is open; a closed panel costs nothing
 			task.spawn(function()
 				local slicedn20 = 0
 
@@ -26655,7 +26340,17 @@ do
 	id = nil
 	local slicedn16 = 0.0909
 	sliced9 = nil
-	local tbl22 = {}
+	local tbl22 = {
+		Action = nil,
+		ActionUnits = nil,
+		Flying = nil,
+		Focus = nil,
+		Hatching = nil,
+		Icon = nil,
+		Info = nil,
+		Name = nil,
+		Rarity = nil,
+	}
 	tbl11 = {}
 	tbl12 = {}
 	tbl13 = {}
@@ -27157,7 +26852,7 @@ do
 			if sliced20 then
 				return sliced20
 			end
-			local tbl23 = {}
+			local tbl23 = { Frame = nil, Id = nil, Icon = nil, Name = nil, Rarity = nil, Detail = nil, Status = nil }
 
 			tbl23.Frame = sliced9:Button({
 				Name = "Entry",
@@ -29373,7 +29068,6 @@ do
 
 	local sliced13 = sliced2:CreateTab({ Name = "Misc", SectionsExpanded = true })
 	local sliced14 = sliced13:CreateSection({ Name = "Performance", Expanded = true })
-	local flag4 = false
 
 	local animToggle
 	animToggle = sliced14:CreateToggle({
@@ -29401,11 +29095,6 @@ do
 		end,
 	})
 
-	
-
-	
-
-	
 	do
 		local Lighting = game:GetService("Lighting")
 		local slicedn14 = 0.003
@@ -30197,8 +29886,6 @@ end)
 
 local tbl15
 
--- Anti-Guard floating window. Same bright yellow scheme as the main window --
--- the card is the logo yellow, the text is dark, and the accents are dark amber.
 tbl15 = {
 	Card = Color3.fromRGB(255, 199, 0),
 	CardTop = Color3.fromRGB(255, 216, 80),
@@ -30263,6 +29950,7 @@ end)
 hui = hui or CoreGui
 local slicedfn20
 
+--!mv:omit
 slicedfn20 = function(arg, parent, arg2)
 	local instance = Instance.new(arg)
 	instance.Name = slicedfn19()
@@ -30279,6 +29967,7 @@ end
 
 local slicedfn21
 
+--!mv:omit
 slicedfn21 = function(arg, arg2, arg3, arg4)
 	local ok, result = pcall(function()
 		local sliced10 = TweenService
@@ -30361,18 +30050,16 @@ do
 
 	slicedfn20("UICorner", ImageLabel, { CornerRadius = UDim.new(0, 8) })
 
-	-- Linkhive logo
-	local moonDisc = slicedfn20("ImageLabel", Frame3, {
+	slicedfn20("ImageLabel", Frame3, {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(28, 28),
 		BackgroundTransparency = 1,
-		Image = "rbxassetid://111331179075915",
+		Image = "rbxassetid://95796400321273",
 		ScaleType = Enum.ScaleType.Fit,
 		ZIndex = 3,
 	})
 	local UIScale3 = slicedfn20("UIScale", ImageLabel, { Scale = 1 })
-	local color3 = Color3.fromRGB
 
 	slicedfn20("UIGradient", slicedfn20("TextLabel", Frame2, {
 		BackgroundTransparency = 1,
@@ -30424,6 +30111,7 @@ do
 
 	slicedfn20("UICorner", Frame4, { CornerRadius = UDim.new(1, 0) })
 
+	--!mv:omit
 	local function slicedfn23()
 		return antiGuard.Enabled and tbl15.AccentA or tbl15.Off
 	end
@@ -30471,6 +30159,7 @@ do
 		tbl18.FlashRequest = { Color = arg, Hold = arg2 }
 	end
 
+	--!mv:omit
 	local function slicedfn24()
 		local flashRequest = tbl18.FlashRequest
 		if not flashRequest then
@@ -30496,6 +30185,7 @@ do
 		end
 	end
 
+	--!mv:omit
 	local function slicedfn25(arg)
 		local handle = antiGuard.Handle
 		if type(handle) ~= "table" then
@@ -30561,6 +30251,7 @@ do
 	local rotation = 0
 	local slicedn5 = nil
 
+	--!mv:omit
 	local function slicedfn26(arg)
 		while arg do
 			if arg:IsA("GuiObject") and not arg.Visible then
@@ -30576,6 +30267,7 @@ do
 		return false
 	end
 
+	--!mv:omit
 	local function slicedfn27()
 		local ok, result = pcall(function()
 			return GuiService:GetGuiInset().Y
@@ -30584,6 +30276,7 @@ do
 		return ok and result or 0
 	end
 
+	--!mv:omit
 	local function slicedfn28(arg)
 		local sliced10 = nil
 
@@ -30600,6 +30293,7 @@ do
 		return sliced10 or arg.AbsolutePosition.Y
 	end
 
+	--!mv:omit
 	local function slicedfn29()
 		table.clear(tbl20)
 		local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
@@ -30614,6 +30308,7 @@ do
 		end
 	end
 
+	--!mv:omit
 	local function slicedfn30()
 		local tbl21 = {}
 
@@ -30638,6 +30333,7 @@ do
 		return tbl21
 	end
 
+	--!mv:omit
 	local function slicedfn31()
 		local currentCamera = workspace.CurrentCamera
 		if not currentCamera then
@@ -30672,7 +30368,7 @@ do
 					local ok2, result2 = pcall(slicedfn28, sliced10)
 					y = ok2 and result2 or y
 					flag6 = true
-					slicedn7 = math.min(slicedn7, y + slicedfn27(sliced10))
+					slicedn7 = math.min(slicedn7, y + slicedfn27())
 				end
 			end
 		end
@@ -30687,7 +30383,8 @@ do
 		Frame.Position = UDim2.new(0.5, 0, 0, slicedn8)
 	end
 
-	tbl17[#tbl17 + 1] = RunService.RenderStepped:Connect(function(deltaTime)
+	--!mv:omit
+	local function renderAntiGuard(deltaTime)
 		slicedfn24()
 		huge += deltaTime
 		huge2 += deltaTime
@@ -30706,7 +30403,9 @@ do
 			rotation = (rotation + deltaTime * (tbl18.Active and 360 or 90)) % 360
 			UIGradient.Rotation = rotation
 		end
-	end)
+	end
+
+	tbl17[#tbl17 + 1] = RunService.RenderStepped:Connect(renderAntiGuard)
 end
 
 render(true)
@@ -30810,7 +30509,6 @@ do
 
 	local function slicedfn26(arg, arg2)
 		local currentCamera = workspace.CurrentCamera
-		-- the camera lock of Anti Guard only exists in Instant TP
 		if not arg or not currentCamera or tbl18.Disguise or not tbl4.SafeCarry.Teleport then
 			return
 		end
@@ -31025,8 +30723,6 @@ do
 		local sliced10 = slicedfn31()
 		local options = antiGuard.Options
 
-		-- Instant TP / Delivery Stop: Anti Guard stops in front of the line and stays there (no return to the start),
-		-- then the delivery takes over from there
 		if tbl4.SafeCarry.LineDrop then
 			options = { Destination = "Next To Line", Stay = true, LineOffset = 14 }
 		end
@@ -31065,7 +30761,6 @@ do
 			tbl20.Steps = steps
 		end
 
-		-- Instant TP: the guard run is squeezed to half the time so the guard has no time to hit us
 		if tbl4.SafeCarry.Teleport and type(tbl20.Steps) == "table" then
 			local fast = {}
 			local lastAt = 0
@@ -31386,7 +31081,6 @@ do
 		end
 	end
 
-	-- lets the delivery start the guard run again at every stop on the way home
 	antiGuard.Fire = function()
 		if flag4 and antiGuard.Enabled and not tbl4.SafeCarry.Teleport and not tbl18.Active and not slicedfn41() then
 			tbl18.Active = true
