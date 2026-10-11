@@ -352,7 +352,7 @@ do
 	end
 
 	--!mv:omit
-	lib.Notify = function(title, text, dur)
+	local function notifyImpl(title, text, dur)
 		pcall(function()
 			if Airflow and Airflow.Notify then
 				Airflow:Notify({
@@ -365,10 +365,11 @@ do
 			end
 		end)
 	end
+	lib.Notify = notifyImpl
 
 	local bannerToken = 0
 	--!mv:omit
-	lib.Banner = function(text, dur)
+	local function bannerImpl(text, dur)
 		pcall(function()
 			bannerToken = bannerToken + 1
 			local mine = bannerToken
@@ -396,10 +397,11 @@ do
 			end)
 		end)
 	end
+	lib.Banner = bannerImpl
 
 	local riskToken = 0
 	--!mv:omit
-	lib.RiskBadge = function(title, text, dur)
+	local function riskBadgeImpl(title, text, dur)
 		pcall(function()
 			riskToken = riskToken + 1
 			local mine = riskToken
@@ -440,9 +442,10 @@ do
 			end)
 		end)
 	end
+	lib.RiskBadge = riskBadgeImpl
 
 	--!mv:omit
-	lib.Splash = function(lines)
+	local function splashImpl(lines)
 		pcall(function()
 			lines = lines or {}
 			local rowH = 17
@@ -476,6 +479,7 @@ do
 			end)
 		end)
 	end
+	lib.Splash = splashImpl
 
 	lib.GuideSeen = function() return store["GuideSeen"] == true end
 	lib.MarkGuideSeen = function() setStored("GuideSeen", true) end
@@ -1169,7 +1173,7 @@ do
 	end
 
 	--!mv:omit
-	lib.NewToolWindow = function(cfg)
+	local function newToolWindowImpl(cfg)
 		local w = tonumber(cfg.w) or 262
 		local h = tonumber(cfg.h) or 410
 		local frame = Instance.new("Frame", gui)
@@ -1236,6 +1240,7 @@ do
 		drag(header, frame)
 		return win
 	end
+	lib.NewToolWindow = newToolWindowImpl
 
 	local function makeMainWindow(cfg)
 		local w = tonumber(cfg.w) or 640
@@ -24442,7 +24447,7 @@ do
 	local slicedfn31
 
 	--!mv:omit
-	slicedfn31 = function(arg, style)
+	local function slicedfn31Impl(arg, style)
 		if not arg or arg.Style == style then
 			return
 		end
@@ -24473,11 +24478,12 @@ do
 			arg.Light.Color = style.Light
 		end
 	end
+	slicedfn31 = slicedfn31Impl
 
 	local slicedfn32
 
 	--!mv:omit
-	slicedfn32 = function(arg)
+	local function slicedfn32Impl(arg)
 		if not arg then
 			return
 		end
@@ -24509,6 +24515,7 @@ do
 			slicedfn33(1.08)
 		end)
 	end
+	slicedfn32 = slicedfn32Impl
 
 	local slicedfn33
 
@@ -24519,7 +24526,7 @@ do
 		local tbl22 = {}
 
 		--!mv:omit
-		slicedfn33 = function(arg)
+		local function slicedfn33Impl(arg)
 			for _, sliced19 in ipairs(tbl22) do
 				pcall(function()
 					sliced19:Cancel()
@@ -24552,6 +24559,7 @@ do
 				slicedfn34(TweenService:Create(light, tweenInfo8, { Color = color3(255, 252, 235) }))
 			end
 		end
+		slicedfn33 = slicedfn33Impl
 	end
 
 	do
@@ -25874,7 +25882,7 @@ do
 		end
 
 		--!mv:omit
-		slicedfn23 = function()
+		local function slicedfn23Impl()
 			if flag4 then
 				return
 			end
@@ -25964,6 +25972,7 @@ do
 
 			task.spawn(pcall, slicedfn49, sliced23)
 		end
+		slicedfn23 = slicedfn23Impl
 
 		slicedfn4(function()
 			slicedfn55()
@@ -29951,7 +29960,7 @@ hui = hui or CoreGui
 local slicedfn20
 
 --!mv:omit
-slicedfn20 = function(arg, parent, arg2)
+local function slicedfn20Impl(arg, parent, arg2)
 	local instance = Instance.new(arg)
 	instance.Name = slicedfn19()
 	local pairs = pairs
@@ -29964,11 +29973,12 @@ slicedfn20 = function(arg, parent, arg2)
 	instance.Parent = parent
 	return instance
 end
+slicedfn20 = slicedfn20Impl
 
 local slicedfn21
 
 --!mv:omit
-slicedfn21 = function(arg, arg2, arg3, arg4)
+local function slicedfn21Impl(arg, arg2, arg3, arg4)
 	local ok, result = pcall(function()
 		local sliced10 = TweenService
 		local create = sliced10.Create
@@ -29989,6 +29999,7 @@ slicedfn21 = function(arg, arg2, arg3, arg4)
 		result:Play()
 	end
 end
+slicedfn21 = slicedfn21Impl
 
 local ScreenGui
 
