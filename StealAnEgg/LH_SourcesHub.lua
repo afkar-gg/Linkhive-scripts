@@ -112,40 +112,42 @@ do
 	------------------------------------------------------------------
 	-- Linkhive "Beeswarm" palette.
 	--
-	-- Anchored on the Linkhive logo's own yellow, rgb(255,199,0): every accent,
-	-- glow and highlight below is that hue or a lighter/darker step of it, and
-	-- every surface is the same warm hue taken down to near-black. Nothing in the
-	-- chrome is allowed to drift blue/grey, so the whole hub reads as one scheme.
+	-- The window itself is painted the logo's own yellow, rgb(255,199,0), so the
+	-- chrome is BRIGHT and every foreground is dark. Surfaces are steps of that
+	-- same hue: pale cream for panels and rows, deeper amber for insets and
+	-- tracks. The accent is a dark amber rather than yellow, because a yellow
+	-- accent would vanish against a yellow window. Nothing drifts blue or grey.
 	------------------------------------------------------------------
 	local C = {
-		-- surfaces: one warm hue, four depths
-		BG       = Color3.fromHex("#120E03"),   -- window / panel base
-		HEADER   = Color3.fromHex("#120E03"),
-		ROW      = Color3.fromHex("#1C1605"),   -- list rows
-		OFF_BG   = Color3.fromHex("#171203"),
-		ON_BG    = Color3.fromHex("#3D3009"),   -- toggled-on track
-		-- strokes: darker/lighter steps of the accent hue
-		BORDER   = Color3.fromHex("#58420E"),
-		-- text
-		WHITE    = Color3.fromHex("#FFFFFF"),
-		SILVER   = Color3.fromHex("#E2D4AA"),   -- warm cream
-		SILVER2  = c3(206, 178, 104),
-		MOONTEXT = Color3.fromHex("#261B00"),   -- text on top of the accent
-		DIM      = c3(186, 166, 96),
-		-- accent: exactly the logo yellow, plus a light step for hovers/glows
-		MOON     = c3(255, 199, 0),    -- Linkhive accent (the icon yellow)
-		MOON2    = c3(255, 216, 80),   -- light step (hover / glow / shimmer)
-		TABIDLE  = c3(255, 216, 80),
-		GOLD     = c3(255, 199, 0),
-		YELLOW   = c3(236, 206, 74),
-		-- semantic (deliberately NOT yellow, so states stay readable)
-		RED      = c3(220, 70, 70),
-		GREEN    = c3(90, 220, 130),
-		-- gradient stops used by liveGrad / addLivingStroke
-		DEEP1    = Color3.fromHex("#171203"),
-		DEEP2    = Color3.fromHex("#241D08"),
-		DEEP3    = Color3.fromHex("#58420E"),
-		DEEP4    = c3(255, 199, 0),
+		-- surfaces: one hue, brightest at the window, lighter/darker steps around it
+		BG       = Color3.fromHex("#FFC700"),   -- window / panel base = the icon yellow
+		HEADER   = Color3.fromHex("#FFC700"),
+		ROW      = Color3.fromHex("#FFF0C4"),   -- list rows (pale cream)
+		OFF_BG   = Color3.fromHex("#F2B900"),   -- untoggled track (deeper amber)
+		ON_BG    = Color3.fromHex("#5C4200"),   -- toggled-on track (dark on yellow)
+		-- strokes
+		BORDER   = Color3.fromHex("#C79400"),
+		-- foreground (dark: the chrome is bright now)
+		TEXT     = Color3.fromHex("#2B1F00"),   -- primary text / icons
+		WHITE    = Color3.fromHex("#FFFFFF"),   -- literal white (knobs, badges)
+		SILVER   = Color3.fromHex("#7A5F00"),   -- secondary text
+		SILVER2  = Color3.fromHex("#8A6B00"),
+		MOONTEXT = Color3.fromHex("#FFE9A8"),   -- text drawn on top of the accent
+		DIM      = Color3.fromHex("#9A7B00"),   -- tertiary text
+		-- accent: dark amber, so active states read against the yellow
+		MOON     = Color3.fromHex("#5C4200"),
+		MOON2    = Color3.fromHex("#3A2A00"),
+		TABIDLE  = Color3.fromHex("#7A5F00"),
+		GOLD     = Color3.fromHex("#5C4200"),
+		YELLOW   = Color3.fromHex("#5C4200"),
+		-- semantic (kept off-hue so states stay readable on yellow)
+		RED      = c3(179, 38, 30),
+		GREEN    = c3(30, 122, 60),
+		-- panel fills + gradient stops used by liveGrad / addLivingStroke
+		DEEP1    = Color3.fromHex("#FFF6DC"),   -- inset / field fills
+		DEEP2    = Color3.fromHex("#FFE9A8"),
+		DEEP3    = Color3.fromHex("#C79400"),
+		DEEP4    = Color3.fromHex("#5C4200"),
 	}
 	C.ACCENT, C.ACCENT2 = C.MOON, C.MOON2
 	C.TRACKOFF = C.OFF_BG
@@ -169,7 +171,7 @@ do
 		l.BackgroundTransparency = 1
 		l.Size = size or UDim2.new(1, 0, 1, 0)
 		l.Text = text or ""; l.TextSize = 13
-		l.TextColor3 = color or C.WHITE
+		l.TextColor3 = color or C.TEXT
 		l.Font = font or Enum.Font.GothamMedium
 		l.TextXAlignment = ax or Enum.TextXAlignment.Left
 		l.TextYAlignment = ay or Enum.TextYAlignment.Center
@@ -195,12 +197,14 @@ do
 		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 		local g = Instance.new("UIGradient", s)
 		g.Rotation = 45
+		-- amber <-> dark amber: on the bright window a cream-on-cream stroke
+		-- would be invisible, so the "living" shimmer runs in the dark steps.
 		g.Color = ColorSequence.new({
-			ColorSequenceKeypoint.new(0, C.DEEP1),
-			ColorSequenceKeypoint.new(0.25, C.DEEP2),
-			ColorSequenceKeypoint.new(0.5, C.DEEP1),
-			ColorSequenceKeypoint.new(0.75, C.DEEP2),
-			ColorSequenceKeypoint.new(1, C.DEEP1),
+			ColorSequenceKeypoint.new(0, C.DEEP4),
+			ColorSequenceKeypoint.new(0.25, C.DEEP3),
+			ColorSequenceKeypoint.new(0.5, C.DEEP4),
+			ColorSequenceKeypoint.new(0.75, C.DEEP3),
+			ColorSequenceKeypoint.new(1, C.DEEP4),
 		})
 		return s
 	end
@@ -275,7 +279,7 @@ do
 	------------------------------------------------------------------
 	local AIRFLOW_URL = "https://raw.githubusercontent.com/PookiePepelsss/Airflow-UI/refs/heads/main/Source.luau"
 	local AIRFLOW_CACHE = "Linkhive_Airflow.luau"
-	local AIRFLOW_ICON = "rbxassetid://82589819281519"   -- Linkhive icon
+	local AIRFLOW_ICON = "rbxassetid://95796400321273"   -- Linkhive icon
 	local AIRFLOW_ICON_ID = AIRFLOW_ICON:match("(%d+)") or AIRFLOW_ICON
 	local WINDOW_TITLE = "Linkhive"
 
@@ -331,25 +335,26 @@ do
 	-- register the Linkhive theme and make it the active one
 	if Airflow then
 		pcall(function()
-			-- Same scheme as the `C` palette above, in Airflow's vocabulary: the
-			-- accent is the logo yellow, every surface is a warm near-black of the
-			-- same hue, and only the semantic states (success/error) stay off-hue.
+			-- Same scheme as the `C` palette above, in Airflow's vocabulary.
+			-- `Background` is the logo yellow, so the window reads bright; the
+			-- panels/rows are pale cream on top of it, all text is dark, and the
+			-- accent is dark amber (a yellow accent would disappear on yellow).
 			Airflow:AddTheme("Linkhive", {
 				Base = "Default",
-				Accent = c3(255, 199, 0),
-				AccentDark = Color3.fromHex("#261B00"),
-				Background = Color3.fromHex("#120E03"),
-				Surface = Color3.fromHex("#241D08"),
-				Surface2 = Color3.fromHex("#1C1605"),
-				Surface3 = Color3.fromHex("#171203"),
-				Stroke = Color3.fromHex("#58420E"),
-				StrokeHover = c3(255, 199, 0),
-				Text = Color3.fromHex("#FFFFFF"),
-				Muted = Color3.fromHex("#E2D4AA"),
-				Glow = c3(255, 199, 0),
-				Success = c3(90, 220, 130),
-				Warning = c3(255, 199, 0),
-				Error = c3(220, 70, 70),
+				Accent = Color3.fromHex("#5C4200"),
+				AccentDark = Color3.fromHex("#FFE9A8"),
+				Background = Color3.fromHex("#FFC700"),
+				Surface = Color3.fromHex("#FFF6DC"),
+				Surface2 = Color3.fromHex("#FFF0C4"),
+				Surface3 = Color3.fromHex("#F2B900"),
+				Stroke = Color3.fromHex("#C79400"),
+				StrokeHover = Color3.fromHex("#5C4200"),
+				Text = Color3.fromHex("#2B1F00"),
+				Muted = Color3.fromHex("#7A5F00"),
+				Glow = Color3.fromHex("#FFC700"),
+				Success = c3(30, 122, 60),
+				Warning = Color3.fromHex("#8A5A00"),
+				Error = c3(179, 38, 30),
 			})
 			Airflow:SetTheme("Linkhive")
 		end)
@@ -422,7 +427,7 @@ do
 			f.BackgroundColor3 = C.BG; f.BackgroundTransparency = 0.2
 			f.BorderSizePixel = 0; f.ZIndex = 920
 			f.Text = tostring(text or ""); f.Font = Enum.Font.GothamBold; f.TextSize = 10
-			f.TextColor3 = C.WHITE
+			f.TextColor3 = C.TEXT
 			local pad = Instance.new("UIPadding", f)
 			pad.PaddingLeft = UDim.new(0, 12); pad.PaddingRight = UDim.new(0, 12)
 			corner(f, 12); addLivingStroke(f, 1.2)
@@ -494,7 +499,7 @@ do
 			corner(f, 18); addLivingStroke(f, 1.5)
 			local bad = 0
 			for _, ln in ipairs(lines) do if ln.Ok == false then bad = bad + 1 end end
-			local t = label(f, "Linkhive", UDim2.new(1, -24, 0, 22), C.WHITE, Enum.Font.GothamBold)
+			local t = label(f, "Linkhive", UDim2.new(1, -24, 0, 22), C.TEXT, Enum.Font.GothamBold)
 			t.Position = UDim2.new(0, 14, 0, 8); t.TextSize = 15; t.ZIndex = 951; liveGrad(t)
 			local sub = label(f, bad == 0 and "Everything loaded" or (bad .. " problem" .. (bad > 1 and "s" or "") .. " found"),
 				UDim2.new(1, -24, 0, 12), bad == 0 and C.GREEN or C.GOLD, Enum.Font.GothamMedium)
@@ -623,7 +628,7 @@ do
 		corner(row, 10); addLivingStroke(row, 1)
 		section._lastHolder = holder
 		if cfg.Name then
-			local l = label(row, tostring(cfg.Name), UDim2.new(1, -104, 0, 16), C.WHITE, Enum.Font.GothamBold)
+			local l = label(row, tostring(cfg.Name), UDim2.new(1, -104, 0, 16), C.TEXT, Enum.Font.GothamBold)
 			l.Position = UDim2.new(0, 10, 0, 5); l.TextSize = 11
 			l.TextTruncate = Enum.TextTruncate.AtEnd
 		end
@@ -905,7 +910,7 @@ do
 			local bw = 116
 			local box = Instance.new("TextButton", row)
 			box.Size = UDim2.new(0, bw, 0, 20); box.Position = UDim2.new(1, -(bw + 8), 0, 5)
-			box.BackgroundColor3 = C.DEEP1; box.Text = tostring(value); box.TextColor3 = C.WHITE
+			box.BackgroundColor3 = C.DEEP1; box.Text = tostring(value); box.TextColor3 = C.TEXT
 			box.TextSize = 9.5; box.Font = Enum.Font.GothamBold; box.BorderSizePixel = 0
 			box.TextXAlignment = Enum.TextXAlignment.Left; box.TextTruncate = Enum.TextTruncate.AtEnd
 			corner(box, 6); addLivingStroke(box, 1)
@@ -926,7 +931,7 @@ do
 					local o = Instance.new("TextButton", list)
 					o.Size = UDim2.new(1, 0, 0, 22); o.LayoutOrder = i
 					o.BackgroundColor3 = (opt == value) and C.ON_BG or C.DEEP2
-					o.Text = tostring(opt); o.TextColor3 = C.WHITE; o.TextSize = 10
+					o.Text = tostring(opt); o.TextColor3 = C.TEXT; o.TextSize = 10
 					o.Font = Enum.Font.GothamMedium; o.BorderSizePixel = 0
 					o.TextXAlignment = Enum.TextXAlignment.Left
 					corner(o, 6)
@@ -1010,7 +1015,7 @@ do
 			local bw = 116
 			local box = Instance.new("TextButton", row)
 			box.Size = UDim2.new(0, bw, 0, 20); box.Position = UDim2.new(1, -(bw + 8), 0, 5)
-			box.BackgroundColor3 = C.DEEP1; box.TextColor3 = C.WHITE
+			box.BackgroundColor3 = C.DEEP1; box.TextColor3 = C.TEXT
 			box.TextSize = 9.5; box.Font = Enum.Font.GothamBold; box.BorderSizePixel = 0
 			box.TextXAlignment = Enum.TextXAlignment.Left
 			corner(box, 6); addLivingStroke(box, 1)
@@ -1036,7 +1041,7 @@ do
 					local o = Instance.new("TextButton", list)
 					o.Size = UDim2.new(1, 0, 0, 22); o.LayoutOrder = i
 					o.BackgroundColor3 = selected[opt] and C.ON_BG or C.DEEP2
-					o.Text = tostring(opt); o.TextColor3 = C.WHITE; o.TextSize = 10
+					o.Text = tostring(opt); o.TextColor3 = C.TEXT; o.TextSize = 10
 					o.Font = Enum.Font.GothamMedium; o.BorderSizePixel = 0
 					o.TextXAlignment = Enum.TextXAlignment.Left
 					corner(o, 6)
@@ -1104,7 +1109,7 @@ do
 			local bw = 116
 			local tb = Instance.new("TextBox", row)
 			tb.Size = UDim2.new(0, bw, 0, 20); tb.Position = UDim2.new(1, -(bw + 8), 0, 5)
-			tb.BackgroundColor3 = C.DEEP1; tb.TextColor3 = C.WHITE; tb.TextSize = 9.5
+			tb.BackgroundColor3 = C.DEEP1; tb.TextColor3 = C.TEXT; tb.TextSize = 9.5
 			tb.Font = Enum.Font.GothamMedium; tb.BorderSizePixel = 0
 			tb.PlaceholderText = cfg.Placeholder or ""; tb.PlaceholderColor3 = C.DIM
 			tb.Text = value; tb.ClearTextOnFocus = false
@@ -1199,7 +1204,7 @@ do
 			local accent = Instance.new("Frame", head)
 			accent.Size = UDim2.new(0, 3, 0, 14); accent.Position = UDim2.new(0, 2, 0.5, -7)
 			accent.BackgroundColor3 = C.MOON; accent.BorderSizePixel = 0; corner(accent, 2)
-			local lbl = label(head, tostring(cfg.Name), UDim2.new(1, -30, 1, 0), C.WHITE, Enum.Font.GothamBold)
+			local lbl = label(head, tostring(cfg.Name), UDim2.new(1, -30, 1, 0), C.TEXT, Enum.Font.GothamBold)
 			lbl.TextSize = 12; lbl.Position = UDim2.new(0, 12, 0, 0)
 			local arrow = label(head, ">", UDim2.new(0, 16, 1, 0), C.MOON2, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
 			arrow.Position = UDim2.new(1, -18, 0, 0); arrow.TextSize = 10
@@ -1250,7 +1255,7 @@ do
 		header.BackgroundColor3 = C.HEADER; header.BackgroundTransparency = 0.15
 		header.BorderSizePixel = 0
 		corner(header, 10)
-		local title = label(header, tostring(cfg.title or "Tool"), UDim2.new(1, -70, 1, 0), C.WHITE, Enum.Font.GothamBold)
+		local title = label(header, tostring(cfg.title or "Tool"), UDim2.new(1, -70, 1, 0), C.TEXT, Enum.Font.GothamBold)
 		title.Position = UDim2.new(0, 10, 0, 0); title.TextSize = 12
 		liveGrad(title)
 		local subtitle = label(header, tostring(cfg.subtitle or ""), UDim2.new(1, -70, 1, 0), C.DIM, Enum.Font.GothamMedium)
@@ -1335,11 +1340,11 @@ do
 
 		-- Airflow paints every icon with the theme accent (ImageColor3 = Accent).
 		-- That is right for its monochrome lucide glyphs, but the Linkhive logo is
-		-- full-colour artwork: accent rgb(250,180,20) multiplied into the logo's
-		-- own amber background turns the whole icon muddy orange and the white bee
-		-- all but disappears. Restore the logo's true colours on every ImageLabel
-		-- Airflow renders it into (topbar logo, loading mark, open button) and keep
-		-- it that way if Airflow re-tints it on a theme change.
+		-- full-colour artwork: a tint multiplied into the logo's own amber
+		-- background turns the whole icon muddy orange and the white bee all but
+		-- disappears. Restore the logo's true colours on every ImageLabel Airflow
+		-- renders it into (topbar logo, loading mark, open button) and keep it
+		-- that way if Airflow re-tints it on a theme change.
 		if afWin then
 			pcall(function()
 				local ICON_WHITE = Color3.fromRGB(255, 255, 255)
@@ -1517,7 +1522,7 @@ do
 			corner(btn, 12); addLivingStroke(btn, 1.5)
 			local l = Instance.new("TextLabel", btn)
 			l.Size = UDim2.new(1, 0, 1, 0); l.BackgroundTransparency = 1; l.Text = def.label
-			l.TextColor3 = C.WHITE; l.Font = Enum.Font.GothamBold; l.TextSize = 9; l.TextWrapped = true; l.ZIndex = 501
+			l.TextColor3 = C.TEXT; l.Font = Enum.Font.GothamBold; l.TextSize = 9; l.TextWrapped = true; l.ZIndex = 501
 			local glow = Instance.new("UIStroke", btn)
 			glow.Thickness = 2.5; glow.Color = C.GREEN; glow.Transparency = 1
 			glow.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -25145,7 +25150,7 @@ do
 			button.ZIndex = 3
 			U.corner(button, 8)
 			local liveStroke = U.addLivingStroke(button, 1)
-			liveStroke.Color = Color3.fromRGB(255, 255, 255)
+			liveStroke.Color = U.C.DEEP4
 			local strokeObj = liveStroke:FindFirstChildOfClass("UIGradient")
 			local gradient = Instance.new("UIGradient")
 			local lbl = Instance.new("TextLabel")
@@ -25154,7 +25159,7 @@ do
 			lbl.Size = UDim2.fromScale(1, 1)
 			lbl.Font = Enum.Font.GothamBold
 			lbl.TextSize = 10
-			lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+			lbl.TextColor3 = U.C.TEXT
 			lbl.Text = text or ""
 			lbl.ZIndex = 4
 			lbl.Parent = button
@@ -25241,7 +25246,7 @@ do
 			nameLabel.TextSize = 11
 			nameLabel.TextXAlignment = Enum.TextXAlignment.Left
 			nameLabel.TextTruncate = Enum.TextTruncate.AtEnd
-			nameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+			nameLabel.TextColor3 = U.C.TEXT
 			nameLabel.Text = ""
 			nameLabel.ZIndex = 2
 			nameLabel.Parent = row
@@ -25256,7 +25261,7 @@ do
 			valueLabel.Font = Enum.Font.GothamBold
 			valueLabel.TextSize = 10
 			valueLabel.TextXAlignment = Enum.TextXAlignment.Left
-			valueLabel.TextColor3 = Color3.fromRGB(105, 235, 155)
+			valueLabel.TextColor3 = Color3.fromRGB(30, 122, 60)
 			valueLabel.Text = ""
 			valueLabel.ZIndex = 2
 			valueLabel.Parent = row
@@ -25634,11 +25639,11 @@ do
 			local heroTag = U.label(hero, "STRONGEST EGG", UDim2.new(1, -70, 0, 12), U.C.SILVER, Enum.Font.GothamBold)
 			heroTag.Position = UDim2.new(0, 64, 0, 6)
 			heroTag.TextSize = 8.5
-			local heroName = U.label(hero, "None", UDim2.new(1, -70, 0, 18), U.C.WHITE, Enum.Font.GothamBold)
+			local heroName = U.label(hero, "None", UDim2.new(1, -70, 0, 18), U.C.TEXT, Enum.Font.GothamBold)
 			heroName.Position = UDim2.new(0, 64, 0, 19)
 			heroName.TextSize = 13
 			heroName.TextTruncate = Enum.TextTruncate.AtEnd
-			local heroValue = U.label(hero, "", UDim2.new(1, -70, 0, 14), Color3.fromRGB(105, 235, 155), Enum.Font.GothamBold)
+			local heroValue = U.label(hero, "", UDim2.new(1, -70, 0, 14), Color3.fromRGB(30, 122, 60), Enum.Font.GothamBold)
 			heroValue.Position = UDim2.new(0, 64, 0, 38)
 			heroValue.TextSize = 11
 			imageLabel = heroIcon
@@ -25692,7 +25697,7 @@ do
 			U.corner(modeBadge, 11)
 			U.addLivingStroke(modeBadge, 1.2)
 			modeBadge.Parent = bar
-			local modeBadgeTitle = U.label(modeBadge, "Normal", UDim2.new(1, -10, 0, 11), U.C.WHITE, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
+			local modeBadgeTitle = U.label(modeBadge, "Normal", UDim2.new(1, -10, 0, 11), U.C.TEXT, Enum.Font.GothamBold, Enum.TextXAlignment.Center)
 			modeBadgeTitle.Position = UDim2.new(0, 5, 0, 1)
 			modeBadgeTitle.TextSize = 9
 			modeBadgeTitle.TextTruncate = Enum.TextTruncate.AtEnd
@@ -25947,7 +25952,7 @@ do
 			track.Parent = strip
 
 			local fill = Instance.new("Frame")
-			fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+			fill.BackgroundColor3 = U.C.MOON2
 			fill.BorderSizePixel = 0
 			fill.Size = UDim2.new(0, 0, 1, 0)
 			U.corner(fill, 3)
@@ -25960,7 +25965,7 @@ do
 
 			for i = 1, 6 do
 				local tick = Instance.new("Frame")
-				tick.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+				tick.BackgroundColor3 = U.C.MOON2
 				tick.BackgroundTransparency = 0.3
 				tick.BorderSizePixel = 0
 				tick.Size = UDim2.fromOffset(2, 10)
@@ -29694,10 +29699,10 @@ do
 			sliced15:Set({ XScale = arg.X.Scale, XOffset = arg.X.Offset, YScale = arg.Y.Scale, YOffset = arg.Y.Offset })
 		end
 
-		local color4 = Color3.fromRGB(58, 255, 55)
+		local color4 = Color3.fromRGB(30, 122, 60)
 		local color5 = Color3.fromRGB(255, 214, 84)
 		local color6 = Color3.fromRGB(255, 96, 96)
-		local color7 = Color3.fromRGB(150, 150, 158)
+		local color7 = Color3.fromRGB(122, 100, 20)
 		local flag5 = false
 		local tbl15 = {}
 		local screenGui = nil
@@ -29810,7 +29815,7 @@ do
 			frame = Instance.new("Frame")
 			frame.Name = slicedfn3()
 			frame.Active = true
-			frame.BackgroundColor3 = Color3.fromRGB(22, 18, 6)
+			frame.BackgroundColor3 = Color3.fromRGB(255, 246, 220)
 			frame.BackgroundTransparency = 0.28
 			frame.BorderSizePixel = 0
 			frame.Position = slicedfn20()
@@ -29822,7 +29827,7 @@ do
 			uiCorner.Parent = frame
 			local uiStroke = Instance.new("UIStroke")
 			uiStroke.Name = slicedfn3()
-			uiStroke.Color = Color3.fromRGB(255, 255, 255)
+			uiStroke.Color = Color3.fromRGB(122, 100, 20)
 			uiStroke.Thickness = 1
 			uiStroke.Transparency = 0.9
 			uiStroke.Parent = frame
@@ -29835,7 +29840,7 @@ do
 			local frame2 = Instance.new("Frame")
 			frame2.Name = slicedfn3()
 			frame2.AnchorPoint = Vector2.new(0.5, 0.5)
-			frame2.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+			frame2.BackgroundColor3 = Color3.fromRGB(122, 100, 20)
 			frame2.BackgroundTransparency = 0.85
 			frame2.BorderSizePixel = 0
 			frame2.Position = UDim2.new(0, 74, 0.5, 0)
@@ -30192,19 +30197,19 @@ end)
 
 local tbl15
 
--- Anti-Guard floating window. Same yellow scheme as the main hub (this panel
--- used to be red, which read as a different product entirely).
+-- Anti-Guard floating window. Same bright yellow scheme as the main window --
+-- the card is the logo yellow, the text is dark, and the accents are dark amber.
 tbl15 = {
-	Card = Color3.fromRGB(14, 11, 2),
-	CardTop = Color3.fromRGB(48, 37, 6),
-	Stroke = Color3.fromRGB(140, 108, 16),
-	Text = Color3.fromRGB(255, 248, 226),
-	AccentA = Color3.fromRGB(214, 158, 0),
-	AccentB = Color3.fromRGB(255, 199, 0),
-	Good = Color3.fromRGB(80, 220, 140),
-	Work = Color3.fromRGB(255, 199, 0),
-	Bad = Color3.fromRGB(240, 90, 90),
-	Off = Color3.fromRGB(58, 48, 20),
+	Card = Color3.fromRGB(255, 199, 0),
+	CardTop = Color3.fromRGB(255, 216, 80),
+	Stroke = Color3.fromRGB(199, 148, 0),
+	Text = Color3.fromRGB(43, 31, 0),
+	AccentA = Color3.fromRGB(92, 66, 0),
+	AccentB = Color3.fromRGB(58, 42, 0),
+	Good = Color3.fromRGB(30, 122, 60),
+	Work = Color3.fromRGB(92, 66, 0),
+	Bad = Color3.fromRGB(179, 38, 30),
+	Off = Color3.fromRGB(242, 185, 0),
 }
 
 local tbl16
@@ -30324,7 +30329,7 @@ local UIGradient, Frame3, render, slicedfn22
 do
 	local UIStroke = slicedfn20("UIStroke", Frame2, {
 		Thickness = 1.5,
-		Color = Color3.fromRGB(255, 255, 255),
+		Color = tbl15.Stroke,
 		Transparency = 0.2,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	})
@@ -30335,7 +30340,7 @@ do
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 10, 0.5, 0),
 		Size = UDim2.fromOffset(36, 36),
-		BackgroundColor3 = Color3.fromRGB(26, 20, 3),
+		BackgroundColor3 = Color3.fromRGB(255, 246, 220),
 		BorderSizePixel = 0,
 		ZIndex = 2,
 	})
@@ -30376,10 +30381,10 @@ do
 		Font = Enum.Font.GothamBold,
 		TextSize = 13,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		TextColor3 = Color3.fromRGB(255, 255, 255),
+		TextColor3 = tbl15.Text,
 		Text = "Linkhive",
 		ZIndex = 2,
-	}), { Color = ColorSequence.new(Color3.fromRGB(255, 199, 0), Color3.fromRGB(255, 224, 128)) })
+	}), { Color = ColorSequence.new(Color3.fromRGB(43, 31, 0), Color3.fromRGB(92, 66, 0)) })
 
 	local guardTitle = slicedfn20("TextLabel", Frame2, {
 		BackgroundTransparency = 1,
@@ -30392,7 +30397,7 @@ do
 		Text = "Anti Guard",
 		ZIndex = 2,
 	})
-	slicedfn20("UIGradient", guardTitle, { Color = ColorSequence.new(Color3.fromRGB(255, 224, 128), Color3.fromRGB(255, 199, 0)) })
+	slicedfn20("UIGradient", guardTitle, { Color = ColorSequence.new(Color3.fromRGB(92, 66, 0), Color3.fromRGB(43, 31, 0)) })
 
 	local TextButton = slicedfn20("TextButton", Frame2, {
 		AnchorPoint = Vector2.new(1, 0.5),
