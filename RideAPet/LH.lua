@@ -3033,12 +3033,81 @@ do
         WeightCondition = "Any Weight",
         TargetWeight = 1.0,
         ReturningToRanch = false,
+        -- v3 delivery-validation guards (server returns eggs carried too far from the plot)
+        MaxDeliverDistance = 120,   -- horizontal studs from own plot; beyond this the server returns the egg
+        OnlyNearestPlot = false,    -- if true, only target eggs whose nearest plot is yours (Voronoi cell)
+        BlacklistReturned = true,   -- remember spots the server returned and skip them
     }
 
     local petAgingMod = nil
     local mutationsMod = nil
     local edrOrigContains = nil
     local unreachableEggs = {}
+    -- v3: spots (quantised world positions) where the server returned a carried egg.
+    -- The new delivery validation rejects eggs carried too far from the player's plot,
+    -- so we remember those spots and stop re-targeting them.
+    local returnedSpots = {}
+    local RETURNED_SPOT_TTL = 600
+    local RETURNED_SPOT_GRID = 40
+
+    local function spotKey(pos)
+        if not pos then return nil end
+        return string.format("%d_%d", math.floor(pos.X / RETURNED_SPOT_GRID), math.floor(pos.Z / RETURNED_SPOT_GRID))
+    end
+
+    local function isReturnedSpot(pos)
+        local k = spotKey(pos)
+        if not k then return false end
+        local t = returnedSpots[k]
+        if t and os.clock() >= t then returnedSpots[k] = nil; t = nil end
+        return t ~= nil
+    end
+
+    local function markReturnedSpot(pos)
+        local k = spotKey(pos)
+        if k then returnedSpots[k] = os.clock() + RETURNED_SPOT_TTL end
+    end
+
+    -- Own-plot territory test: true when the player's plot is the nearest plot to pos.
+    local plotCentersCache = nil
+    local plotCentersCacheAt = 0
+    local function getPlotCenters()
+        if plotCentersCache and os.clock() - plotCentersCacheAt < 5 then return plotCentersCache end
+        local list = {}
+        local plots = Workspace:FindFirstChild("Plots")
+        if plots then
+            for _, p in ipairs(plots:GetChildren()) do
+                local base = p:FindFirstChild("Baseplate")
+                local data = p:FindFirstChild("Data")
+                local owner = data and data:FindFirstChild("Owner")
+                if base then
+                    list[#list + 1] = {
+                        center = base.CFrame:PointToWorldSpace(Vector3.new(0, 0, 0)),
+                        isOwn = (owner and owner.Value == LocalPlayer) or false,
+                    }
+                end
+            end
+        end
+        plotCentersCache = list
+        plotCentersCacheAt = os.clock()
+        return list
+    end
+
+    local function ownPlotIsNearest(pos)
+        if not pos then return true end
+        local list = getPlotCenters()
+        local own
+        for _, pl in ipairs(list) do if pl.isOwn then own = pl end end
+        if not own then return true end
+        local ownD = ((pos - own.center) * Vector3.new(1, 0, 1)).Magnitude
+        for _, pl in ipairs(list) do
+            if not pl.isOwn then
+                local d = ((pos - pl.center) * Vector3.new(1, 0, 1)).Magnitude
+                if d < ownD - 0.001 then return false end
+            end
+        end
+        return true
+    end
     local eggBreakTimers = {
         Common = 20,
         Rare = 20,
@@ -3687,6 +3756,19 @@ do
         local returnDest = getClosestPointOnBaseplate(ownBaseplate, eggPos)
         local returnDist = ((eggPos - returnDest) * Vector3.new(1, 0, 1)).Magnitude
 
+        -- v3: the server now returns any egg carried beyond the deliverable radius of the
+        -- player's plot, regardless of movement method or speed. Skip those eggs, plus any
+        -- spot the server has already returned this session, so cycles are not wasted.
+        if pickup.BlacklistReturned and isReturnedSpot(eggPos) then
+            return false
+        end
+        if pickup.OnlyNearestPlot and not ownPlotIsNearest(eggPos) then
+            return false
+        end
+        if returnDist > (pickup.MaxDeliverDistance or 120) then
+            return false
+        end
+
         local effectiveSpd
         if precalculatedSpeed then
             effectiveSpd = precalculatedSpeed
@@ -3890,6 +3972,7 @@ do
         local gameMessageRemote = reusableRemotes and reusableRemotes:FindFirstChild("GameMessage")
 
         local targetEggName = nil
+        local targetSpawnPos = nil
         if getCarriedEggCount() == 0 then
             pickup.Status = "Searching for world eggs..."
             if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
@@ -3908,6 +3991,7 @@ do
             targetEggName = eggName
             local isVolcano = isVolcanicEgg(eggName)
             local destPos = (activeEntry and parseEggPos(activeEntry:GetAttribute("Position"))) or targetPart.Position
+            targetSpawnPos = destPos
             local reached = false
 
             if isVolcano then
@@ -4080,6 +4164,9 @@ do
                 local lowerMsg = tostring(msgText or ""):lower()
                 if lowerMsg:find("returned", 1, true) then
                     serverReturnedEgg = true
+                    if pickup.BlacklistReturned then
+                        markReturnedSpot(targetSpawnPos)
+                    end
                 end
             end)
         end
@@ -4177,7 +4264,10 @@ do
                 pickup.StatusLabel:SetDesc("Eggs Picked Up: " .. tostring(pickup.EggsPickedUp))
             end
         elseif serverReturnedEgg then
-            pickup.Status = "Server returned " .. carriedEggName
+            if pickup.BlacklistReturned then
+                markReturnedSpot(targetSpawnPos)
+            end
+            pickup.Status = "Server returned " .. carriedEggName .. " (out of delivery range)"
             if pickup.StatusLabel then pickup.StatusLabel:SetTitle("Status: " .. pickup.Status) end
         else
             pickup.Status = "Claim failed / egg not found"
@@ -4328,6 +4418,31 @@ do
         Step = 0.1,
         Value = { Min = 0.1, Max = 3.0, Default = 0.5 },
         Callback = function(val) pickup.CycleDelay = val end,
+    })
+
+    pickupSection:Slider({
+        Title = "Max Deliver Distance",
+        Desc = "Studs from your plot; the server returns eggs carried further than this",
+        Flag = "Pickup_MaxDeliverDistance",
+        Step = 10,
+        Value = { Min = 50, Max = 3000, Default = 120 },
+        Callback = function(val) pickup.MaxDeliverDistance = tonumber(val) or 120 end,
+    })
+
+    pickupSection:Toggle({
+        Title = "Only My Plot's Territory",
+        Desc = "Skip eggs whose nearest plot belongs to another player",
+        Flag = "Pickup_OnlyNearestPlot",
+        Value = false,
+        Callback = function(val) pickup.OnlyNearestPlot = val end,
+    })
+
+    pickupSection:Toggle({
+        Title = "Skip Returned Spots",
+        Desc = "Remember egg spots the server rejected and stop re-targeting them",
+        Flag = "Pickup_BlacklistReturned",
+        Value = true,
+        Callback = function(val) pickup.BlacklistReturned = val end,
     })
 
     pickupSection:Button({
