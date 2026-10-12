@@ -9,6 +9,46 @@ The *code anchor* column is the line each note describes — search for that sni
 in the source to jump straight to the block. Regions and sub-sections follow the
 order of the script.
 
+> **Anchors below the UI section are pre-refactor.** Extracting the UI (next
+> section) deleted ~4,800 lines from the hub, so line numbers after roughly
+> `21000` in the engine sections have shifted. Search by the *code anchor* text.
+
+## UI modules — every hand-built surface is fetched remotely
+
+The hub no longer builds any of its own interface. Each surface is its own file in
+a UI repository, fetched at runtime exactly the way Airflow-UI's `Source.luau` is:
+`game:HttpGet(url)` → disk cache → `loadstring` → call. `LH_UI_BASE` (a placeholder
+raw-GitHub URL) plus `LH_UI_FILES` name the six modules, and `lib.LoadUI(name, ctx)`
+memoises them. A failed fetch or a failed build returns `nil` (and warns) instead of
+throwing, so a network problem degrades the interface rather than killing the script.
+
+| Module | File | What it owns |
+| --- | --- | --- |
+| `UI` | `Linkhive_UI.luau` | the "Beeswarm" palette `C` and the drawing primitives (`corner`, `stroke`, `label`, `liveGrad`, `addLivingStroke`, `makeSwitch`, `compatRow`, `drag`, `newSignalList`) |
+| `Overlays` | `Linkhive_Overlays.luau` | `Notify` / `Banner` / `RiskBadge` / `Splash` |
+| `Dock` | `Linkhive_Dock.luau` | the floating Speed / Lock dock |
+| `StealPanel` | `Linkhive_StealPanel.luau` | the Steal Panel tool window, its compat Tab/Section chrome and the panel body |
+| `AntiGuard` | `Linkhive_AntiGuard.luau` | the Anti-Guard floating pill (instance tree, `render`, flash request) |
+| `ESP` | `Linkhive_ESP.luau` | the `espModule` primitives and the world tags (billboards + highlights) |
+
+Every module is `return function(ctx) -> table`. The hub hands over the shared
+tables it already owns, so mutations are visible in both directions, and rebinds the
+few values the logic still reads. Contracts worth remembering:
+
+- **`espModule` is shared by reference.** The ESP module only *fills members* on the
+  table the hub created; it never rebinds an upvalue, so `espModule.ReadToggle(...)`
+  and `espModule.Sequence(...)` keep working in the hub afterwards.
+- **`antiGuard` is shared by reference too.** The Anti-Guard module sets
+  `antiGuard.Render` / `antiGuard.ShowPanel`; the hub's carry watch drives them and
+  the teardown clears them.
+- **`flag4` is a mutable hub latch**, so it is handed over as `ctx.isGuardArmed`
+  (a getter) rather than by value — the module has to see the teardown flip it false.
+- **`lib.stealPanelCtx`** is published by the hub once its own locals exist;
+  `lib.NewToolWindow` forwards to the Steal Panel module through it.
+- **The Steal Panel's compat section exposes `CreateSlider` only.** The panel is its
+  sole consumer (and `lib.NewToolWindow` has no other caller), so the wider control
+  set lives on the Airflow path alone.
+
 ## Contents
 
 - [Header, anti-tamper and loader](#header-antitamper-and-loader)
@@ -17,6 +57,7 @@ order of the script.
 - [Delivery engine — modes, safe carry, analyzer and tuning](#delivery-engine--modes-safe-carry-analyzer-and-tuning)
 - [Instant-TP engine and the steal loop](#instanttp-engine-and-the-steal-loop)
 - [Steal Panel UI (Moon window)](#steal-panel-ui-moon-window)
+- [ESP world tags](#esp-world-tags)
 - [Anti-Guard floating window and guard hooks](#antiguard-floating-window-and-guard-hooks)
 
 ---
@@ -37,7 +78,21 @@ order of the script.
 
 ### LINKHIVE — UI layer.
 
-The hand-drawn UI library that used to live inside this file has been removed. The interface is now rendered by Airflow-UI: https://github.com/PookiePepelsss/Airflow-UI fetched once from its raw GitHub source and cached to disk afterwards. Everything below is an adapter. It keeps the exact API the Linkhive logic was written against (CreateWindow / CreateTab / CreateSection / CreateToggle / CreateSlider / CreateDropdown / CreateMultiDropdown / CreateText / CreateButton / CreateInput / CreateState / CreateExclusiveGroup / Notify / Finalize) and forwards it to Airflow, wearing the Linkhive (Steal An Egg) "Beeswarm" branding and palette. No network access beyond the one-off library fetch.
+Two layers. The **main window** is Airflow-UI
+(https://github.com/PookiePepelsss/Airflow-UI), fetched once from its raw GitHub
+source and cached to disk afterwards. Everything below is an adapter: it keeps the
+exact API the Linkhive logic was written against (CreateWindow / CreateTab /
+CreateSection / CreateToggle / CreateSlider / CreateDropdown / CreateMultiDropdown /
+CreateText / CreateButton / CreateInput / CreateState / CreateExclusiveGroup /
+Notify / Finalize) and forwards it to Airflow, wearing the Linkhive (Steal An Egg)
+"Beeswarm" branding.
+
+The **custom surfaces** — the toolkit/palette, the overlays, the dock, the Steal
+Panel, the Anti-Guard pill and the ESP tags — are not Airflow's and never were. They
+now live in their own files in a UI repo and are fetched by the same
+`HttpGet → disk cache → loadstring` path (see *UI modules* above). The hub no longer
+builds any interface of its own: it creates the overlay `ScreenGui`, loads the
+modules and keeps only the adapter plus the game logic.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
@@ -45,57 +100,61 @@ The hand-drawn UI library that used to live inside this file has been removed. T
 
 ### persistence (local config file, same keys as before)
 
-### Linkhive "Beeswarm" palette.
+### Linkhive "Beeswarm" palette — now in `ui/Linkhive_UI.luau`
 
-The window itself is painted the logo's own yellow, rgb(255,199,0), so the chrome is BRIGHT and every foreground is dark. Surfaces are steps of that same hue: pale cream for panels and rows, deeper amber for insets and tracks. The accent is a dark amber rather than yellow, because a yellow accent would vanish against a yellow window. Nothing drifts blue or grey.
+The window is painted the logo's own yellow, rgb(255,199,0), so the chrome is BRIGHT
+and every foreground is dark. Surfaces are steps of that same hue: pale cream for
+panels and rows, deeper amber for insets and tracks. The accent is a dark amber
+rather than yellow, because a yellow accent would vanish against a yellow window.
+Nothing drifts blue or grey.
 
-| Line | Code anchor | Note |
-| ---: | --- | --- |
-| 100 | `BG       = Color3.fromHex("#FFC700"),` | surfaces: one hue, brightest at the window, lighter/darker steps around it |
-| 100 | `BG       = Color3.fromHex("#FFC700"),` | window / panel base = the icon yellow |
-| 102 | `ROW      = Color3.fromHex("#FFF0C4"),` | list rows (pale cream) |
-| 103 | `OFF_BG   = Color3.fromHex("#F2B900"),` | untoggled track (deeper amber) |
-| 104 | `ON_BG    = Color3.fromHex("#5C4200"),` | toggled-on track (dark on yellow) |
-| 105 | `BORDER   = Color3.fromHex("#C79400"),` | strokes |
-| 106 | `TEXT     = Color3.fromHex("#2B1F00"),` | foreground (dark: the chrome is bright now) |
-| 106 | `TEXT     = Color3.fromHex("#2B1F00"),` | primary text / icons |
-| 107 | `WHITE    = Color3.fromHex("#FFFFFF"),` | literal white (knobs, badges) |
-| 108 | `SILVER   = Color3.fromHex("#7A5F00"),` | secondary text |
-| 110 | `MOONTEXT = Color3.fromHex("#FFE9A8"),` | text drawn on top of the accent |
-| 111 | `DIM      = Color3.fromHex("#9A7B00"),` | tertiary text |
-| 112 | `MOON     = Color3.fromHex("#5C4200"),` | accent: dark amber, so active states read against the yellow |
-| 117 | `RED      = c3(179, 38, 30),` | semantic (kept off-hue so states stay readable on yellow) |
-| 119 | `DEEP1    = Color3.fromHex("#FFF6DC"),` | panel fills + gradient stops used by liveGrad / addLivingStroke |
-| 119 | `DEEP1    = Color3.fromHex("#FFF6DC"),` | inset / field fills |
+The palette (`C`) and the drawing primitives now live in `Linkhive_UI.luau`, fetched
+by the hub and re-exposed as `lib.UI`. The scheme is still written twice, and the two
+copies must stay in sync: this palette, and the Airflow theme table further down
+(Airflow speaks its own vocabulary — `Background`, `Accent`, …).
 
-### small drawing helpers, kept only for the hub's own overlay panels
+### small drawing helpers — now in `ui/Linkhive_UI.luau`
 
-(LinkhiveLib.UI.*). The main interface is Airflow's.
+`corner` / `stroke` / `label` / `liveGrad` / `addLivingStroke` / `makeSwitch` /
+`compatRow` / `drag` / `newSignalList` are exported by the toolkit module and read
+back as `lib.UI.*`. The main interface itself is Airflow's.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 173 | `g.Color = ColorSequence.new({` | amber <-> dark amber: on the bright window a cream-on-cream stroke would be invisible, so the "living" shimmer runs in the dark steps. |
-| 236 | `local gui = Instance.new("ScreenGui")` | overlay container (banners, badges, the steal panel, the dock) |
+| — | `g.Color = ColorSequence.new({` | (in `Linkhive_UI.luau`) amber <-> dark amber: on the bright window a cream-on-cream stroke would be invisible, so the "living" shimmer runs in the dark steps. |
+| 107 | `local gui = Instance.new("ScreenGui")` | the one overlay container the hub still builds itself (banners, badges, the steal panel, the dock) |
+
+### UI modules: fetch once, cache, load
+
+| Line | Code anchor | Note |
+| ---: | --- | --- |
+| 205 | `local LH_UI_BASE = "https://raw.githubusercontent.com/REPLACE-ME/Linkhive-UI/refs/heads/main/ui/"` | point this at your own raw URL; `LH_UI_FILES` names the six modules appended to it |
+| 219 | `local function fetchRemoteModule(fileName)` | disk cache first (`isfile` / `readfile`), then `game:HttpGet`, then `writefile` — the same shape as the Airflow fetch below |
+| 244 | `local function loadUI(name, ctx)` | memoised per name; returns `nil` (and warns) when the fetch or the build fails, so the hub degrades instead of throwing |
 
 ### Airflow-UI: fetch once, cache, load
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 251 | `local AIRFLOW_ICON = "rbxassetid://95796400321273"` | Linkhive icon |
-| 255 | `pcall(function()` | drop any previous Airflow window (the ScreenGui carries the window name) |
-| 293 | `local ok, res = pcall(function() return ls(src)() end)` | loadstring returns the chunk; it has to be called to get the table |
-| 302 | `if Airflow then` | register the Linkhive theme and make it the active one |
-| 304 | `Airflow:AddTheme("Linkhive", {` | Same scheme as the `C` palette above, in Airflow's vocabulary. `Background` is the logo yellow, so the window reads bright; the panels/rows are pale cream on top of it, all text is dark, and the accent is dark amber (a yellow accent would disappear on yellow). |
+| 119 | `local AIRFLOW_ICON = "rbxassetid://95796400321273"` | Linkhive icon |
+| — | `pcall(function()` | drop any previous Airflow window (the ScreenGui carries the window name) |
+| — | `local ok, res = pcall(function() return ls(src)() end)` | loadstring returns the chunk; it has to be called to get the table |
+| — | `if Airflow then` | register the Linkhive theme and make it the active one |
+| 173 | `Airflow:AddTheme("Linkhive", {` | Same scheme as the `C` palette above, in Airflow's vocabulary. `Background` is the logo yellow, so the window reads bright; the panels/rows are pale cream on top of it, all text is dark, and the accent is dark amber (a yellow accent would disappear on yellow). |
 
 ### theme hooks kept as no-ops (Airflow owns the palette now)
 
 ### sound
 
-### toasts / badges (Airflow toasts for notifications, overlay for the rest)
+### toasts / badges — now in `ui/Linkhive_Overlays.luau`
+
+`Notify` / `Banner` / `RiskBadge` / `Splash` moved out of the hub. It rebinds them
+from the module (`lib.Notify = Overlays.Notify or function() end`, and so on), so
+every call site is unchanged.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 458 | `f.BackgroundColor3 = C.BG; f.BorderSizePixel = 0; f.ZIndex = 950` | Same chrome as the main window: the logo-yellow card, the same 10px radius Airflow gives the window body, a dark living stroke, and the dark-amber accent for the progress ticks. |
+| — | `f.BackgroundColor3 = C.BG; f.BorderSizePixel = 0; f.ZIndex = 950` | (in `Linkhive_Overlays.luau`) Same chrome as the main window: the logo-yellow card, the same 10px radius Airflow gives the window body, a dark living stroke, and the dark-amber accent for the progress ticks. |
 
 ### guide flags
 
@@ -105,33 +164,44 @@ The window itself is painted the logo's own yellow, rgb(255,199,0), so the chrom
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 516 | `local airflowSections = {}` | The hub creates its sections up front but fills them in whatever order the logic happens to run (e.g. "Dr Scramble" is declared first yet its controls are built last). The original library gave every section its own frame, so that never mattered; Airflow appends by creation order, so building eagerly would detach controls from their heading. Every Airflow control is therefore queued on its section and flushed at Finalize, section by section. |
-| 533 | `h._wantVisible = h._wantVisible ~= false` | an element shows only when its section is open AND its SubOf parent is on |
-| 564 | `local function compatRow(section, cfg, height)` | ---- compat row (only used by the hub's own tool panels) ---- |
-| 601 | `h._controller = {GetValue = function() return value end}` | The hub reads toggle state through saeApi.Toggle / espModule.ReadToggle, which look at `_controller.GetValue` FIRST and return `false` (a boolean, so it short-circuits) when the controller is missing. Without this the whole Auto Steal / treadmill / place-egg logic believes every toggle is off. |
+| 359 | `local airflowSections = {}` | The hub creates its sections up front but fills them in whatever order the logic happens to run (e.g. "Dr Scramble" is declared first yet its controls are built last). The original library gave every section its own frame, so that never mattered; Airflow appends by creation order, so building eagerly would detach controls from their heading. Every Airflow control is therefore queued on its section and flushed at Finalize, section by section. |
+| 379 | `h._wantVisible = h._wantVisible ~= false` | an element shows only when its section is open AND its SubOf parent is on |
+| — | `local function compatRow(section, cfg, height)` | (now in `Linkhive_UI.luau`) the hand-drawn row the tool panels use. The hub's own `Section:Create*` are Airflow-only now, so nothing in the hub calls it any more. |
+| 425 | `h._controller = {GetValue = function() return value end}` | The hub reads toggle state through saeApi.Toggle / espModule.ReadToggle, which look at `_controller.GetValue` FIRST and return `false` (a boolean, so it short-circuits) when the controller is missing. Without this the whole Auto Steal / treadmill / place-egg logic believes every toggle is off. |
 
 ### tabs / sections
 
 Airflow has no collapsible group, so a section is built at Finalize as a heading plus its queued controls, and a transparent button over the heading row toggles the whole group (the original library's Expanded behaviour). Every section starts expanded no matter what `Expanded` flag it was declared with -- several sections used to open collapsed on the first run. Clicking a heading still collapses/expands it at runtime.
 
-### tool windows (the Steal Panel): floating Linkhive-styled panel
+The old hand-drawn fallback (`mode == "compat"`) was removed from the hub: every `Section:Create*` method now bails out with `if not self.afTab then return end`, and the only surviving compat layer is the slider-only one inside `Linkhive_StealPanel.luau`.
+
+### tool windows (the Steal Panel) — now in `ui/Linkhive_StealPanel.luau`
+
+The floating panel and its chrome moved out of the hub. `lib.NewToolWindow` is a thin
+delegate that forwards to the module through `lib.stealPanelCtx`, which the hub
+publishes at line 21107 once its own locals exist (the ctx needs `saeApi`,
+`espModule`, `stealPriority`, … so it cannot be built any earlier).
 
 ### window API
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 1264 | `if afWin then` | Airflow paints every icon with the theme accent (ImageColor3 = Accent). That is right for its monochrome lucide glyphs, but the Linkhive logo is full-colour artwork: a tint multiplied into the logo's own amber background turns the whole icon muddy orange and the white bee all but disappears. Restore the logo's true colours on every ImageLabel Airflow renders it into (topbar logo, loading mark, open button) and keep it that way if Airflow re-tints it on a theme change. |
-| 1296 | `for _, d in ipairs({0.4, 1.5, 3.0}) do` | the loading overlay and open button can be built a beat later |
-| 1357 | `lib._finalized = false` | a fresh window starts a fresh (deferred) build |
+| 810 | `if afWin then` | Airflow paints every icon with the theme accent (ImageColor3 = Accent). That is right for its monochrome lucide glyphs, but the Linkhive logo is full-colour artwork: a tint multiplied into the logo's own amber background turns the whole icon muddy orange and the white bee all but disappears. Restore the logo's true colours on every ImageLabel Airflow renders it into (topbar logo, loading mark, open button) and keep it that way if Airflow re-tints it on a theme change. |
+| 842 | `for _, d in ipairs({0.4, 1.5, 3.0}) do` | the loading overlay and open button can be built a beat later |
+| 903 | `lib._finalized = false` | a fresh window starts a fresh (deferred) build |
 
-### config sharing + dock (unchanged behaviour, rebuilt on the new API)
+### config sharing + dock — dock now in `ui/Linkhive_Dock.luau`
+
+The floating Speed / Lock dock moved out of the hub. The hub keeps `lib.UIConfig`
+(`store` / `setStored` / `pathKey`) so the dock and the Steal Panel persist their
+values under the same keys as before.
 
 ## Globals, services and remote bindings
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 1491 | `for _, sec in ipairs(airflowSections) do pcall(function() sec:_afBuild() end) end` | flush every Airflow section in creation order so each heading is followed by its own controls (see airflowSections above) |
-| 1545 | `local function find(name)` | two remote names in the reference source are damaged ("...Finishaide"): fall back to the remote of the same family whose name has "Finish" |
+| 765 | `if lib._finalized then sec:_afBuild() end` | flush a section the moment it is created if Finalize already ran, otherwise defer it (see airflowSections above) |
+| 1032 | `local function find(name)` | two remote names in the reference source are damaged ("...Finishaide"): fall back to the remote of the same family whose name has "Finish" |
 
 ## Delivery engine — modes, safe carry, analyzer and tuning
 
@@ -205,28 +275,57 @@ Airflow has no collapsible group, so a section is built at Finalize as a heading
 | 9521 | `if sc.Teleport and not saeApi.AntiGuard.Enabled then` | Instant TP without Anti Guard: nothing to wait for, so hop faster and trust the direct margin more |
 | 9627 | `if saeApi.SafeCarry.Teleport and saeApi.SafeCarry.TpFpsCap ~= false then` | Instant TP: the 60 / 30 FPS battle from the very start of the steal, released when the steal is over |
 
-## Steal Panel UI (Moon window)
+## Steal Panel UI (Moon window) — now in `ui/Linkhive_StealPanel.luau`
+
+The whole panel moved into its own module: the chrome, the pinned toolbar, the hero
+card, the mode chips, the trip strip and the `ensureStealPanel` driver. **The line
+numbers in this section are lines of `Linkhive_StealPanel.luau`.** The hub keeps only
+`lib.stealPanelCtx` and the `lib.LoadUI("StealPanel", …)` call.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 24114 | `local UC = LinkhiveLib.UI.C` | Same control language as the main window's Airflow widgets: idle controls sit on the pale cream surface with dark text, an active control flips to the dark-amber accent with cream text, and Cancel keeps the semantic red on the same bright chrome. Nothing here is allowed to go black or purple. |
-| 24828 | `local function mkBtn(parent, text, size, pos, anchor, style)` | Moon-style gradient pill button (same wrapper shape as the reference: Button/Gradient/Stroke/Label) with press feedback and a pulse played whenever its style changes (activation animation) |
-| 25278 | `local function buildStealPanel()` | Steal Panel built on the same Moon window + widgets as the Events window |
-| 25292 | `local page = tab.page` | pinned toolbar: the three things used all the time |
-| 25302 | `local hero = Instance.new("Frame")` | hero card: picture of the strongest egg on the field right now |
-| 25370 | `local modeBadge = Instance.new("Frame")` | small guide badge: shows the current mode and says it is edited with the Mode button next to it |
-| 25405 | `local helpButton = mkBtn(bar, "?", UDim2.fromOffset(24, 22), UDim2.new(1, -32, 0, 35)...` | "?" stays available for everyone and opens a short explanation of the delivery system |
-| 25490 | `local branch = nil` | Mode opens a small card of option chips: "Deliver" (how the egg gets home) and "Go" (how you reach it) |
-| 25605 | `local strip = Instance.new("Frame")` | trip strip: what the delivery is doing right now |
-| 25932 | `task.spawn(function()` | the panel only works while it is open; a closed panel costs nothing |
+| 389 | `local UC = ui.C` | Same control language as the main window's Airflow widgets: idle controls sit on the pale cream surface with dark text, an active control flips to the dark-amber accent with cream text, and Cancel keeps the semantic red on the same bright chrome. Nothing here is allowed to go black or purple. |
+| 1103 | `local function mkBtn(parent, text, size, pos, anchor, style)` | Moon-style gradient pill button (same wrapper shape as the reference: Button/Gradient/Stroke/Label) with press feedback and a pulse played whenever its style changes (activation animation) |
+| 1553 | `local function buildStealPanel()` | Steal Panel built on the same Moon window + widgets as the Events window |
+| 1567 | `local page = tab.page` | pinned toolbar: the three things used all the time |
+| 1577 | `local hero = Instance.new("Frame")` | hero card: picture of the strongest egg on the field right now |
+| 1645 | `local modeBadge = Instance.new("Frame")` | small guide badge: shows the current mode and says it is edited with the Mode button next to it |
+| — | `local helpButton = mkBtn(bar, "?", UDim2.fromOffset(24, 22), UDim2.new(1, -32, 0, 35)...` | "?" stays available for everyone and opens a short explanation of the delivery system |
+| 1765 | `local branch = nil` | Mode opens a small card of option chips: "Deliver" (how the egg gets home) and "Go" (how you reach it) |
+| 1880 | `local strip = Instance.new("Frame")` | trip strip: what the delivery is doing right now |
+| 1995 | `local speed = tab:CreateSection({ Name = "Speed", Expanded = false })` | the panel's only compat section, and the reason the module's compat layer is slider-only: it drops sliders in and nothing else |
+| — | `task.spawn(function()` | the panel only works while it is open; a closed panel costs nothing |
+
+## ESP world tags — now in `ui/Linkhive_ESP.luau`
+
+The whole ESP `do` block moved into its own module: the `espModule` primitives plus
+the per-frame driver that billboards eggs, guards, players and lost parts. The hub
+still owns the table (`espModule = { … }` at line 20985) and reads
+`espModule.ReadToggle` / `espModule.Sequence` back off it, which is why the module
+only *fills members* and never returns a replacement table.
+
+| Line | Code anchor | Note |
+| ---: | --- | --- |
+| 175 | `espModule.CreateTag = function(parent, maxDistance)` | one BillboardGui + frame per tracked object |
+| 325 | `espModule.WatchGuards = function(guardEventCallback)` | re-scans the guard containers and re-tags as they respawn |
+| 540 | `paletteForCategory = function(assetCategory)` | per-category colour, cached in `paletteCache` |
+| 613 | `local applyTagSize, requestTagUpdate, resizeAllTags, espControls, normalizeInfoSet` | the tag sizing / visibility plumbing shared by every tag kind |
 
 ## Anti-Guard floating window and guard hooks
 
+The window itself moved into `ui/Linkhive_AntiGuard.luau`; the guard *logic* — the
+carry watch, the disguise, the options, `antiGuard.Fire` — stayed in the hub. Lines
+marked *(hub)* are `LH_SourcesHub.lua`; the rest are the module.
+
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 29890 | `colorPalette = {` | Anti-Guard floating window. Same bright yellow scheme as the main window -- the card is the logo yellow, the text is dark, and the accents are dark amber. |
-| 30056 | `createInstance("ImageLabel", Frame3, {` | Linkhive logo |
-| 30515 | `if not arg or not currentCamera or carryState.Disguise or not saeApi.SafeCarry.Teleport then` | the camera lock of Anti Guard only exists in Instant TP |
-| 30729 | `if saeApi.SafeCarry.LineDrop then` | Instant TP / Delivery Stop: Anti Guard stops in front of the line and stays there (no return to the start), then the delivery takes over from there |
-| 30767 | `if saeApi.SafeCarry.Teleport and type(optionsCopy.Steps) == "table" then` | Instant TP: the guard run is squeezed to half the time so the guard has no time to hit us |
-| 31087 | `antiGuard.Fire = function()` | lets the delivery start the guard run again at every stop on the way home |
+| 25006 *(hub)* | `colorPalette = {` | Anti-Guard floating window. Same bright yellow scheme as the main window -- the card is the logo yellow, the text is dark, and the accents are dark amber. Kept in the hub and handed over as `ctx.colorPalette`, because the theme hook mutates it in place. |
+| 150 | `createInstance("ImageLabel", Frame3, {` | Linkhive logo |
+| 268 | `setFlashRequest = function(flashColor, flashHold)` | one-shot flash on the border; the module hands it back so the hub's carry watch can signal good / bad / work |
+| 447 | `local function repositionPanel()` | keeps the pill clear of the hotbar / backpack by measuring the tracked PlayerGui objects |
+| 497 | `local function renderAntiGuard(deltaTime)` | per-frame driver; its connection goes into the shared `guardConnections` sink |
+| 523 | `antiGuard.ShowPanel = function(panelShown)` | the hub's "Anti Guard Panel" toggle drives this |
+| 25185 *(hub)* | `if not disguiseCharacter or not currentCamera or carryState.Disguise or not saeApi.SafeCarry.Teleport then` | the camera lock of Anti Guard only exists in Instant TP |
+| 8876 *(hub)* | `if saeApi.SafeCarry.LineDrop then` | Instant TP / Delivery Stop: Anti Guard stops in front of the line and stays there (no return to the start), then the delivery takes over from there |
+| — *(hub)* | `if saeApi.SafeCarry.Teleport and type(optionsCopy.Steps) == "table" then` | Instant TP: the guard run is squeezed to half the time so the guard has no time to hit us |
+| 25757 *(hub)* | `antiGuard.Fire = function()` | lets the delivery start the guard run again at every stop on the way home |
