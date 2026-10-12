@@ -27,6 +27,12 @@
 	Returns { Render, SetFlash, ScreenGui, Frame, Frame2, Tween }.
 	The hub rebinds `setFlashRequest` and `ScreenGui` from this table so the
 	carry-watch logic below it keeps working unchanged.
+
+	----------------------------------------------------------------------
+	SOURCE OF TRUTH for this surface. Edit UI behaviour HERE, never in
+	LH_SourcesHub.lua (the hub keeps no UI body). After editing, keep the
+	hub ctx (LH_SourcesHub.lua), LH_SourcesHub.comments.md and AGENTS.md in
+	sync, then re-verify with luau-compile + the adapter smoke test.
 ]]
 
 return function(ctx)

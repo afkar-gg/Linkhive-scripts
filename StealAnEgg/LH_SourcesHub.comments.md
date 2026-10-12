@@ -13,6 +13,66 @@ order of the script.
 > section) deleted ~4,800 lines from the hub, so line numbers after roughly
 > `21000` in the engine sections have shifted. Search by the *code anchor* text.
 
+## Source of truth — read before touching any UI
+
+The hub builds **no** interface of its own any more. Every hand-made surface was
+extracted into six standalone modules; the hub only *fetches and loads* them. The
+canonical, editable source for all of that code is:
+
+```
+1linkhive/StealAnEgg/ui/
+├── Linkhive_UI.luau           (240 lines)   palette `C` + drawing primitives
+├── Linkhive_Overlays.luau     (161 lines)   Notify / Banner / RiskBadge / Splash
+├── Linkhive_Dock.luau         (107 lines)   floating Speed / Lock dock
+├── Linkhive_StealPanel.luau   (2,279 lines) Steal Panel tool window + compat chrome
+├── Linkhive_AntiGuard.luau    (547 lines)   Anti-Guard floating pill
+└── Linkhive_ESP.luau          (2,464 lines) espModule primitives + world tags
+```
+
+`LH_SourcesHub.lua` names them and loads them; it never contains their bodies:
+
+| Hub symbol | Line | Role |
+| --- | ---: | --- |
+| `LH_UI_BASE` | 205 | raw-URL prefix the modules are fetched from — **currently a placeholder (`REPLACE-ME`); it must be repointed at the real UI repo** |
+| `LH_UI_FILES` | 206 | module name → file name (the six files above) |
+| `LH_UI_CACHE_PREFIX` | 214 | disk-cache key prefix (`Linkhive_UI_`) |
+| `fetchRemoteModule` | 219 | `HttpGet → disk cache → loadstring → call` |
+| `loadUI(name, ctx)` | 244 | memoised; exposed as `lib.LoadUI`; returns `nil` + warns on failure |
+
+Load sites: `loadUI("UI", uiCtx)` L284 · `loadUI("Overlays", …)` L318 ·
+`loadUI("Dock", …)` L966 · `lib.LoadUI("StealPanel", …)` L777 & L21116 ·
+`lib.LoadUI("ESP", …)` L21103 · `lib.LoadUI("AntiGuard", …)` L25097.
+
+### Rules for every AI agent / assistant
+
+1. **`ui/*.luau` is the single source of truth for UI.** Do not re-inline a surface
+   back into `LH_SourcesHub.lua`, and do not "fix" a UI bug only inside the hub — the
+   hub has no UI body left to fix.
+2. **Edit the module, then keep every reference consistent and up to date.** A UI
+   change is not finished until all of these agree:
+   - the module file in `ui/`;
+   - its ctx contract (the header block lists every `ctx.*` key it reads);
+   - the hub call site that builds that ctx (`uiCtx` L274, `espCtx` L21082,
+     `stealPanelCtx` L21107, `antiGuardUiCtx` L25074, and the inline Overlays / Dock ctxs);
+   - this document (the *UI modules* table, the per-surface sections, the line anchors);
+   - `AGENTS.md` when the change alters an architecture-level fact.
+3. **Renaming or adding a module is a three-point edit:** the file in `ui/`, the
+   `LH_UI_FILES` entry (L206), and the matching `loadUI(...)` call site.
+4. **Every module stays `return function(ctx) -> table`.** All outer-scope
+   dependencies are injected through `ctx`; a module must never reference a hub local
+   by name — it runs in a different chunk and cannot see them.
+5. **Preserve the `--!mv:omit` directives** on extracted functions — dropping one
+   re-obfuscates code that must stay plaintext. The directive must sit directly above
+   a `local function` / `function name()`; never on an assignment whose right-hand side
+   is an anonymous function, and never on a colon-method (`function T:M()`), because the
+   plaintext emission loses the implicit `self`.
+6. **Keep the two palettes in sync.** The `C` table (now in `Linkhive_UI.luau`) and the
+   Airflow theme table in the hub (L173) describe the same "Beeswarm" scheme in two
+   vocabularies; a colour change has to land in both.
+7. **Re-verify after any edit:** `luau-compile --binary` (exit 0) on the edited module
+   *and* on `LH_SourcesHub.lua`, then regenerate + run the adapter smoke test
+   (`tests/gen_adapter_smoke.py` → `tests/adapter_smoke.luau`).
+
 ## UI modules — every hand-built surface is fetched remotely
 
 The hub no longer builds any of its own interface. Each surface is its own file in
@@ -51,6 +111,8 @@ few values the logic still reads. Contracts worth remembering:
 
 ## Contents
 
+- [Source of truth — read before touching any UI](#source-of-truth--read-before-touching-any-ui)
+- [UI modules — every hand-built surface is fetched remotely](#ui-modules--every-hand-built-surface-is-fetched-remotely)
 - [Header, anti-tamper and loader](#header-antitamper-and-loader)
 - [UI adapter — the Airflow bridge](#ui-adapter--the-airflow-bridge)
 - [Globals, services and remote bindings](#globals-services-and-remote-bindings)

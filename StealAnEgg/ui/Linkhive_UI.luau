@@ -16,6 +16,12 @@
 
 	Returns the palette `C` and the primitives, so the hub can hand the same
 	table to every other UI module and keep `LinkhiveLib.UI` shaped as before.
+
+	----------------------------------------------------------------------
+	SOURCE OF TRUTH for this surface. Edit UI behaviour HERE, never in
+	LH_SourcesHub.lua (the hub keeps no UI body). After editing, keep the
+	hub ctx (LH_SourcesHub.lua), LH_SourcesHub.comments.md and AGENTS.md in
+	sync, then re-verify with luau-compile + the adapter smoke test.
 ]]
 
 return function(ctx)

@@ -12,6 +12,35 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 
 ---
 
+## UI source of truth (remote-fetched modules)
+
+`LH_SourcesHub.lua` builds **no** UI of its own. Every hand-made interface surface was extracted into a standalone module and is fetched at runtime (`HttpGet → disk cache → loadstring → call`), exactly like Airflow-UI's `Source.luau`. The canonical, editable source is:
+
+```
+1linkhive/StealAnEgg/ui/
+├── Linkhive_UI.luau           palette `C` + drawing primitives
+├── Linkhive_Overlays.luau     Notify / Banner / RiskBadge / Splash
+├── Linkhive_Dock.luau         floating Speed / Lock dock
+├── Linkhive_StealPanel.luau   Steal Panel tool window + compat chrome
+├── Linkhive_AntiGuard.luau    Anti-Guard floating pill
+└── Linkhive_ESP.luau          espModule primitives + world tags
+```
+
+The hub only *names and loads* them, via `LH_UI_BASE` + `LH_UI_FILES` (near the top of `LH_SourcesHub.lua`, ~L205) and `lib.LoadUI(name, ctx)`. **`LH_UI_BASE` is still a placeholder (`REPLACE-ME`)** — it must be repointed at the real UI repo and the six files pushed there before the modules load in-game; until then `lib.LoadUI` returns `nil`, warns, and the hub falls back to stubs.
+
+**Every AI agent / assistant must treat `ui/*.luau` as the source of truth and keep all references in sync.** When you change a UI behaviour:
+
+1. Edit the module file in `ui/` — never re-inline UI into `LH_SourcesHub.lua`, and never "fix" a UI bug only inside the hub (it has no UI body left).
+2. Keep the module's `ctx` contract, the hub call site that builds its ctx (`uiCtx`, `espCtx`, `stealPanelCtx`, `antiGuardUiCtx`, the Overlays / Dock ctxs), this file, and `LH_SourcesHub.comments.md` all consistent.
+3. Adding or renaming a module is a three-point edit: the file in `ui/`, the `LH_UI_FILES` entry, and the matching `loadUI(...)` call site.
+4. Every module stays `return function(ctx) -> table`; dependencies arrive only through `ctx` (a module runs in a different chunk and cannot see hub locals).
+5. Preserve the `--!mv:omit` directives on extracted functions.
+6. Re-verify with `luau-compile --binary` (exit 0) on the module and on `LH_SourcesHub.lua`, plus the adapter smoke test.
+
+Full details, per-module contracts and line anchors live in [`LH_SourcesHub.comments.md`](file:///c:/Users/Ren/AppData/Local/Potassium/scripts/1linkhive/StealAnEgg/LH_SourcesHub.comments.md) (see its *Source of truth* and *UI modules* sections).
+
+---
+
 ## Game Information
 
 - **Place Name:** Steal An Egg
