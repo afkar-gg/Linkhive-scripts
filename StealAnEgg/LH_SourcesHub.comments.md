@@ -46,8 +46,8 @@ to `lhui` (see rule 8).
 | `loadUI(name, ctx)` | 244 | memoised; exposed as `lib.LoadUI`; returns `nil` + warns on failure |
 
 Load sites: `loadUI("UI", uiCtx)` L284 · `loadUI("Overlays", …)` L318 ·
-`loadUI("Dock", …)` L966 · `lib.LoadUI("StealPanel", …)` L777 & L21116 ·
-`lib.LoadUI("ESP", …)` L21103 · `lib.LoadUI("AntiGuard", …)` L25097.
+`loadUI("Dock", …)` L974 · `lib.LoadUI("StealPanel", …)` L785 & L21132 ·
+`lib.LoadUI("ESP", …)` L21119 · `lib.LoadUI("AntiGuard", …)` L25113.
 
 ### Rules for every AI agent / assistant
 
@@ -58,8 +58,8 @@ Load sites: `loadUI("UI", uiCtx)` L284 · `loadUI("Overlays", …)` L318 ·
    change is not finished until all of these agree:
    - the module file in `ui/`;
    - its ctx contract (the header block lists every `ctx.*` key it reads);
-   - the hub call site that builds that ctx (`uiCtx` L274, `espCtx` L21082,
-     `stealPanelCtx` L21107, `antiGuardUiCtx` L25074, and the inline Overlays / Dock ctxs);
+   - the hub call site that builds that ctx (`uiCtx` L274, `espCtx` L21098,
+     `stealPanelCtx` L21123, `antiGuardUiCtx` L25090, and the inline Overlays / Dock ctxs);
    - this document (the *UI modules* table, the per-surface sections, the line anchors);
    - `AGENTS.md` when the change alters an architecture-level fact.
 3. **Renaming or adding a module is a three-point edit:** the file in `ui/`, the
@@ -236,10 +236,10 @@ every call site is unchanged.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 359 | `local airflowSections = {}` | The hub creates its sections up front but fills them in whatever order the logic happens to run (e.g. "Dr Scramble" is declared first yet its controls are built last). The original library gave every section its own frame, so that never mattered; Airflow appends by creation order, so building eagerly would detach controls from their heading. Every Airflow control is therefore queued on its section and flushed at Finalize, section by section. |
-| 379 | `h._wantVisible = h._wantVisible ~= false` | an element shows only when its section is open AND its SubOf parent is on |
+| 364 | `local airflowSections = {}` | The hub creates its sections up front but fills them in whatever order the logic happens to run (e.g. "Dr Scramble" is declared first yet its controls are built last). The original library gave every section its own frame, so that never mattered; Airflow appends by creation order, so building eagerly would detach controls from their heading. Every Airflow control is therefore queued on its section and flushed at Finalize, section by section. |
+| 384 | `h._wantVisible = h._wantVisible ~= false` | an element shows only when its section is open AND its SubOf parent is on |
 | — | `local function compatRow(section, cfg, height)` | (now in `Linkhive_UI.luau`) the hand-drawn row the tool panels use. The hub's own `Section:Create*` are Airflow-only now, so nothing in the hub calls it any more. |
-| 425 | `h._controller = {GetValue = function() return value end}` | The hub reads toggle state through saeApi.Toggle / espModule.ReadToggle, which look at `_controller.GetValue` FIRST and return `false` (a boolean, so it short-circuits) when the controller is missing. Without this the whole Auto Steal / treadmill / place-egg logic believes every toggle is off. |
+| 430 | `h._controller = {GetValue = function() return value end}` | The hub reads toggle state through saeApi.Toggle / espModule.ReadToggle, which look at `_controller.GetValue` FIRST and return `false` (a boolean, so it short-circuits) when the controller is missing. Without this the whole Auto Steal / treadmill / place-egg logic believes every toggle is off. |
 
 ### tabs / sections
 
@@ -247,20 +247,31 @@ Airflow has no collapsible group, so a section is built at Finalize as a heading
 
 The old hand-drawn fallback (`mode == "compat"`) was removed from the hub: every `Section:Create*` method now bails out with `if not self.afTab then return end`, and the only surviving compat layer is the slider-only one inside `Linkhive_StealPanel.luau`.
 
+**Build pacing.** `lib:Finalize` no longer flushes every queued control in a single
+frame. `Section:_afBuild(onStep)` runs its queue one entry at a time and calls
+`onStep` after each; Finalize passes a `stepYield` that does
+`task.wait(UI_BUILD_DELAY)` (`UI_BUILD_DELAY = 0.01`, L362). With ~116 controls that
+spreads the build over ~116 frames instead of one long hitch — same UI, just streamed.
+The delay is deliberately far below RideAPet/LH.lua's `0.08` because this hub has many
+more controls; `0.01` is already one frame, so raise it for a gentler build and lower
+it (or `0`) to make loading snappier. `onStep` is only supplied by Finalize — the
+post-finalize `Tab:CreateSection` path calls `_afBuild()` with no argument and stays
+synchronous.
+
 ### tool windows (the Steal Panel) — now in `ui/Linkhive_StealPanel.luau`
 
 The floating panel and its chrome moved out of the hub. `lib.NewToolWindow` is a thin
 delegate that forwards to the module through `lib.stealPanelCtx`, which the hub
-publishes at line 21107 once its own locals exist (the ctx needs `saeApi`,
+publishes at line 21123 once its own locals exist (the ctx needs `saeApi`,
 `espModule`, `stealPriority`, … so it cannot be built any earlier).
 
 ### window API
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 810 | `if afWin then` | Airflow paints every icon with the theme accent (ImageColor3 = Accent). That is right for its monochrome lucide glyphs, but the Linkhive logo is full-colour artwork: a tint multiplied into the logo's own amber background turns the whole icon muddy orange and the white bee all but disappears. Restore the logo's true colours on every ImageLabel Airflow renders it into (topbar logo, loading mark, open button) and keep it that way if Airflow re-tints it on a theme change. |
-| 842 | `for _, d in ipairs({0.4, 1.5, 3.0}) do` | the loading overlay and open button can be built a beat later |
-| 903 | `lib._finalized = false` | a fresh window starts a fresh (deferred) build |
+| 818 | `if afWin then` | Airflow paints every icon with the theme accent (ImageColor3 = Accent). That is right for its monochrome lucide glyphs, but the Linkhive logo is full-colour artwork: a tint multiplied into the logo's own amber background turns the whole icon muddy orange and the white bee all but disappears. Restore the logo's true colours on every ImageLabel Airflow renders it into (topbar logo, loading mark, open button) and keep it that way if Airflow re-tints it on a theme change. |
+| 850 | `for _, d in ipairs({0.4, 1.5, 3.0}) do` | the loading overlay and open button can be built a beat later |
+| 911 | `lib._finalized = false` | a fresh window starts a fresh (deferred) build |
 
 ### config sharing + dock — dock now in `ui/Linkhive_Dock.luau`
 

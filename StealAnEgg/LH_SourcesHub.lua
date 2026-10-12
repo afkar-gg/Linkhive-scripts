@@ -356,6 +356,11 @@ do
 	local fireAtFinalize = {}
 	local EVENT_SECTIONS = {["Dr Scramble Lab & Mech"] = true}
 
+	-- Delay between each queued Airflow control build during Finalize, so the
+	-- ~116 toggles/buttons/dropdowns stream in across frames instead of one long
+	-- blocking frame. Much lower than RideAPet/LH.lua's 0.08 -- tune here.
+	local UI_BUILD_DELAY = 0.01
+
 	local airflowSections = {}
 
 	local function pathKey(section, name)
@@ -727,7 +732,7 @@ do
 			pcall(function() self._afHeading:Set(mark .. tostring(self.name)) end)
 		end
 	end
-	function Section:_afBuild()
+	function Section:_afBuild(onStep)
 		if self._afBuilt then return end
 		self._afBuilt = true
 		local af
@@ -744,7 +749,10 @@ do
 		end
 		local queue = self._afQueue
 		self._afQueue = nil
-		for _, fn in ipairs(queue or {}) do pcall(fn) end
+		for _, fn in ipairs(queue or {}) do
+			pcall(fn)
+			if onStep then onStep() end
+		end
 		self:_afSetOpen(self._afOpen)
 	end
 	local Tab = {}
@@ -975,7 +983,15 @@ do
 	function lib:Finalize(cfg)
 		local main = lib.mainWindow
 		buildConfigTab()
-		for _, sec in ipairs(airflowSections) do pcall(function() sec:_afBuild() end) end
+		-- Stream the queued Airflow controls in one at a time, yielding
+		-- UI_BUILD_DELAY between each build so the interface no longer
+		-- constructs every toggle/button/dropdown in a single blocking frame.
+		local function stepYield()
+			if UI_BUILD_DELAY > 0 then task.wait(UI_BUILD_DELAY) end
+		end
+		for _, sec in ipairs(airflowSections) do
+			pcall(function() sec:_afBuild(stepYield) end)
+		end
 		lib._finalized = true
 		if main then
 			main:Select((cfg and cfg.MainTab and cfg.MainTab.name) or main.order[1])
