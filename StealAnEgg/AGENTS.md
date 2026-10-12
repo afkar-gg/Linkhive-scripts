@@ -42,6 +42,40 @@ Full details, per-module contracts and line anchors live in [`LH_SourcesHub.comm
 
 ---
 
+## MoonVeil VM policy (`fox` vs `skid`)
+
+`LH_SourcesHub.lua` is compiled with MoonVeil at the project default, which is the
+heavy **`fox`** VM. Only the code that *is* the product keeps `fox`; everything else
+carries an explicit `--!mv:vm skid` comment directive and is virtualised by the
+lighter `skid` architecture. `skid` is still protected — `fox` is just stronger.
+
+- **`fox` (no directive):** the delivery engine (analyzer, tuning, hop pacing, line
+  drop, carry plan), the Instant-TP engine and steal loop, the remote-protocol layer
+  (`invokeRemote` / `onRemote` / `dispatch*`), the Dr Scramble / secret cave /
+  drone-hunt / lab trade-in family, the anticheat bypass (anti-AFK, teleport-upvalue
+  patching, invisibility rig, anti-ragdoll, trap disabling, prompt watcher,
+  guard-wall navigation, aura combat), and the Anti-Guard carry profiles + disguise.
+- **`skid`:** the Airflow adapter, config / persistence, formatting helpers,
+  save-data accessors, place / hatch / equip / sell / fuse / favorite automation,
+  treadmill, auto-buy workers, server hop, optimizer, overlay, and card rendering.
+
+Rules:
+
+1. A directive must sit **directly above** a `local function NAME(` / `function NAME(`
+   declaration. It cannot attach to `x = function(...)`, and it must **never** go
+   above a colon method (`function T:M()`) — the plaintext emission loses `self`.
+   Functions declared as anonymous assignments therefore stay on `fox`.
+2. Do not blanket-add `fox` back, and do not delete the `skid` directives: the
+   split is deliberate.
+3. The pass is reproducible — `python random/mv_skid_pass.py apply` (dry-run first)
+   re-derives the directives from the `FOX` line set at the top of that script;
+   `python random/mv_skid_comments.py apply` re-resolves `LH_SourcesHub.comments.md`'s
+   line anchors afterwards (inserting lines shifts them).
+4. The six `ui/*.luau` modules stay on `--!mv:omit` (plaintext) on purpose — they are
+   UI/hot-loop code. Preserve those directives.
+
+---
+
 ## Game Information
 
 - **Place Name:** Steal An Egg
