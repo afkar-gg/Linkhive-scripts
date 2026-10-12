@@ -87,8 +87,8 @@ to `lhui` (see rule 8).
 | `loadUI(name, ctx)` | 248 | memoised; exposed as `lib.LoadUI`; returns `nil` + warns on failure |
 
 Load sites: `loadUI("UI", uiCtx)` L288 · `loadUI("Overlays", …)` L322 ·
-`loadUI("Dock", …)` L994 · `lib.LoadUI("StealPanel", …)` L797 & L21304 ·
-`lib.LoadUI("ESP", …)` L21291 · `lib.LoadUI("AntiGuard", …)` L25365.
+`loadUI("Dock", …)` L994 · `lib.LoadUI("StealPanel", …)` L797 & L21716 ·
+`lib.LoadUI("ESP", …)` L21703 · `lib.LoadUI("AntiGuard", …)` L25777.
 
 ### Rules for every AI agent / assistant
 
@@ -99,8 +99,8 @@ Load sites: `loadUI("UI", uiCtx)` L288 · `loadUI("Overlays", …)` L322 ·
    change is not finished until all of these agree:
    - the module file in `ui/`;
    - its ctx contract (the header block lists every `ctx.*` key it reads);
-   - the hub call site that builds that ctx (`uiCtx` L278, `espCtx` L21270,
-     `stealPanelCtx` L21303, `antiGuardUiCtx` L25342, and the inline Overlays / Dock ctxs);
+   - the hub call site that builds that ctx (`uiCtx` L278, `espCtx` L21682,
+     `stealPanelCtx` L21715, `antiGuardUiCtx` L25754, and the inline Overlays / Dock ctxs);
    - this document (the *UI modules* table, the per-surface sections, the line anchors);
    - `AGENTS.md` when the change alters an architecture-level fact.
 3. **Renaming or adding a module is a three-point edit:** the file in `ui/`, the
@@ -304,7 +304,7 @@ synchronous.
 
 The floating panel and its chrome moved out of the hub. `lib.NewToolWindow` is a thin
 delegate that forwards to the module through `lib.stealPanelCtx`, which the hub
-publishes at line 21303 once its own locals exist (the ctx needs `saeApi`,
+publishes at line 21715 once its own locals exist (the ctx needs `saeApi`,
 `espModule`, `stealPriority`, … so it cannot be built any earlier).
 
 ### window API
@@ -332,73 +332,81 @@ values under the same keys as before.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 3613 | `saeApi.GoMethod = {` | three delivery modes. The mode is the only switch for the hops: Instant TP hops home the moment the egg is in hand, Delivery Stop does the same with stops on the way, Normal walks (Anti Guard is its own option). Go Method: how the character reaches the egg (Fly = the hub's tween above the ground, Run = on the ground) |
+| 3613 | `saeApi.GoMethod = {` | four delivery modes. The mode is the only switch for the hops: Instant TP hops home the moment the egg is in hand, Delivery Stop does the same with stops on the way, Normal walks (Anti Guard is its own option), and Instant Steal ignores the SafeCarry plan completely and runs the standalone route documented under *Instant-TP engine* below (decoy, run to the egg, instantTP home, treadmill). Go Method: how the character reaches the egg (Fly = the hub's tween above the ground, Run = on the ground) |
 | 3634 | `saeApi.SafeCarry.Cap = function(ratio)` | one speed ceiling for the whole delivery, in every mode: 115% (hop distance is not a speed and keeps its own ratio) |
-| 3770 | `saeApi.PostClone = function()` | clone left where the egg was taken (client side, removed when the delivery ends) |
-| 3801 | `saeApi.ClearClones = function()` | removes every client-side copy of the player (Anti Guard's copy and the one left at the egg) |
-| 3819 | `saeApi.SafeCarry.CarryFps = 35` | FPS dip while the delivery is running (restores the FPS Cap slider value afterwards) |
-| 3830 | `cap.Gen = (cap.Gen or 0) + 1` | 60 / 30 FPS battle: the cap keeps flipping between the two values while it is on |
-| 3871 | `LinkhiveLib.OnRefFps = function(ref)` | screen-aware default: 35 FPS on a 60 FPS screen, 70 on 120, and so on (only while the slider is untouched) |
-| 3886 | `do` | ===== analyzer: records every delivery and copies a report to the clipboard ===== |
-| 3945 | `A.GuardObjects = function()` | guards can live in several containers: look in all of them |
-| 4205 | `A.Queues = { report = { Parts = {}, Next = 1, N = 4 }, scan = { Parts = {}, Next = 1,...` | reports are sent in 4 parts: each press copies the next one and says which it is two separate queues: the delivery report and the game scan never overwrite each other |
-| 4213 | `text = string.gsub(text, "[^\n\32-\126]", "?")` | plain ASCII only (a cut in the middle of a multi-byte character makes setclipboard fail), parts are cut on line boundaries |
-| 4283 | `local function hook(name, fn)` | server signals: everything that can explain a cancelled delivery |
-| 4339 | `saeApi.MethodStats = {}` | ===== delivery tuning: the hop pacing and the walk speed go back a step after every server rejection and ===== return to their defaults after clean deliveries ===== |
-| 4402 | `if saeApi.AntiGuard.Enabled and not saeApi.MethodApplying and saeApi.Method and saeApi.Method...` | Anti Guard only runs in Normal mode: while Instant TP / Delivery Stop is selected it switches itself back off |
-| 6275 | `if saeApi.SafeCarry.Teleport then` | Instant TP: also send the take request itself, both ways at once |
-| 6699 | `local runHeight = (str3 == "safe" and safeCarry.Teleport) and 0 or safeCarry.RunHeight` | Instant TP only: the way back from the base side is always on the ground, in run |
-| 7057 | `saeApi.SafeCarry.Regrab = function(arg, uid, force)` | Instant TP without Anti Guard: the server let go of the egg on the way. Take it straight back, teleporting onto it when it is far and running to it when it is close |
-| 7223 | `local crossCheckpoint = Vector3.new(x - 7, lineDropHome.Y, lineLaneZ)` | same arrival as Normal mode: first the checkpoint 7 studs past the line, then the base |
-| 7232 | `if lineDropRoot.Position.X < x - 2 then` | Anti Guard already put us in the safe zone (past the line): do not jump back in front of it |
-| 7294 | `if safeCarry.Teleport and landRoot.Position.X <= vector.X + 1 and landRoot.Position.Y...` | Instant TP: never jump backwards, if we are already closer to the line than the landing spot, stay |
-| 7328 | `pcall(saeApi.PostClone)` | a clone stays where the egg was taken, the lag starts here |
-| 7367 | `local checkRoot = saeApi.Root()` | failure detection: the server pulled us back (Relocate) or the body is far behind the hop target |
-| 7433 | `pcall(function()` | go down to the ground, drop the egg, take it back, climb back to the lane |
-| 7487 | `local held = 0` | nothing solid below (water / void): only a short pause, the egg is not dropped here |
-| 7552 | `saeApi.ClearClones()` | arrived in front of the line: no copy of us may stay behind |
-| 7576 | `if safeCarry.Teleport and not steal.Carrying then` | Instant TP: egg is down -> let go of everything (camera, clones, speed) and force the grab right away |
-| 7593 | `if not saeApi.AntiGuard.Enabled then` | no Anti Guard: egg is back in the hands, go straight to the safe zone (line checkpoint, then home) |
-| 7774 | `if safeCarry.Teleport and flag3 then` | Instant TP: if the server pulled us back while retaking the egg, go straight back to where it lies |
-| 7995 | `homeStepSpeed, homeStepLane = 1, 0` | Instant TP without Anti Guard: straight line at full carry speed, no human slow-downs or zigzag |
+| 3775 | `saeApi.PostClone = function()` | clone left where the egg was taken (client side, removed when the delivery ends) |
+| 3806 | `saeApi.ClearClones = function()` | removes every client-side copy of the player (Anti Guard's copy and the one left at the egg) |
+| 3824 | `saeApi.SafeCarry.CarryFps = 35` | FPS dip while the delivery is running (restores the FPS Cap slider value afterwards) |
+| 3835 | `cap.Gen = (cap.Gen or 0) + 1` | 60 / 30 FPS battle: the cap keeps flipping between the two values while it is on |
+| 3876 | `LinkhiveLib.OnRefFps = function(ref)` | screen-aware default: 35 FPS on a 60 FPS screen, 70 on 120, and so on (only while the slider is untouched) |
+| 3891 | `do` | ===== analyzer: records every delivery and copies a report to the clipboard ===== |
+| 3950 | `A.GuardObjects = function()` | guards can live in several containers: look in all of them |
+| 4210 | `A.Queues = { report = { Parts = {}, Next = 1, N = 4 }, scan = { Parts = {}, Next = 1,...` | reports are sent in 4 parts: each press copies the next one and says which it is two separate queues: the delivery report and the game scan never overwrite each other |
+| 4218 | `text = string.gsub(text, "[^\n\32-\126]", "?")` | plain ASCII only (a cut in the middle of a multi-byte character makes setclipboard fail), parts are cut on line boundaries |
+| 4288 | `local function hook(name, fn)` | server signals: everything that can explain a cancelled delivery |
+| 4344 | `saeApi.MethodStats = {}` | ===== delivery tuning: the hop pacing and the walk speed go back a step after every server rejection and ===== return to their defaults after clean deliveries ===== |
+| 4407 | `if saeApi.AntiGuard.Enabled and not saeApi.MethodApplying and saeApi.Method and saeApi.Method...` | Anti Guard only runs in Normal mode: selecting any other method (Instant TP / Delivery Stop / Instant Steal) switches it back off |
+| 6280 | `if saeApi.SafeCarry.Teleport then` | Instant TP: also send the take request itself, both ways at once |
+| 6704 | `local runHeight = (str3 == "safe" and safeCarry.Teleport) and 0 or safeCarry.RunHeight` | Instant TP only: the way back from the base side is always on the ground, in run |
+| 7062 | `saeApi.SafeCarry.Regrab = function(arg, uid, force)` | Instant TP without Anti Guard: the server let go of the egg on the way. Take it straight back, teleporting onto it when it is far and running to it when it is close |
+| 7228 | `local crossCheckpoint = Vector3.new(x - 7, lineDropHome.Y, lineLaneZ)` | same arrival as Normal mode: first the checkpoint 7 studs past the line, then the base |
+| 7237 | `if lineDropRoot.Position.X < x - 2 then` | Anti Guard already put us in the safe zone (past the line): do not jump back in front of it |
+| 7299 | `if safeCarry.Teleport and landRoot.Position.X <= vector.X + 1 and landRoot.Position.Y...` | Instant TP: never jump backwards, if we are already closer to the line than the landing spot, stay |
+| 7333 | `pcall(saeApi.PostClone)` | a clone stays where the egg was taken, the lag starts here |
+| 7372 | `local checkRoot = saeApi.Root()` | failure detection: the server pulled us back (Relocate) or the body is far behind the hop target |
+| 7438 | `pcall(function()` | go down to the ground, drop the egg, take it back, climb back to the lane |
+| 7492 | `local held = 0` | nothing solid below (water / void): only a short pause, the egg is not dropped here |
+| 7557 | `saeApi.ClearClones()` | arrived in front of the line: no copy of us may stay behind |
+| 7581 | `if safeCarry.Teleport and not steal.Carrying then` | Instant TP: egg is down -> let go of everything (camera, clones, speed) and force the grab right away |
+| 7598 | `if not saeApi.AntiGuard.Enabled then` | no Anti Guard: egg is back in the hands, go straight to the safe zone (line checkpoint, then home) |
+| 7779 | `if safeCarry.Teleport and flag3 then` | Instant TP: if the server pulled us back while retaking the egg, go straight back to where it lies |
+| 8000 | `homeStepSpeed, homeStepLane = 1, 0` | Instant TP without Anti Guard: straight line at full carry speed, no human slow-downs or zigzag |
 
 ## Instant-TP engine and the steal loop
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 8097 | `local InstantEngine = (function()` | Instant TP (the standalone's method, from the first hop to the safe zone). Used whenever Anti Guard is off; with Anti Guard on, the hub's own line-drop route below still runs. |
-| 8111 | `SpeedCap = 1.15,` | never above 115% of the walk speed |
-| 8112 | `HopRatio = 1.515,` | hop distance = walk speed * ratio (a distance, not a speed) |
-| 8114 | `HopGap = 0.06,` | seconds between two hops (learned: grows after a pull-back, shrinks after a clean hop) |
-| 8118 | `HopLift = 42,` | height of the hops above the start |
-| 8119 | `LandOffset = 14,` | landing spot in front of the line |
-| 8123 | `RegrabFar = 40,` | egg further than this: teleport onto it, otherwise run to it |
-| 8124 | `Height = 70,` | the safe-zone run starts above the base and comes down (same as the hub) |
-| 8160 | `pcall(function()` | the server pulling us back ("Relocate") is noted so the hop is simply repeated |
-| 8180 | `local function promptNear(position, radius)` | the prompt of the egg itself (nearest egg prompt to the egg's position), never one of another egg |
-| 8196 | `local function heldByMe(uid)` | the carried egg is welded to the character: used to catch a missed carry signal (same check as the hub) |
-| 8306 | `local stealClone = nil` | a still copy of the player stays where the egg was taken during the flight; removed on arrival |
-| 8383 | `local dangerCache, dangerAt = {}, 0` | portals / arenas / teleporters are walked around (same list as the hub) |
-| 8439 | `local function avoid(from, to)` | if the straight line crosses a danger zone, aim at the corner of it instead |
-| 8479 | `local function eggNow(uid, cache)` | current position of an egg lying in the world (cheap), with the snapshot as fallback |
-| 8499 | `local function grab(uid, timeout)` | take the egg that lies next to us (also used to take it back after the drop): follow it, fire its prompt and send the request |
-| 8576 | `local function carrySpeed(distance)` | safe zone: same route as the Normal mode: checkpoint 7 studs past the line, then the base. Speed = the hub's carry plan (never above 115% of the walk speed), the run starts above the base and comes down. |
-| 8579 | `local fast = base * 1.5` | SpeedRatio |
-| 8580 | `local excess = 5.5 * base` | ExcessSeconds |
-| 8601 | `local r = root()` | rise above the base first (no horizontal move), like the hub |
-| 8610 | `local start = root()` | the speed is planned once, at the start, from the distance still to go (the hub does the same) |
-| 8657 | `if state.Carrying and state.Delivered < started and not state.Cancel then` | still in the hands at home: put it down so the base takes it |
-| 8678 | `local hopStep = math.max(walkSpeed() * CFG.HopRatio, CFG.HopMin)` | hops towards the line; a pull-back repeats the same hop with a longer pause (the pause is learned) |
-| 8689 | `if not regrab(uid) then` | the server let go of the egg on the way: take it back right away |
-| 8728 | `status("Instant TP: landing next to the line")` | landing in front of the line |
-| 8732 | `if current and current.Position.X <= landing.X + 1 and current.Position.Y > landing.Y...` | never jump backwards: if we are already closer to the line than the landing spot, stay |
-| 8756 | `if state.Carrying and not state.Cancel then` | drop at the line, take it back |
-| 8784 | `releaseCamera()` | egg is down: let go of the camera and the copy, then take it back |
-| 8786 | `local ok = false` | straight to the safe zone |
-| 8946 | `if saeApi.SafeCarry.Teleport then` | the egg was left on the ground (Anti Guard) and we walked back to it, so finish like the Normal mode does |
-| 9085 | `local function deliverAttempt(arg)` | delivery with analyzer; learns from the server's answer (see Tune) |
-| 9092 | `if sc.Teleport and not saeApi.AntiGuard.Enabled then` | Instant TP without Anti Guard: nothing to wait for, so hop faster and trust the direct margin more |
-| 9199 | `if saeApi.SafeCarry.Teleport and saeApi.SafeCarry.TpFpsCap ~= false then` | Instant TP: the 60 / 30 FPS battle from the very start of the steal, released when the steal is over |
+| 8102 | `local InstantEngine = (function()` | Instant TP (the standalone's method, from the first hop to the safe zone). Used whenever Anti Guard is off; with Anti Guard on, the hub's own line-drop route below still runs. |
+| 8116 | `SpeedCap = 1.15,` | never above 115% of the walk speed |
+| 8117 | `HopRatio = 1.515,` | hop distance = walk speed * ratio (a distance, not a speed) |
+| 8119 | `HopGap = 0.06,` | seconds between two hops (learned: grows after a pull-back, shrinks after a clean hop) |
+| 8123 | `HopLift = 42,` | height of the hops above the start |
+| 8124 | `LandOffset = 14,` | landing spot in front of the line |
+| 8128 | `RegrabFar = 40,` | egg further than this: teleport onto it, otherwise run to it |
+| 8129 | `Height = 70,` | the safe-zone run starts above the base and comes down (same as the hub) |
+| 8165 | `pcall(function()` | the server pulling us back ("Relocate") is noted so the hop is simply repeated |
+| 8185 | `local function promptNear(position, radius)` | the prompt of the egg itself (nearest egg prompt to the egg's position), never one of another egg |
+| 8201 | `local function heldByMe(uid)` | the carried egg is welded to the character: used to catch a missed carry signal (same check as the hub) |
+| 8311 | `local stealClone = nil` | a still copy of the player stays where the egg was taken during the flight; removed on arrival |
+| 8388 | `local dangerCache, dangerAt = {}, 0` | portals / arenas / teleporters are walked around (same list as the hub) |
+| 8444 | `local function avoid(from, to)` | if the straight line crosses a danger zone, aim at the corner of it instead |
+| 8484 | `local function eggNow(uid, cache)` | current position of an egg lying in the world (cheap), with the snapshot as fallback |
+| 8504 | `local function grab(uid, timeout)` | take the egg that lies next to us (also used to take it back after the drop): follow it, fire its prompt and send the request |
+| 8581 | `local function carrySpeed(distance)` | safe zone: same route as the Normal mode: checkpoint 7 studs past the line, then the base. Speed = the hub's carry plan (never above 115% of the walk speed), the run starts above the base and comes down. |
+| 8584 | `local fast = base * 1.5` | SpeedRatio |
+| 8585 | `local excess = 5.5 * base` | ExcessSeconds |
+| 8606 | `local r = root()` | rise above the base first (no horizontal move), like the hub |
+| 8615 | `local start = root()` | the speed is planned once, at the start, from the distance still to go (the hub does the same) |
+| 8662 | `if state.Carrying and state.Delivered < started and not state.Cancel then` | still in the hands at home: put it down so the base takes it |
+| 8683 | `local hopStep = math.max(walkSpeed() * CFG.HopRatio, CFG.HopMin)` | hops towards the line; a pull-back repeats the same hop with a longer pause (the pause is learned) |
+| 8694 | `if not regrab(uid) then` | the server let go of the egg on the way: take it back right away |
+| 8733 | `status("Instant TP: landing next to the line")` | landing in front of the line |
+| 8737 | `if current and current.Position.X <= landing.X + 1 and current.Position.Y > landing.Y...` | never jump backwards: if we are already closer to the line than the landing spot, stay |
+| 8761 | `if state.Carrying and not state.Cancel then` | drop at the line, take it back |
+| 8789 | `releaseCamera()` | egg is down: let go of the camera and the copy, then take it back |
+| 8791 | `local ok = false` | straight to the safe zone |
+| 8799 | `-- ── Instant Steal:` | the standalone "Sources hub instant steal" method — a self-contained steal that never touches the SafeCarry plan. It hides the character behind a frozen decoy, runs to the egg, takes it, hops home with instantTP (egg put down at the line and taken straight back) and then walks to the treadmill for the next run. Only ever entered from the Delivery Method dropdown; nothing else calls into this block. |
+| 8860 | `local function spawnDecoy()` | clone the character, strip the copy of scripts / Humanoid / decals, anchor it at a fixed CFrame and aim the camera at it, then hide every part of the real character (`LocalTransparencyModifier = 1`). A RenderStepped connection re-pins the clone and re-hides the character every frame, so the copy never drifts and the real body stays invisible. |
+| 8923 | `local function restoreAfterDecoy()` | hand the camera back to our own Humanoid (or whatever it was looking at), un-hide the character and drop the clone. Called on every exit path — including the InstantEngine cleanup — so a cancelled steal can never leave the player invisible. |
+| 8962 | `local function goToTreadmill()` | walk back to the treadmill once the egg is delivered so the next run starts from the speed machine. Looks the machine up under `World/Machines` and `__OBJECTS/Machines` with a hard-coded fallback position, drives with `AssemblyLinearVelocity` + `Humanoid:Move` for at most 25 s, and stops inside a 5-stud radius. |
+| 9009 | `local function runToEgg(uid, egg)` | the outbound leg. If we spawn on the wrong side of the line it crosses to the safe side first (`stage = "safe"`), then runs at the egg: re-issues `takeEgg` every 0.1 s inside 9 studs, jumps when it stalls, and gives up after 120 s or on `state.Cancel`. Returns true once the egg is carried, or when we end up within 6 studs of it. |
+| 9126 | `function E.instantSteal(uid, cancelFn)` | the whole attempt: `spawnDecoy` → drop a different egg we may already be carrying → `fpsOn` → `runToEgg` → `grab` → `instantTP` for the trip home → `goToTreadmill` for the reset. Mirrors `E.deliver`'s shape, including the cancel-poller task and the unconditional `restoreAfterDecoy` / `fpsOff` / `dropClone` / `ReleaseCamera` teardown. Returns `ok and delivered`. |
+| 9233 | `saeApi.SafeCarry.InstantStealRun = function(instantEgg, instantGen)` | the hub-facing entry point: reads the egg record's `Uid` and forwards to `InstantEngine.instantSteal` with the standard `shouldCancelSteal` poller. Returns false for anything that is not a UID-carrying record. |
+| 9341 | `if saeApi.SafeCarry.Teleport then` | the egg was left on the ground (Anti Guard) and we walked back to it, so finish like the Normal mode does |
+| 9480 | `local function deliverAttempt(arg)` | delivery with analyzer; learns from the server's answer (see Tune) |
+| 9487 | `if sc.Teleport and not saeApi.AntiGuard.Enabled then` | Instant TP without Anti Guard: nothing to wait for, so hop faster and trust the direct margin more |
+| 9594 | `if saeApi.SafeCarry.Teleport and saeApi.SafeCarry.TpFpsCap ~= false then` | Instant TP: the 60 / 30 FPS battle from the very start of the steal, released when the steal is over |
+| 9662 | `if saeApi.SafeCarry.InstantSteal then` | the steal loop's early exit for Instant Steal. Deliberately placed after `HoldBelt` (the belt is still held) and before `finishSteal`, so `flyAndGrabEgg` / `deliverAttempt` — and with them the whole SafeCarry plan — are never even built. The method runs itself to completion, and the loop's own bookkeeping (`stopTeleport`, `Steal.Active = false`, `LastFinishedAt`) is done right here so the caller still sees a normally finished attempt. |
 
 ## Steal Panel UI (Moon window) — now in `ui/Linkhive_StealPanel.luau`
 
@@ -425,7 +433,7 @@ numbers in this section are lines of `Linkhive_StealPanel.luau`.** The hub keeps
 
 The whole ESP `do` block moved into its own module: the `espModule` primitives plus
 the per-frame driver that billboards eggs, guards, players and lost parts. The hub
-still owns the table (`espModule = { … }` at line 21173) and reads
+still owns the table (`espModule = { … }` at line 21585) and reads
 `espModule.ReadToggle` / `espModule.Sequence` back off it, which is why the module
 only *fills members* and never returns a replacement table.
 
@@ -444,13 +452,13 @@ marked *(hub)* are `LH_SourcesHub.lua`; the rest are the module.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 25274 *(hub)* | `colorPalette = {` | Anti-Guard floating window. Same bright yellow scheme as the main window -- the card is the logo yellow, the text is dark, and the accents are dark amber. Kept in the hub and handed over as `ctx.colorPalette`, because the theme hook mutates it in place. |
+| 25686 *(hub)* | `colorPalette = {` | Anti-Guard floating window. Same bright yellow scheme as the main window -- the card is the logo yellow, the text is dark, and the accents are dark amber. Kept in the hub and handed over as `ctx.colorPalette`, because the theme hook mutates it in place. |
 | 150 | `createInstance("ImageLabel", Frame3, {` | Linkhive logo |
 | 268 | `setFlashRequest = function(flashColor, flashHold)` | one-shot flash on the border; the module hands it back so the hub's carry watch can signal good / bad / work |
 | 447 | `local function repositionPanel()` | keeps the pill clear of the hotbar / backpack by measuring the tracked PlayerGui objects |
 | 497 | `local function renderAntiGuard(deltaTime)` | per-frame driver; its connection goes into the shared `guardConnections` sink |
 | 523 | `antiGuard.ShowPanel = function(panelShown)` | the hub's "Anti Guard Panel" toggle drives this |
-| 25453 *(hub)* | `if not disguiseCharacter or not currentCamera or carryState.Disguise or not saeApi.SafeCarry.Teleport then` | the camera lock of Anti Guard only exists in Instant TP |
-| 25667 *(hub)* | `if saeApi.SafeCarry.LineDrop then` | Instant TP / Delivery Stop: Anti Guard stops in front of the line and stays there (no return to the start), then the delivery takes over from there |
+| 25865 *(hub)* | `if not disguiseCharacter or not currentCamera or carryState.Disguise or not saeApi.SafeCarry.Teleport then` | the camera lock of Anti Guard only exists in Instant TP |
+| 26079 *(hub)* | `if saeApi.SafeCarry.LineDrop then` | Instant TP / Delivery Stop: Anti Guard stops in front of the line and stays there (no return to the start), then the delivery takes over from there |
 | — *(hub)* | `if saeApi.SafeCarry.Teleport and type(optionsCopy.Steps) == "table" then` | Instant TP: the guard run is squeezed to half the time so the guard has no time to hit us |
-| 26025 *(hub)* | `antiGuard.Fire = function()` | lets the delivery start the guard run again at every stop on the way home |
+| 26437 *(hub)* | `antiGuard.Fire = function()` | lets the delivery start the guard run again at every stop on the way home |

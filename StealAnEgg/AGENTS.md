@@ -50,7 +50,9 @@ carries an explicit `--!mv:vm skid` comment directive and is virtualised by the
 lighter `skid` architecture. `skid` is still protected — `fox` is just stronger.
 
 - **`fox` (no directive):** the delivery engine (analyzer, tuning, hop pacing, line
-  drop, carry plan), the Instant-TP engine and steal loop, the remote-protocol layer
+  drop, carry plan), the Instant-TP engine and steal loop — including the standalone
+  *Instant Steal* route (decoy, `runToEgg`, `goToTreadmill`) that the Delivery Method
+  dropdown adds as a fourth mode — the remote-protocol layer
   (`invokeRemote` / `onRemote` / `dispatch*`), the Dr Scramble / secret cave /
   drone-hunt / lab trade-in family, the anticheat bypass (anti-AFK, teleport-upvalue
   patching, invisibility rig, anti-ragdoll, trap disabling, prompt watcher,

@@ -63,7 +63,7 @@ do
 
 	local c3 = Color3.fromRGB
 
-	local CONFIG_FILE = "Linkhive_Config.json"
+	local CONFIG_FILE = "Linkhive/StealAnEgg/Linkhive_Config.json"
 	local store = {}
 	pcall(function()
 		if isfile and isfile(CONFIG_FILE) then
@@ -3638,9 +3638,13 @@ do
 		saeApi.NoticeLib = LinkhiveLib
 
 		saeApi.Method = {
-			Names = { "Normal", "Instant TP", "Delivery Stop" },
+			Names = { "Normal", "Instant TP", "Delivery Stop", "Instant Steal" },
 			Current = function()
 				local sc = saeApi.SafeCarry
+
+				if sc.InstantSteal then
+					return "Instant Steal"
+				end
 
 				if sc.Teleport then
 					return "Instant TP"
@@ -3660,18 +3664,19 @@ do
 				end
 
 				saeApi.MethodApplying = true
+				sc.InstantSteal = name == "Instant Steal"
 				sc.Teleport = name == "Instant TP"
 				sc.StopMode = name == "Delivery Stop"
 				sc.LineDrop = name ~= "Normal"
 				sc.HopStop = name == "Instant TP" and 14 or 48
 				sc.SnapPickup = false
 
-				if name == "Instant TP" and saeApi.GoMethod.Current() == "Fly" then
+				if (name == "Instant TP" or name == "Instant Steal") and saeApi.GoMethod.Current() == "Fly" then
 					saeApi.GoMethod.Apply("Run")
 				end
 				sc.SpeedJitter = sc.LineDrop and 0 or 0.08
 
-				if name == "Delivery Stop" or name == "Instant TP" then
+				if name ~= "Normal" then
 					local handle = ag.Handle
 
 					if handle and type(handle.Set) == "function" then
@@ -3757,7 +3762,7 @@ do
 
 		saeApi.SafeCarry.MethodHandle = autoStealSection:CreateDropdown({
 			Name = "Delivery Method",
-			Note = "Normal (walk) / Instant TP (the hub's Instant Steal method: hops home, egg put down at the line and taken back) / Delivery Stop (hops with stops)",
+			Note = "Normal (walk) / Instant TP (hops home, egg put down at the line and taken back) / Delivery Stop (hops with stops) / Instant Steal (standalone: decoy, run to the egg, instantTP home, then the treadmill)",
 			Options = saeApi.Method.Names,
 			Default = "Delivery Stop",
 			Callback = function(deliveryMethodName)
@@ -8791,6 +8796,298 @@ local function instantTP(uid)
 	return ok or state.Delivered >= started
 end
 
+-- ── Instant Steal: the standalone "Sources hub instant steal" method ──
+-- "Instant Steal" is a self-contained steal that does not use the SafeCarry
+-- plan: it hides the character behind a frozen decoy, runs to the egg, takes
+-- it, hops home with instantTP (the egg is put down at the line and taken
+-- straight back) and then walks to the treadmill for the next run.
+local decoy = { Clone = nil, Connection = nil, Camera = nil, FixedCFrame = CFrame.new(Vector3.new(528.5, 70.6, -364.6)) * CFrame.Angles(0, math.rad(90), 0), OriginalSubject = nil }
+
+local function restoreCharacterVisuals()
+	local character = localPlayer.Character
+	if not character then
+		return
+	end
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") then
+			pcall(function()
+				part.LocalTransparencyModifier = 0
+			end)
+		elseif part:IsA("Decal") or part:IsA("Texture") then
+			pcall(function()
+				part.Transparency = 0
+			end)
+		end
+	end
+end
+
+local function hideCharacterVisuals()
+	local character = localPlayer.Character
+	if not character then
+		return
+	end
+	for _, part in ipairs(character:GetDescendants()) do
+		if part:IsA("BasePart") then
+			pcall(function()
+				part.LocalTransparencyModifier = 1
+			end)
+		elseif part:IsA("Decal") or part:IsA("Texture") then
+			pcall(function()
+				part.Transparency = 1
+			end)
+		end
+	end
+end
+
+local function dropDecoy()
+	if decoy.Connection then
+		pcall(function()
+			decoy.Connection:Disconnect()
+		end)
+		decoy.Connection = nil
+	end
+	if decoy.Clone then
+		pcall(function()
+			decoy.Clone:Destroy()
+		end)
+		decoy.Clone = nil
+	end
+	restoreCharacterVisuals()
+	decoy.Camera = nil
+	decoy.OriginalSubject = nil
+end
+
+local function spawnDecoy()
+	dropDecoy()
+	local character = localPlayer.Character
+	if not character then
+		return
+	end
+
+	local was = character.Archivable
+	character.Archivable = true
+	local copy = character:Clone()
+	character.Archivable = was
+	if not copy then
+		return
+	end
+
+	for _, d in ipairs(copy:GetDescendants()) do
+		if d:IsA("LuaSourceContainer") or d:IsA("Humanoid") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("Sound") then
+			pcall(function()
+				d:Destroy()
+			end)
+		elseif d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanTouch = false
+			d.CanQuery = false
+			d.CastShadow = false
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			pcall(function()
+				d:Destroy()
+			end)
+		end
+	end
+
+	copy.Name = "Decoy"
+	copy.Parent = workspace
+	decoy.Clone = copy
+
+	pcall(function()
+		copy:PivotTo(decoy.FixedCFrame)
+	end)
+
+	local camera = workspace.CurrentCamera
+	if camera then
+		decoy.Camera = camera
+		decoy.OriginalSubject = camera.CameraSubject
+		local subject = copy:FindFirstChild("HumanoidRootPart") or copy:FindFirstChild("Head") or copy:FindFirstChildWhichIsA("BasePart")
+		pcall(function()
+			camera.CameraSubject = subject
+		end)
+	end
+
+	hideCharacterVisuals()
+
+	decoy.Connection = RunService.RenderStepped:Connect(function()
+		if decoy.Clone and decoy.Clone.Parent then
+			pcall(function()
+				decoy.Clone:PivotTo(decoy.FixedCFrame)
+			end)
+		end
+		hideCharacterVisuals()
+	end)
+end
+
+local function restoreAfterDecoy()
+	if decoy.Camera then
+		local character = localPlayer.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local subject = humanoid or decoy.OriginalSubject
+		if subject then
+			pcall(function()
+				decoy.Camera.CameraSubject = subject
+			end)
+		end
+	end
+	restoreCharacterVisuals()
+	dropDecoy()
+end
+
+local function treadmillPoint()
+	for _, def in ipairs({
+		{ { "World", "Machines", "Treadmill" } },
+		{ { "__OBJECTS", "Machines", "Treadmill" } },
+		{ { "World", "Machines", "SpeedMachine" } },
+		{ { "__OBJECTS", "Machines", "SpeedMachine" } },
+	}) do
+		local node = workspace
+		for _, name in ipairs(def[1]) do
+			node = node and node:FindFirstChild(name) or nil
+		end
+		if node then
+			if node:IsA("BasePart") then
+				return node.Position
+			end
+			local part = node:FindFirstChildWhichIsA("BasePart", true)
+			if part then
+				return part.Position
+			end
+		end
+	end
+	return Vector3.new(528.7, 70.57, -364.11)
+end
+
+local function goToTreadmill()
+	local target = treadmillPoint()
+	if not target then
+		return false
+	end
+
+	local r = root()
+	if not r then
+		return false
+	end
+
+	status("Returning to treadmill")
+	local started = os.clock()
+	local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+	while os.clock() - started < 25 and not state.Cancel do
+		r = root()
+		if not r then
+			break
+		end
+		local flat = Vector3.new(target.X - r.Position.X, 0, target.Z - r.Position.Z)
+		if flat.Magnitude <= 5 then
+			break
+		end
+		local unit = flat.Magnitude > 0.01 and flat.Unit or Vector3.zero
+		local speed = math.max(walkSpeed() * CFG.SpeedCap, 16)
+		local v = unit * math.min(speed, flat.Magnitude / 0.05)
+		pcall(function()
+			r.AssemblyLinearVelocity = Vector3.new(v.X, r.AssemblyLinearVelocity.Y, v.Z)
+			if humanoid and unit.Magnitude > 0 then
+				humanoid:Move(unit, false)
+			end
+		end)
+		RunService.Heartbeat:Wait()
+	end
+
+	r = root()
+	if r then
+		pcall(function()
+			r.AssemblyLinearVelocity = Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
+			if humanoid then
+				humanoid:Move(Vector3.zero, false)
+			end
+		end)
+	end
+	return true
+end
+
+local function runToEgg(uid, egg)
+	local lineX = lineInfo()
+	local home = homePoint()
+	local character = localPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.PlatformStand = false
+		if character:FindFirstChildWhichIsA("Tool") then
+			pcall(function()
+				humanoid:UnequipTools()
+			end)
+		end
+	end
+
+	local r = root()
+	if not r then
+		return false
+	end
+	local stage = "field"
+	if r.Position.X < lineX - 2 and Vector3.new(r.Position.X - home.X, 0, r.Position.Z - home.Z).Magnitude > 20 then
+		stage = "safe"
+	end
+
+	local started, lastCheck, lastPos, lastTake = os.clock(), os.clock(), r.Position, 0
+	while os.clock() - started < 120 and not state.Cancel do
+		r = root()
+		if not r then
+			return false
+		end
+		local flatEgg = Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z)
+		if stage == "field" and flatEgg.Magnitude <= 2.5 then
+			break
+		end
+		local target = egg
+		if stage == "safe" then
+			if Vector3.new(home.X - r.Position.X, 0, home.Z - r.Position.Z).Magnitude <= 6 then
+				stage = "field"
+			else
+				target = home
+			end
+		end
+
+		local waypoint = avoid(r.Position, target)
+		local flat = Vector3.new(waypoint.X - r.Position.X, 0, waypoint.Z - r.Position.Z)
+		local unit = flat.Magnitude > 0.01 and flat.Unit or Vector3.zero
+		local speed = math.max(walkSpeed() * CFG.SpeedCap, 8)
+		local v = unit * math.min(speed, flat.Magnitude / 0.05)
+		pcall(function()
+			r.AssemblyLinearVelocity = Vector3.new(v.X, r.AssemblyLinearVelocity.Y, v.Z)
+			if humanoid and unit.Magnitude > 0 then
+				humanoid:Move(unit, false)
+			end
+		end)
+
+		if os.clock() - lastCheck >= 1.5 then
+			if (r.Position - lastPos).Magnitude < 3 and humanoid and flatEgg.Magnitude > 15 then
+				pcall(function()
+					humanoid.Jump = true
+				end)
+			end
+			lastPos, lastCheck = r.Position, os.clock()
+		end
+
+		if stage == "field" and flatEgg.Magnitude <= 9 and os.clock() - lastTake > 0.1 then
+			lastTake = os.clock()
+			takeEgg(uid)
+		end
+		RunService.Heartbeat:Wait()
+	end
+
+	r = root()
+	if r then
+		pcall(function()
+			r.AssemblyLinearVelocity = Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
+			if humanoid then
+				humanoid:Move(Vector3.zero, false)
+			end
+		end)
+	end
+	return state.Carrying or (r ~= nil and Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z).Magnitude <= 6)
+end
+
 				local E = {}
 
 				function E.deliver(uid, cancelFn)
@@ -8823,8 +9120,94 @@ end
 					return result == true
 				end
 
+				-- The "Instant Steal" delivery method: run to the egg, take it,
+				-- hop home with instantTP and finish on the treadmill. The decoy
+				-- keeps the character hidden while the camera is frozen.
+				function E.instantSteal(uid, cancelFn)
+					state.Cancel = false
+					state.Uid = uid
+					if saeApi.Steal.Carrying == true and not state.Carrying then
+						state.Carrying, state.HeldSeen, state.GuessedDrop = true, os.clock(), false
+					end
+
+					local running = true
+					task.spawn(function()
+						while running do
+							if cancelFn and cancelFn() then
+								state.Cancel = true
+							end
+							task.wait(0.05)
+						end
+					end)
+
+					local delivered = false
+					local ok, err = pcall(function()
+						spawnDecoy()
+
+						local character = localPlayer.Character
+						local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+						if humanoid then
+							pcall(function()
+								humanoid.Jump = true
+							end)
+							task.wait(0.15)
+						end
+
+						status("Looking for the egg")
+						local egg = eggPosition(uid)
+						if not egg then
+							status("That egg is gone")
+							return
+						end
+
+						if state.Carrying and state.Uid ~= uid then
+							dropEgg()
+							local waited = 0
+							while state.Carrying and waited < 1 do
+								waited += RunService.Heartbeat:Wait()
+							end
+						end
+
+						fpsOn()
+						status("Going to the egg")
+						if not runToEgg(uid, egg) then
+							fpsOff()
+							status("Could not reach the egg")
+							return
+						end
+
+						status("Taking the egg")
+						if not grab(uid, 4) then
+							fpsOff()
+							status("The egg would not come free")
+							return
+						end
+
+						delivered = instantTP(uid)
+						status(delivered and "Delivered" or "Delivery failed")
+						if delivered and not state.Cancel then
+							goToTreadmill()
+						end
+					end)
+
+					running = false
+					restoreAfterDecoy()
+					fpsOff()
+					dropClone()
+					if state.ReleaseCamera then
+						pcall(state.ReleaseCamera)
+						state.ReleaseCamera = nil
+					end
+					if not ok then
+						status("Error: " .. tostring(err))
+					end
+
+					return ok and delivered == true
+				end
+
 				addCleanup(function()
 					alive = false
+					restoreAfterDecoy()
 					for _, c in ipairs(conns) do
 						pcall(function()
 							c:Disconnect()
@@ -8843,6 +9226,18 @@ end
 					end)
 				end
 				return saeApi.SafeCarry.LineDropHome(instantPlayer)
+			end
+
+			-- "Instant Steal" (the standalone "Sources hub instant steal" method):
+			-- run to the egg, take it, hop home with instantTP, then treadmill.
+			saeApi.SafeCarry.InstantStealRun = function(instantEgg, instantGen)
+				local instantUid = type(instantEgg) == "table" and instantEgg.Uid or nil
+				if type(instantUid) ~= "string" then
+					return false
+				end
+				return InstantEngine.instantSteal(instantUid, function()
+					return shouldCancelSteal(instantGen)
+				end)
 			end
 
 			local function deliverOnce(deliverPlayer)
@@ -9260,6 +9655,22 @@ end
 
 				flag3 = true
 				saeApi.HoldBelt()
+
+				-- "Instant Steal" runs the whole attempt itself (decoy, run to the
+				-- egg, grab, instantTP home, treadmill), so it bypasses the
+				-- SafeCarry / analyzer plan entirely.
+				if saeApi.SafeCarry.InstantSteal then
+					local instantOk, instantDelivered = pcall(saeApi.SafeCarry.InstantStealRun, targetEgg, stealGen)
+					stopTeleport()
+					saeApi.Steal.Active = false
+					saeApi.Steal.LastFinishedAt = os.clock()
+					if not instantOk then
+						str2 = "Instant Steal error: " .. tostring(instantDelivered)
+					else
+						str2 = instantDelivered and "Delivered" or str2
+					end
+					return true
+				end
 
 				local function finishSteal(statusMessage)
 					str2 = statusMessage
@@ -18457,8 +18868,9 @@ end
 			Name = "Speed Boost",
 			Default = false,
 			Callback = function()
-				if (saeApi.SafeCarry.StopMode or saeApi.SafeCarry.Teleport) and saeApi.Toggle(createToggle, false) and LinkhiveLib and LinkhiveLib.Banner then
-					LinkhiveLib.Banner((saeApi.SafeCarry.StopMode and "Delivery Stop" or "Instant TP") .. ": max 115%, faster = bug", 5)
+				if (saeApi.SafeCarry.StopMode or saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal) and saeApi.Toggle(createToggle, false) and LinkhiveLib and LinkhiveLib.Banner then
+					local fastMethodName = saeApi.SafeCarry.StopMode and "Delivery Stop" or (saeApi.SafeCarry.Teleport and "Instant TP" or "Instant Steal")
+					LinkhiveLib.Banner(fastMethodName .. ": max 115%, faster = bug", 5)
 				end
 				if saeApi.SpeedForced and not saeApi.Toggle(createToggle, false) then
 					flag5 = true
