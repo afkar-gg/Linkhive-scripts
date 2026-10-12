@@ -26,7 +26,7 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 └── Linkhive_ESP.luau          espModule primitives + world tags
 ```
 
-The hub only *names and loads* them, via `LH_UI_BASE` + `LH_UI_FILES` (near the top of `LH_SourcesHub.lua`, ~L205) and `lib.LoadUI(name, ctx)`. `LH_UI_BASE` points at the raw URL of the **`afkar-gg/lhui`** repo (`https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/`), where these six files are hosted; `lib.LoadUI` fetches, caches and loads them at runtime.
+The hub only *names and loads* them, via `LH_UI_BASE` + `LH_UI_FILES` (near the top of `LH_SourcesHub.lua`, ~L205) and `lib.LoadUI(name, ctx)`. `LH_UI_BASE` points at the raw URL of the **`afkar-gg/lhui`** repo (`https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/`), where these six files are hosted; `lib.LoadUI` fetches, caches and loads them at runtime. The `ui/` files above are the working source; `lhui` is the published mirror the runtime actually fetches, so **both must be updated** for a change to take effect in-game.
 
 **Every AI agent / assistant must treat `ui/*.luau` as the source of truth and keep all references in sync.** When you change a UI behaviour:
 
@@ -36,6 +36,7 @@ The hub only *names and loads* them, via `LH_UI_BASE` + `LH_UI_FILES` (near the 
 4. Every module stays `return function(ctx) -> table`; dependencies arrive only through `ctx` (a module runs in a different chunk and cannot see hub locals).
 5. Preserve the `--!mv:omit` directives on extracted functions.
 6. Re-verify with `luau-compile --binary` (exit 0) on the module and on `LH_SourcesHub.lua`, plus the adapter smoke test.
+7. Publish the change to **`afkar-gg/lhui`** (`ui/*.luau` on `main`) — the runtime fetches from there, so an edit that only lands in this repo does nothing in-game. Keep the two copies byte-identical.
 
 Full details, per-module contracts and line anchors live in [`LH_SourcesHub.comments.md`](file:///c:/Users/Ren/AppData/Local/Potassium/scripts/1linkhive/StealAnEgg/LH_SourcesHub.comments.md) (see its *Source of truth* and *UI modules* sections).
 

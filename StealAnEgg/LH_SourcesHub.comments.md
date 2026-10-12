@@ -29,6 +29,12 @@ canonical, editable source for all of that code is:
 └── Linkhive_ESP.luau          (2,464 lines) espModule primitives + world tags
 ```
 
+These `ui/` files are the **working source** (edited and version-controlled together
+with the hub). The **runtime** fetches them from the published mirror
+[`afkar-gg/lhui`](https://github.com/afkar-gg/lhui) — `ui/*.luau` on `main`. A UI change
+therefore has to land in **both** places to take effect in-game: edit here, then publish
+to `lhui` (see rule 8).
+
 `LH_SourcesHub.lua` names them and loads them; it never contains their bodies:
 
 | Hub symbol | Line | Role |
@@ -72,6 +78,10 @@ Load sites: `loadUI("UI", uiCtx)` L284 · `loadUI("Overlays", …)` L318 ·
 7. **Re-verify after any edit:** `luau-compile --binary` (exit 0) on the edited module
    *and* on `LH_SourcesHub.lua`, then regenerate + run the adapter smoke test
    (`tests/gen_adapter_smoke.py` → `tests/adapter_smoke.luau`).
+8. **Publish every UI change to `afkar-gg/lhui`.** The hub fetches the modules from
+   that repo's raw URL, so a module edited only in `ui/` changes nothing in-game. After
+   editing, commit `ui/*.luau` to `lhui` (`main`, path `ui/`) as well as to this repo,
+   and keep the two copies byte-identical.
 
 ## UI modules — every hand-built surface is fetched remotely
 
