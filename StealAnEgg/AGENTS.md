@@ -26,7 +26,7 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 └── Linkhive_ESP.luau          espModule primitives + world tags
 ```
 
-The hub only *names and loads* them, via `LH_UI_BASE` + `LH_UI_FILES` (near the top of `LH_SourcesHub.lua`, ~L205) and `lib.LoadUI(name, ctx)`. **`LH_UI_BASE` is still a placeholder (`REPLACE-ME`)** — it must be repointed at the real UI repo and the six files pushed there before the modules load in-game; until then `lib.LoadUI` returns `nil`, warns, and the hub falls back to stubs.
+The hub only *names and loads* them, via `LH_UI_BASE` + `LH_UI_FILES` (near the top of `LH_SourcesHub.lua`, ~L205) and `lib.LoadUI(name, ctx)`. `LH_UI_BASE` points at the raw URL of the **`afkar-gg/lhui`** repo (`https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/`), where these six files are hosted; `lib.LoadUI` fetches, caches and loads them at runtime.
 
 **Every AI agent / assistant must treat `ui/*.luau` as the source of truth and keep all references in sync.** When you change a UI behaviour:
 

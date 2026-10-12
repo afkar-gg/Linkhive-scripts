@@ -33,7 +33,7 @@ canonical, editable source for all of that code is:
 
 | Hub symbol | Line | Role |
 | --- | ---: | --- |
-| `LH_UI_BASE` | 205 | raw-URL prefix the modules are fetched from — **currently a placeholder (`REPLACE-ME`); it must be repointed at the real UI repo** |
+| `LH_UI_BASE` | 205 | raw-URL prefix the modules are fetched from — `https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/` |
 | `LH_UI_FILES` | 206 | module name → file name (the six files above) |
 | `LH_UI_CACHE_PREFIX` | 214 | disk-cache key prefix (`Linkhive_UI_`) |
 | `fetchRemoteModule` | 219 | `HttpGet → disk cache → loadstring → call` |
@@ -77,8 +77,8 @@ Load sites: `loadUI("UI", uiCtx)` L284 · `loadUI("Overlays", …)` L318 ·
 
 The hub no longer builds any of its own interface. Each surface is its own file in
 a UI repository, fetched at runtime exactly the way Airflow-UI's `Source.luau` is:
-`game:HttpGet(url)` → disk cache → `loadstring` → call. `LH_UI_BASE` (a placeholder
-raw-GitHub URL) plus `LH_UI_FILES` name the six modules, and `lib.LoadUI(name, ctx)`
+`game:HttpGet(url)` → disk cache → `loadstring` → call. `LH_UI_BASE` (the raw URL
+of the `afkar-gg/lhui` repo) plus `LH_UI_FILES` name the six modules, and `lib.LoadUI(name, ctx)`
 memoises them. A failed fetch or a failed build returns `nil` (and warns) instead of
 throwing, so a network problem degrades the interface rather than killing the script.
 
@@ -190,7 +190,7 @@ back as `lib.UI.*`. The main interface itself is Airflow's.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 205 | `local LH_UI_BASE = "https://raw.githubusercontent.com/REPLACE-ME/Linkhive-UI/refs/heads/main/ui/"` | point this at your own raw URL; `LH_UI_FILES` names the six modules appended to it |
+| 205 | `local LH_UI_BASE = "https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/"` | the raw URL prefix the six modules are fetched from; `LH_UI_FILES` names them appended to it |
 | 219 | `local function fetchRemoteModule(fileName)` | disk cache first (`isfile` / `readfile`), then `game:HttpGet`, then `writefile` — the same shape as the Airflow fetch below |
 | 244 | `local function loadUI(name, ctx)` | memoised per name; returns `nil` (and warns) when the fetch or the build fails, so the hub degrades instead of throwing |
 

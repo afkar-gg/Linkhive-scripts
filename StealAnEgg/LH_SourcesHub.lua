@@ -197,12 +197,12 @@ do
 	lib.RunThemeHooksFrom = function() end
 
 	-- ═══ Linkhive UI modules — remote-fetched exactly like Airflow-UI ═══
-	-- Every hand-built Linkhive interface now lives in its own file in a UI
-	-- repository and is fetched once, cached to disk, then run through
-	-- loadstring, the same way Airflow's Source.luau is loaded above.
-	-- Point LH_UI_BASE at your own raw URL; the names in LH_UI_FILES are
-	-- appended to it. Each module returns function(ctx) -> table.
-	local LH_UI_BASE = "https://raw.githubusercontent.com/REPLACE-ME/Linkhive-UI/refs/heads/main/ui/"
+	-- Every hand-built Linkhive interface lives in its own file in the
+	-- afkar-gg/lhui repository and is fetched once, cached to disk, then run
+	-- through loadstring, the same way Airflow's Source.luau is loaded above.
+	-- LH_UI_BASE is the raw URL prefix; the names in LH_UI_FILES are appended
+	-- to it. Each module returns function(ctx) -> table.
+	local LH_UI_BASE = "https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/"
 	local LH_UI_FILES = {
 		UI         = "Linkhive_UI.luau",
 		Overlays   = "Linkhive_Overlays.luau",
