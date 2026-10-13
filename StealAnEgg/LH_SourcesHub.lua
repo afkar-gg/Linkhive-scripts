@@ -3762,9 +3762,9 @@ do
 
 		saeApi.SafeCarry.MethodHandle = autoStealSection:CreateDropdown({
 			Name = "Delivery Method",
-			Note = "Normal (walk) / Instant TP (hops home, egg put down at the line and taken back) / Delivery Stop (hops with stops) / Instant Steal (standalone: decoy, run to the egg, instantTP home, then the treadmill)",
+			Note = "Normal (walk) / Instant TP (standalone: run to the egg, take it, hop home with instantTP) / Delivery Stop (hops with stops) / Instant Steal (standalone: decoy, run to the egg, instantTP home, then the treadmill)",
 			Options = saeApi.Method.Names,
-			Default = "Delivery Stop",
+			Default = "Instant TP",
 			Callback = function(deliveryMethodName)
 				if saeApi.MethodReady and table.find(saeApi.Method.Names, deliveryMethodName) and saeApi.Method.Current() ~= deliveryMethodName then
 					saeApi.Method.Apply(deliveryMethodName)
@@ -9120,10 +9120,13 @@ end
 					return result == true
 				end
 
-				-- The "Instant Steal" delivery method: run to the egg, take it,
-				-- hop home with instantTP and finish on the treadmill. The decoy
-				-- keeps the character hidden while the camera is frozen.
-				function E.instantSteal(uid, cancelFn)
+				-- Both standalone routes share this body: run to the egg, take it
+				-- and hop home with instantTP. `useDecoy` hides the character
+				-- behind a frozen clone for the whole run, and `toTreadmill`
+				-- walks back to the treadmill once the egg is delivered. Instant
+				-- TP uses neither of them -- that is exactly what sets it apart
+				-- from Instant Steal.
+				local function runStandalone(uid, cancelFn, useDecoy, toTreadmill)
 					state.Cancel = false
 					state.Uid = uid
 					if saeApi.Steal.Carrying == true and not state.Carrying then
@@ -9142,7 +9145,9 @@ end
 
 					local delivered = false
 					local ok, err = pcall(function()
-						spawnDecoy()
+						if useDecoy then
+							spawnDecoy()
+						end
 
 						local character = localPlayer.Character
 						local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -9185,13 +9190,15 @@ end
 
 						delivered = instantTP(uid)
 						status(delivered and "Delivered" or "Delivery failed")
-						if delivered and not state.Cancel then
+						if toTreadmill and delivered and not state.Cancel then
 							goToTreadmill()
 						end
 					end)
 
 					running = false
-					restoreAfterDecoy()
+					if useDecoy then
+						restoreAfterDecoy()
+					end
 					fpsOff()
 					dropClone()
 					if state.ReleaseCamera then
@@ -9203,6 +9210,20 @@ end
 					end
 
 					return ok and delivered == true
+				end
+
+				-- The "Instant TP" delivery method: the standalone's instantTP
+				-- routine on its own -- run to the egg, take it, hop home and
+				-- stop there. No decoy, no treadmill.
+				function E.instantTPRun(uid, cancelFn)
+					return runStandalone(uid, cancelFn, false, false)
+				end
+
+				-- The "Instant Steal" delivery method: run to the egg, take it,
+				-- hop home with instantTP and finish on the treadmill. The decoy
+				-- keeps the character hidden while the camera is frozen.
+				function E.instantSteal(uid, cancelFn)
+					return runStandalone(uid, cancelFn, true, true)
 				end
 
 				addCleanup(function()
@@ -9226,6 +9247,18 @@ end
 					end)
 				end
 				return saeApi.SafeCarry.LineDropHome(instantPlayer)
+			end
+
+			-- "Instant TP" (the standalone's instantTP routine): run to the egg,
+			-- take it and hop home. No decoy, no treadmill.
+			saeApi.SafeCarry.InstantTPRun = function(instantEgg, instantGen)
+				local instantUid = type(instantEgg) == "table" and instantEgg.Uid or nil
+				if type(instantUid) ~= "string" then
+					return false
+				end
+				return InstantEngine.instantTPRun(instantUid, function()
+					return shouldCancelSteal(instantGen)
+				end)
 			end
 
 			-- "Instant Steal" (the standalone "Sources hub instant steal" method):
@@ -9656,9 +9689,27 @@ end
 				flag3 = true
 				saeApi.HoldBelt()
 
-				-- "Instant Steal" runs the whole attempt itself (decoy, run to the
-				-- egg, grab, instantTP home, treadmill), so it bypasses the
-				-- SafeCarry / analyzer plan entirely.
+				-- The two standalone methods run the whole attempt themselves and
+				-- bypass the SafeCarry / analyzer plan entirely.
+				--
+				-- "Instant TP" is the standalone's instantTP routine on its own:
+				-- run to the egg, take it, hop home and stop there.
+				if saeApi.SafeCarry.Teleport then
+					local instantOk, instantDelivered = pcall(saeApi.SafeCarry.InstantTPRun, targetEgg, stealGen)
+					stopTeleport()
+					saeApi.Steal.Active = false
+					saeApi.Steal.LastFinishedAt = os.clock()
+					if not instantOk then
+						str2 = "Instant TP error: " .. tostring(instantDelivered)
+					else
+						str2 = instantDelivered and "Delivered" or str2
+					end
+					return true
+				end
+
+				-- "Instant Steal" is the same route with the decoy and the
+				-- treadmill added (decoy, run to the egg, grab, instantTP home,
+				-- treadmill), so it bypasses the SafeCarry / analyzer plan too.
 				if saeApi.SafeCarry.InstantSteal then
 					local instantOk, instantDelivered = pcall(saeApi.SafeCarry.InstantStealRun, targetEgg, stealGen)
 					stopTeleport()
