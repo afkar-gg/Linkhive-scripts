@@ -8348,9 +8348,24 @@ local function postClone()
 	character.Archivable = was
 	if copy then
 		for _, d in ipairs(copy:GetDescendants()) do
-			if d:IsA("LuaSourceContainer") or d:IsA("Humanoid") then
+			if d:IsA("LuaSourceContainer") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("Sound") then
 				pcall(function()
 					d:Destroy()
+				end)
+			elseif d:IsA("Humanoid") then
+				-- The engine renders Shirt / Pants through the Humanoid: the clothing
+				-- instances are still on the clone, they simply never draw without it,
+				-- which is what left the copy naked. Keep it and freeze it instead --
+				-- no walking, jumping, rotation, name plate or joint breaking.
+				pcall(function()
+					d.PlatformStand = true
+					d.AutoRotate = false
+					d.WalkSpeed = 0
+					d.JumpPower = 0
+					d.JumpHeight = 0
+					d.BreakJointsOnDeath = false
+					d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+					d.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 				end)
 			elseif d:IsA("BasePart") then
 				d.Anchored = true
@@ -8890,9 +8905,22 @@ local function spawnDecoy()
 	end
 
 	for _, d in ipairs(copy:GetDescendants()) do
-		if d:IsA("LuaSourceContainer") or d:IsA("Humanoid") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("Sound") then
+		if d:IsA("LuaSourceContainer") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("Sound") then
 			pcall(function()
 				d:Destroy()
+			end)
+		elseif d:IsA("Humanoid") then
+			-- Keep the Humanoid: it is what draws Shirt / Pants, so destroying it is
+			-- exactly what made the decoy naked. Freeze it instead of removing it.
+			pcall(function()
+				d.PlatformStand = true
+				d.AutoRotate = false
+				d.WalkSpeed = 0
+				d.JumpPower = 0
+				d.JumpHeight = 0
+				d.BreakJointsOnDeath = false
+				d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				d.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 			end)
 		elseif d:IsA("BasePart") then
 			d.Anchored = true
