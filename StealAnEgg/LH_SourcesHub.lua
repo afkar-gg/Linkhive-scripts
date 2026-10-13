@@ -145,23 +145,47 @@ do
 		return fn
 	end
 
-	local Airflow
-	do
-		local src
-		pcall(function()
-			if type(isfile) == "function" and isfile(AIRFLOW_CACHE) then
-				local cached = readfile(AIRFLOW_CACHE)
-				if type(cached) == "string" and #cached > 2000 then src = cached end
-			end
-		end)
-		if not src then
-			pcall(function() src = game:HttpGet(AIRFLOW_URL) end)
-			if type(src) == "string" and #src > 2000 then
-				pcall(function() if type(writefile) == "function" then writefile(AIRFLOW_CACHE, src) end end)
-			end
+	-- ── remote sources: fetch first, disk cache only as the offline fallback ──
+	-- The cache used to win over the network, and nothing ever invalidated it, so
+	-- a stale copy pinned the hub to an old module for good: the Steal Panel fix
+	-- shipped to the repo, but the runtime kept loading the cached pre-fix copy
+	-- and the panel never appeared. Always prefer a live fetch, fall back to the
+	-- cache when offline, and refresh it whenever the source changed.
+	--!mv:omit
+	local function fetchRemoteSource(url, cacheName, minLength, validate)
+		--!mv:omit
+		local function usable(text)
+			return type(text) == "string" and #text >= minLength and (validate == nil or validate(text))
 		end
 
+		local cached
+		pcall(function()
+			if type(isfile) == "function" and isfile(cacheName) then
+				local text = readfile(cacheName)
+				if usable(text) then cached = text end
+			end
+		end)
+
+		local remote
+		pcall(function() remote = game:HttpGet(url) end)
+
+		if usable(remote) then
+			if remote ~= cached then
+				pcall(function() if type(writefile) == "function" then writefile(cacheName, remote) end end)
+			end
+			return remote
+		end
+		return cached
+	end
+
+	local Airflow
+	do
 		local ls = resolveLoadstring()
+		local src = fetchRemoteSource(AIRFLOW_URL, AIRFLOW_CACHE, 2000, function(text)
+			local ok, chunk = pcall(ls, text)
+			return ok and typeof(chunk) == "function"
+		end)
+
 		if type(src) == "string" and typeof(ls) == "function" then
 			local ok, res = pcall(function() return ls(src)() end)
 			if ok and type(res) == "table" then Airflow = res end
@@ -221,23 +245,16 @@ do
 
 	--!mv:omit
 	local function fetchRemoteModule(fileName)
-		local cacheName = LH_UI_CACHE_PREFIX .. fileName
-		local src
-		pcall(function()
-			if type(isfile) == "function" and isfile(cacheName) then
-				local cached = readfile(cacheName)
-				if type(cached) == "string" and #cached > 64 then src = cached end
-			end
-		end)
-		if not src then
-			pcall(function() src = game:HttpGet(LH_UI_BASE .. fileName) end)
-			if type(src) == "string" and #src > 64 then
-				pcall(function() if type(writefile) == "function" then writefile(cacheName, src) end end)
-			end
-		end
-		if type(src) ~= "string" then return nil end
 		local ls = resolveLoadstring()
 		if typeof(ls) ~= "function" then return nil end
+
+		-- Network first, cache only as the offline fallback (see fetchRemoteSource).
+		local src = fetchRemoteSource(LH_UI_BASE .. fileName, LH_UI_CACHE_PREFIX .. fileName, 64, function(text)
+			local ok, chunk = pcall(ls, text)
+			return ok and typeof(chunk) == "function"
+		end)
+		if type(src) ~= "string" then return nil end
+
 		local ok, chunk = pcall(ls, src)
 		if not ok or typeof(chunk) ~= "function" then return nil end
 		local ok2, res = pcall(chunk)
