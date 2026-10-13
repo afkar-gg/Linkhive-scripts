@@ -9171,7 +9171,45 @@ end
 				-- walks back to the treadmill once the egg is delivered. Instant
 				-- TP uses neither of them -- that is exactly what sets it apart
 				-- from Instant Steal.
+				local worldResetTime = 0
+				local lastResetCheck = 0
+
+				local function getWorldTime()
+					local ok, result = pcall(function()
+						local lighting = game:GetService("Lighting")
+						return lighting.ClockTime
+					end)
+					if ok and type(result) == "number" then
+						return result
+					end
+					return 0
+				end
+
+				task.spawn(function()
+					while alive do
+						task.wait(1)
+						if state.Busy then
+							local now = os.clock()
+							if now - lastResetCheck >= 1 then
+								lastResetCheck = now
+								local wt = getWorldTime()
+								if wt < 0.5 and worldResetTime > 0 and os.clock() - worldResetTime > 60 then
+									worldResetTime = 0
+									state.Cancel = true
+									status("World reset detected")
+								elseif wt >= 0.5 then
+									worldResetTime = now
+								end
+							end
+						end
+					end
+				end)
+
 				local function runStandalone(uid, cancelFn, useDecoy, toTreadmill)
+					if state.Busy then
+						return false
+					end
+					state.Busy = true
 					state.Cancel = false
 					state.Uid = uid
 					if saeApi.Steal.Carrying == true and not state.Carrying then
@@ -9253,6 +9291,7 @@ end
 					if not ok then
 						status("Error: " .. tostring(err))
 					end
+					state.Busy = false
 
 					return ok and delivered == true
 				end
@@ -9739,32 +9778,46 @@ end
 				--
 				-- "Instant TP" is the standalone's instantTP routine on its own:
 				-- run to the egg, take it, hop home and stop there.
-				if saeApi.SafeCarry.Teleport then
-					local instantOk, instantDelivered = pcall(saeApi.SafeCarry.InstantTPRun, targetEgg, stealGen)
+				if saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal then
+					local isInstantSteal = saeApi.SafeCarry.InstantSteal == true
+					local instantOk, instantDelivered = pcall(function()
+						if isInstantSteal then
+							return saeApi.SafeCarry.InstantStealRun(targetEgg, stealGen)
+						else
+							return saeApi.SafeCarry.InstantTPRun(targetEgg, stealGen)
+						end
+					end)
 					stopTeleport()
 					saeApi.Steal.Active = false
 					saeApi.Steal.LastFinishedAt = os.clock()
+					local methodName = isInstantSteal and "Instant Steal" or "Instant TP"
 					if not instantOk then
-						str2 = "Instant TP error: " .. tostring(instantDelivered)
+						str2 = methodName .. " error: " .. tostring(instantDelivered)
 					else
 						str2 = instantDelivered and "Delivered" or str2
 					end
-					return true
-				end
+					if uid then
+						local finishedRecord = forcedQueue[uid]
+						if finishedRecord and finishedRecord.Once then
+							forcedQueue[uid] = nil
+						end
+						uid = nil
+					end
+					guardClaim.Uid = nil
+					guardClaim.Freed = nil
+					guardClaim.Token = nil
 
-				-- "Instant Steal" is the same route with the decoy and the
-				-- treadmill added (decoy, run to the egg, grab, instantTP home,
-				-- treadmill), so it bypasses the SafeCarry / analyzer plan too.
-				if saeApi.SafeCarry.InstantSteal then
-					local instantOk, instantDelivered = pcall(saeApi.SafeCarry.InstantStealRun, targetEgg, stealGen)
-					stopTeleport()
-					saeApi.Steal.Active = false
-					saeApi.Steal.LastFinishedAt = os.clock()
-					if not instantOk then
-						str2 = "Instant Steal error: " .. tostring(instantDelivered)
-					else
-						str2 = instantDelivered and "Delivered" or str2
+					if str2 == "Delivered" and not saeApi.IsNight() then
+						saeApi.Movement.StealFirst = true
 					end
+
+					if not saeApi.Steal.Wanted then
+						nextIdleAt = os.clock() + stealCooldown
+					end
+
+					saeApi.ReleaseMovement("steal")
+					flag2 = false
+					scheduler.Wake()
 					return true
 				end
 
@@ -26638,7 +26691,10 @@ task.defer(function()
 	end
 
 	if type(saeApi.RestoreStealPanel) == "function" then
-		pcall(saeApi.RestoreStealPanel)
+		local ok, err = pcall(saeApi.RestoreStealPanel)
+		if not ok and fn then
+			pcall(fn, "[Linkhive] RestoreStealPanel error: " .. tostring(err))
+		end
 	end
 end)
 
