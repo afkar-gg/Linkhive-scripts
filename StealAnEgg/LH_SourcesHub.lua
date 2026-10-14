@@ -186,6 +186,8 @@ do
 		end)
 
 		if type(src) == "string" and typeof(ls) == "function" then
+			src = src:gsub('"CanvasGroup"', '"Frame"')
+			src = src:gsub("local%s+h%s*=%s*aa:Create%(e,%s*d,%s*f%)%s*h:Play%(%)%s*return%s+h", "local ok,h=pcall(aa.Create,aa,e,d,f) if ok and h then h:Play() return h end return nil")
 			local ok, res = pcall(function() return ls(src)() end)
 			if ok and type(res) == "table" then Airflow = res end
 		end
@@ -505,6 +507,26 @@ do
 				Callback = function() if cfg.Callback then task.spawn(cfg.Callback) end end,
 			})
 			h._af = af
+			if cfg.IconSize and af and af._frame then
+				pcall(function()
+					local iconFrame = af._frame:FindFirstChildWhichIsA("Frame")
+					if iconFrame then
+						local newSz = tonumber(cfg.IconSize) or 32
+						local delta = newSz - 16
+						iconFrame.Size = UDim2.fromOffset(newSz, newSz)
+						for _, child in ipairs(af._frame:GetChildren()) do
+							if child:IsA("TextLabel") then
+								child.Position += UDim2.fromOffset(delta, 0)
+								child.Size -= UDim2.fromOffset(delta, 0)
+							end
+						end
+						local img = iconFrame:FindFirstChildWhichIsA("ImageLabel")
+						if img and cfg.UntintIcon ~= false then
+							img.ImageColor3 = Color3.fromRGB(255, 255, 255)
+						end
+					end
+				end)
+			end
 			if h._btnText then pcall(function() af:SetText(tostring(h._btnText)) end) end
 			if h._applyVis then h._applyVis() end
 		end)
@@ -871,7 +893,7 @@ do
 				--!mv:vm skid
 				local function sweep()
 					if afWin._logo then watch(afWin._logo) end
-					local winGui = guiParent():FindFirstChild(HUB_NAME)
+					local winGui = afWin.Gui or guiParent():FindFirstChild(HUB_NAME)
 					if winGui then
 						for _, d in ipairs(winGui:GetDescendants()) do watch(d) end
 						if not afWin._iconHooked then
@@ -885,6 +907,85 @@ do
 					task.delay(d, function() pcall(sweep) end)
 				end
 			end)
+
+			local function fastSelectTab(winSelf, targetTab)
+				if type(targetTab) == "string" then
+					for _, t in ipairs(winSelf.Tabs or {}) do
+						if t.Name == targetTab then targetTab = t; break end
+					end
+				end
+				if type(targetTab) ~= "table" or winSelf.CurrentTab == targetTab then return end
+				local prevTab = winSelf.CurrentTab
+				winSelf.CurrentTab = targetTab
+				local theme = winSelf.Theme or (Airflow and Airflow.Theme) or {}
+				local mutedColor = theme.Muted or Color3.fromHex("#7A5F00")
+				local textColor = theme.Text or Color3.fromHex("#2B1F00")
+				local accentColor = theme.Accent or Color3.fromHex("#5C4200")
+
+				if prevTab then
+					if prevTab._button then
+						pcall(function()
+							TweenService:Create(prevTab._button, TweenInfo.new(0.15), {BackgroundTransparency = 1}):Play()
+						end)
+					end
+					if prevTab._stroke then
+						pcall(function()
+							TweenService:Create(prevTab._stroke, TweenInfo.new(0.15), {Transparency = 1}):Play()
+						end)
+					end
+					if prevTab._label then
+						pcall(function()
+							TweenService:Create(prevTab._label, TweenInfo.new(0.15), {TextColor3 = mutedColor}):Play()
+						end)
+					end
+					if prevTab._icon then
+						pcall(function()
+							TweenService:Create(prevTab._icon, TweenInfo.new(0.15), {ImageColor3 = mutedColor}):Play()
+						end)
+					end
+					if prevTab._page then
+						prevTab._page.Visible = false
+					end
+				end
+
+				if targetTab._button then
+					pcall(function()
+						TweenService:Create(targetTab._button, TweenInfo.new(0.15), {BackgroundTransparency = 0}):Play()
+					end)
+				end
+				if targetTab._stroke then
+					pcall(function()
+						TweenService:Create(targetTab._stroke, TweenInfo.new(0.15), {Transparency = 0}):Play()
+					end)
+				end
+				if targetTab._label then
+					pcall(function()
+						TweenService:Create(targetTab._label, TweenInfo.new(0.15), {TextColor3 = textColor}):Play()
+					end)
+				end
+				if targetTab._icon then
+					pcall(function()
+						TweenService:Create(targetTab._icon, TweenInfo.new(0.15), {ImageColor3 = accentColor}):Play()
+					end)
+				end
+
+				pcall(function() winSelf:_placeIndicator(targetTab) end)
+
+				local newPage = targetTab._page
+				if newPage then
+					if winSelf.Content and newPage.Parent ~= winSelf.Content then
+						newPage.Parent = winSelf.Content
+					end
+					newPage.Position = UDim2.fromOffset(0, 0)
+					newPage.Visible = true
+				end
+			end
+
+			afWin.SelectTab = fastSelectTab
+			local meta = getmetatable(afWin)
+			if meta and meta ~= afWin then
+				meta.SelectTab = fastSelectTab
+			end
 		end
 
 		local main = {name = cfg.name or "main", isMain = true, tabs = {}, order = {}, current = nil, af = afWin}
@@ -18195,6 +18296,9 @@ do
 		end)
 	end
 
+	local webhookTab = linkhiveWindow:CreateTab({ Name = "Webhook", SectionsExpanded = true })
+	lib.tabHandles["Webhook"] = webhookTab
+
 	local miscTab = linkhiveWindow:CreateTab({ Name = "Misc", SectionsExpanded = true })
 	local performanceSection = miscTab:CreateSection({ Name = "Performance", Expanded = true })
 
@@ -19885,6 +19989,7 @@ do
 	local HttpService = game:GetService("HttpService")
 
 	local DEV_AVATAR = "rbxasset://textures/ui/GuiImagePlaceholder.png"
+	local AFKAR_AVATAR = "rbxassetid://93459612901981"
 
 	--!mv:vm skid
 	local function eggDirectory()
@@ -20149,25 +20254,29 @@ do
 			local section = tab:CreateSection({ Name = "Team", Expanded = true })
 			section:CreateText({
 				Name = "Who builds Linkhive",
-				Text = "A small team keeps Linkhive running. The two cards below are placeholders - swap in the real names, roles and profile pictures once the line-up is final.",
+				Text = "The developers behind Linkhive and its Steal An Egg automation suite.",
 			})
 			section:CreateButton({
-				Name = "Placeholder Developer",
-				Note = "Lead Developer - delivery engine, anti-guard and the steal pipeline",
-				Icon = DEV_AVATAR,
+				Name = "Linkhive.lol",
+				Note = "Lead Developer",
+				Icon = AIRFLOW_ICON,
+				IconSize = 32,
+				UntintIcon = true,
 				Callback = function()
 					if type(v.Notify) == "function" then
-						pcall(v.Notify, "Developer", "This slot is reserved for a Linkhive developer.", 4)
+						pcall(v.Notify, "Linkhive.lol", "Lead Developer", 4)
 					end
 				end,
 			})
 			section:CreateButton({
-				Name = "Placeholder Developer",
-				Note = "Interface Developer - Airflow bridge, overlays and the remote UI modules",
-				Icon = DEV_AVATAR,
+				Name = "afkar.lol",
+				Note = "Developer",
+				Icon = AFKAR_AVATAR,
+				IconSize = 32,
+				UntintIcon = true,
 				Callback = function()
 					if type(v.Notify) == "function" then
-						pcall(v.Notify, "Developer", "This slot is reserved for a Linkhive developer.", 4)
+						pcall(v.Notify, "afkar.lol", "Developer", 4)
 					end
 				end,
 			})
@@ -20426,12 +20535,55 @@ do
 	local UPDATES_URL = tostring(lib.LH_UI_BASE or "") .. "Linkhive_Updates.luau"
 	local UPDATES_CACHE = "Linkhive/StealAnEgg/Linkhive_Updates.luau"
 
+	local BUILTIN_UPDATES = {
+		Version = "3.4.0",
+		Released = "2026-02-14",
+		Changes = {
+			{
+				Type = "Added",
+				Text = "Home tab: greeting, account summary, live field egg stats and a one-click refresh.",
+			},
+			{
+				Type = "Added",
+				Text = "Developer tab listing the team and their roles.",
+			},
+			{
+				Type = "Added",
+				Text = "Webhook tab: post steal results to a Discord webhook, with per-event toggles and a test button.",
+			},
+			{
+				Type = "Added",
+				Text = "Updates tab, reading this feed so the changelog ships without a client update.",
+			},
+			{
+				Type = "Changed",
+				Text = "The Predictor tab is gone; the Webhook tab took its place.",
+			},
+			{
+				Type = "Changed",
+				Text = "The Events tab is parked behind a Coming Soon notice while its tools are rebuilt.",
+			},
+			{
+				Type = "Improved",
+				Text = "Dead code removed and hot loops trimmed, for a lighter run under obfuscation.",
+			},
+			{
+				Type = "Fixed",
+				Text = "The Steal Panel opens on every execution again instead of only the first one.",
+			},
+			{
+				Type = "Fixed",
+				Text = "Egg and decoy clones keep their Humanoid, so they keep their clothes.",
+			},
+		},
+	}
+
 	--!mv:vm skid
 	local function parseUpdateFeed(text)
 		if type(text) ~= "string" or #text < 8 then return nil end
-		local loadString = lib.resolveLoadstring
-		if type(loadString) == "function" then
-			local okChunk, chunk = pcall(loadString, text)
+		local ls = (type(lib.resolveLoadstring) == "function" and lib.resolveLoadstring()) or loadstring
+		if typeof(ls) == "function" then
+			local okChunk, chunk = pcall(ls, text)
 			if okChunk and typeof(chunk) == "function" then
 				local okRun, data = pcall(chunk)
 				if okRun and type(data) == "table" then return data end
@@ -20468,7 +20620,7 @@ do
 			local data = parseUpdateFeed(cached)
 			if data then return data end
 		end
-		return nil, "The update feed could not be reached or parsed"
+		return BUILTIN_UPDATES
 	end
 
 	lib.pendingTabs[#lib.pendingTabs + 1] = {
@@ -20477,7 +20629,6 @@ do
 			local section = tab:CreateSection({ Name = "What's new", Expanded = true })
 			local versionText = section:CreateText({ Name = "Version", Text = "Checking for updates..." })
 			local changesText = section:CreateText({ Name = "Changes", Text = " " })
-			section:CreateText({ Name = "Source", Text = UPDATES_URL })
 
 			--!mv:vm skid
 			local function loadFeed()
