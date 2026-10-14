@@ -124,7 +124,7 @@ do
 
 
 	local AIRFLOW_URL = "https://raw.githubusercontent.com/PookiePepelsss/Airflow-UI/refs/heads/main/Source.luau"
-	local AIRFLOW_CACHE = "Linkhive_Airflow.luau"
+	local AIRFLOW_CACHE = "Linkhive_Airflow_v2.luau"
 	local AIRFLOW_ICON = "rbxassetid://95796400321273"
 	local AIRFLOW_ICON_ID = AIRFLOW_ICON:match("(%d+)") or AIRFLOW_ICON
 	local HUB_NAME = "Linkhive"
@@ -186,8 +186,11 @@ do
 		end)
 
 		if type(src) == "string" and typeof(ls) == "function" then
-			src = src:gsub('"CanvasGroup"', '"Frame"')
+			src = src:gsub('c%(I,%s*{Name%s*=%s*"Body"', 'c("Frame",{Name="Body"')
+			src = src:gsub("for%s+b,c%s+in%s+pairs%(b%)%s*do%s*if%s+b~=\"Parent\"%s*then%s*a%[b%]%s*=%s*c%s+end%s+end", 'for b,c in pairs(b) do if b~="Parent" then pcall(function() a[b]=c end) end end')
 			src = src:gsub("local%s+h%s*=%s*aa:Create%(e,%s*d,%s*f%)%s*h:Play%(%)%s*return%s+h", "local ok,h=pcall(aa.Create,aa,e,d,f) if ok and h then h:Play() return h end return nil")
+			src = src:gsub('local Q=c%("ImageLabel",{Position=UDim2.fromOffset%(22,27%),Size=UDim2.fromOffset%(30,28%),BackgroundTransparency=1,Image="",ImageColor3=a.Accent', 'local Q=c("ImageLabel",{Position=UDim2.fromOffset(22,27),Size=UDim2.fromOffset(30,28),BackgroundTransparency=1,Image="",ImageColor3=Color3.fromRGB(255,255,255)')
+			src = src:gsub('local n=c%("ImageLabel",{AnchorPoint=Vector2.new%(%.5,%.5%),Position=UDim2.fromScale%(%.5,%.5%),Size=UDim2.fromScale%(%.5,%.5%),Rotation=-14,BackgroundTransparency=1,ImageColor3=a.Accent', 'local n=c("ImageLabel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(.5,.5),Rotation=-14,BackgroundTransparency=1,ImageColor3=Color3.fromRGB(255,255,255)')
 			local ok, res = pcall(function() return ls(src)() end)
 			if ok and type(res) == "table" then Airflow = res end
 		end
@@ -885,6 +888,7 @@ do
 				--!mv:vm skid
 				local function watch(inst)
 					if not isLinkhiveIcon(inst) then return end
+					pcall(function() inst:SetAttribute("AirflowNoTheme", true) end)
 					untint(inst)
 					pcall(function()
 						inst:GetPropertyChangedSignal("ImageColor3"):Connect(function() untint(inst) end)
@@ -970,6 +974,7 @@ do
 				end
 
 				pcall(function() winSelf:_placeIndicator(targetTab) end)
+				pcall(function() winSelf:_revealCards(targetTab) end)
 
 				local newPage = targetTab._page
 				if newPage then
@@ -1172,7 +1177,9 @@ do
 			main:SetOpen(true)
 		end
 		revealTabs()
-		task.delay(3, function() pcall(revealTabs) end)
+		for _, d in ipairs({0.5, 1.5, 3.0}) do
+			task.delay(d, function() pcall(revealTabs) end)
+		end
 		buildDock()
 		task.delay(3, function() lib.ParticlesOn = true end)
 		for _, fn in ipairs(fireAtFinalize) do task.spawn(pcall, fn) end
