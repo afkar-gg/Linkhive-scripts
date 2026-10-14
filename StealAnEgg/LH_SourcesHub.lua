@@ -46,6 +46,8 @@ local lib = {
 	eventsWindow = nil,
 	homeTab = nil,
 	eventsTab = nil,
+	earlyTabs = { "Home", "Developer", "Updates" },
+	tabHandles = {},
 	pendingTabs = {},
 	newWindow = nil,
 	_finalized = false,
@@ -890,7 +892,15 @@ do
 			local label_ = tostring(display or name)
 			local afTab
 			if afWin then
-				pcall(function() afTab = afWin:CreateTab({ Name = label_ }) end)
+				local ok, res = pcall(function() return afWin:CreateTab({ Name = label_ }) end)
+				if ok then
+					afTab = res
+				else
+					warn("[Linkhive] Airflow could not create the '" .. label_ .. "' tab: " .. tostring(res))
+				end
+				if afTab == nil then
+					warn("[Linkhive] the '" .. label_ .. "' tab has no Airflow handle and will not be shown.")
+				end
 			end
 			local tab = setmetatable({name = name, mode = "airflow", afTab = afTab, window = main}, Tab)
 			main.tabs[name] = tab
@@ -943,7 +953,12 @@ do
 		lib._finalized = false
 		table.clear(airflowSections)
 		local w = setmetatable({main = main, events = main}, Win)
-		lib.homeTab = main:AddTab("Home", false, "Home")
+		table.clear(lib.tabHandles)
+		for _, earlyName in ipairs(lib.earlyTabs) do
+			local earlyTab = main:AddTab(earlyName, false, earlyName)
+			lib.tabHandles[earlyName] = earlyTab
+			if earlyName == "Home" then lib.homeTab = earlyTab end
+		end
 		w.defaultTab = main:AddTab(cfg.DefaultTab or "Main")
 		lib.eventsTab = main:AddTab("Events", false, "Events")
 		return w
@@ -1015,11 +1030,32 @@ do
 		if Dock.Build then pcall(Dock.Build) end
 	end
 
+	--!mv:vm skid
+	local function revealTabs()
+		local win = lib.mainWindow
+		local afWin = win and win.af
+		if not afWin then return end
+		local afTabs = afWin.Tabs
+		if type(afTabs) == "table" then
+			for _, afTab in ipairs(afTabs) do
+				local button = afTab and afTab._button
+				if button then pcall(function() button.Visible = true end) end
+			end
+		end
+		pcall(function()
+			local list = afWin.TabList
+			if list and list.ScrollBarThickness == 0 then
+				list.ScrollBarThickness = 4
+			end
+		end)
+	end
+
 	function lib:Finalize(cfg)
 		local main = lib.mainWindow
 		buildConfigTab()
 		for _, lateTab in ipairs(lib.pendingTabs) do
-			local late = main:AddTab(lateTab.name, false, lateTab.name)
+			local late = lib.tabHandles[lateTab.name] or main:AddTab(lateTab.name, false, lateTab.name)
+			lib.tabHandles[lateTab.name] = late
 			if lateTab.build then pcall(lateTab.build, late) end
 		end
 		--!mv:vm skid
@@ -1034,6 +1070,8 @@ do
 			main:Select((cfg and cfg.MainTab and cfg.MainTab.name) or main.order[1])
 			main:SetOpen(true)
 		end
+		revealTabs()
+		task.delay(3, function() pcall(revealTabs) end)
 		buildDock()
 		task.delay(3, function() lib.ParticlesOn = true end)
 		for _, fn in ipairs(fireAtFinalize) do task.spawn(pcall, fn) end
