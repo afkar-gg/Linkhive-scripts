@@ -34,8 +34,8 @@ This document tracks the execution steps for refactoring, fixing, and verifying 
 - [x] Rename `LH_SourcesHub.comments.md` -> `LH.comments.md`.
 - [x] Update documentation references in `AGENTS.md`, `RALLY_EVENT_STEPS.md`, `LH.comments.md`, and `ui/` headers.
 - [x] Commit and push inside `afkar-gg/lhui`.
-- [ ] Commit and push inside `1linkhive` submodule.
-- [ ] Stage submodule bump and commit in parent repo, push parent repo.
+- [x] Commit and push inside `1linkhive` submodule.
+- [x] Stage submodule bump and commit in parent repo, push parent repo.
 
 ## Step 5: Steal Panel, UI Lag, Rally Detection, Toggle Reveal
 - [x] **Steal Panel never showed** — see `ARRANGEMENTS_RUNBOOK.md` §3A. Three
@@ -61,5 +61,8 @@ This document tracks the execution steps for refactoring, fixing, and verifying 
   pre-date this change and reproduce identically on the previous revision.
 
 ## Step 6: Git Push (submodule first, then parent pointer)
-- [ ] Commit and push inside the `1linkhive` submodule.
-- [ ] Stage the submodule bump and commit in the parent repo, then push.
+- [x] Commit and push inside the `1linkhive` submodule (`c34d0f7..a3f8cd2`).
+- [x] Stage the submodule bump and commit in the parent repo, then push.
+  The parent had diverged (remote `bb189ca` bumped the pointer to `c34d0f7`),
+  so the two local commits were rebased onto it first — clean, no conflicts —
+  and the pointer ended at `a3f8cd2` (`bb189ca..bf2c457`).
