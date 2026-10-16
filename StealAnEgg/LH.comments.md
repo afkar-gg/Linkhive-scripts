@@ -118,16 +118,16 @@ to `lhui` (see rule 8).
 
 | Hub symbol | Line | Role |
 | --- | ---: | --- |
-| `LH_UI_BASE` | 226 | raw-URL prefix the modules are fetched from — `https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/` |
-| `LH_UI_FILES` | 227 | module name → file name (the six files above) |
-| `LH_UI_CACHE_PREFIX` | 235 | disk-cache key prefix (`Linkhive_UI_`) |
-| `fetchRemoteSource` | 154 | network-first fetch: `game:HttpGet` wins, the disk cache is only the offline fallback, and the cache is rewritten whenever the source changed |
-| `fetchRemoteModule` | 240 | `fetchRemoteSource → loadstring → call` |
-| `loadUI(name, ctx)` | 257 | memoised; exposed as `lib.LoadUI`; returns `nil` + warns on failure |
+| `LH_UI_BASE` | 259 | raw-URL prefix the modules are fetched from — `https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/` |
+| `LH_UI_FILES` | 260 | module name → file name (the six files above) |
+| `LH_UI_CACHE_PREFIX` | 268 | disk-cache key prefix (`Linkhive_UI_`) |
+| `fetchRemoteSource` | 187 | network-first fetch: `game:HttpGet` wins, the disk cache is only the offline fallback, and the cache is rewritten whenever the source changed |
+| `fetchRemoteModule` | 272 | `fetchRemoteSource → loadstring → call` |
+| `loadUI(name, ctx)` | 285 | memoised; exposed as `lib.LoadUI`; returns `nil` + warns on failure |
 
-Load sites: `loadUI("UI", uiCtx)` L297 · `loadUI("Overlays", …)` L330 ·
-`loadUI("Dock", …)` L1024 · `lib.LoadUI("StealPanel", …)` L814 & L17255 ·
-`lib.LoadUI("ESP", …)` L17243 · `lib.LoadUI("AntiGuard", …)` L19126.
+Load sites: `loadUI("UI", uiCtx)` L326 · `loadUI("Overlays", …)` L359 ·
+`loadUI("Dock", …)` L1231 · `lib.LoadUI("StealPanel", …)` L907 & L17506 ·
+`lib.LoadUI("ESP", …)` L17493 · `lib.LoadUI("AntiGuard", …)` L19393.
 
 ### Rules for every AI agent / assistant
 
@@ -138,12 +138,12 @@ Load sites: `loadUI("UI", uiCtx)` L297 · `loadUI("Overlays", …)` L330 ·
    change is not finished until all of these agree:
    - the module file in `ui/`;
    - its ctx contract (the header block lists every `ctx.*` key it reads);
-   - the hub call site that builds that ctx (`uiCtx` L287, `espCtx` L17222,
-     `stealPanelCtx` L17246, `antiGuardUiCtx` L19103, and the inline Overlays / Dock ctxs);
+   - the hub call site that builds that ctx (`uiCtx` L316, `espCtx` L17472,
+     `stealPanelCtx` L17496, `antiGuardUiCtx` L19370, and the inline Overlays / Dock ctxs);
    - this document (the *UI modules* table, the per-surface sections, the line anchors);
    - `AGENTS.md` when the change alters an architecture-level fact.
 3. **Renaming or adding a module is a three-point edit:** the file in `ui/`, the
-   `LH_UI_FILES` entry (L227), and the matching `loadUI(...)` call site.
+   `LH_UI_FILES` entry (L260), and the matching `loadUI(...)` call site.
 4. **Every module stays `return function(ctx) -> table`.** All outer-scope
    dependencies are injected through `ctx`; a module must never reference a hub local
    by name — it runs in a different chunk and cannot see them.
@@ -153,7 +153,7 @@ Load sites: `loadUI("UI", uiCtx)` L297 · `loadUI("Overlays", …)` L330 ·
    is an anonymous function, and never on a colon-method (`function T:M()`), because the
    plaintext emission loses the implicit `self`.
 6. **Keep the two palettes in sync.** The `C` table (now in `Linkhive_UI.luau`) and the
-   Airflow theme table in the hub (L200) describe the same "Beeswarm" scheme in two
+   Airflow theme table in the hub (L233) describe the same "Beeswarm" scheme in two
    vocabularies; a colour change has to land in both.
 7. **Re-verify after any edit:** `luau-compile --binary` (exit 0) on the edited module
    *and* on `LH.lua`, then regenerate + run the adapter smoke test
@@ -215,7 +215,7 @@ few values the logic still reads. Contracts worth remembering:
 - [ESP world tags](#esp-world-tags)
 - [Tabs — the sidebar, in creation order](#tabs--the-sidebar-in-creation-order)
 - [Home tab — the front page](#home-tab--the-front-page)
-- [Events tab — parked behind Coming Soon](#events-tab--parked-behind-coming-soon)
+- [Events tab — Rally Race and Event Shop](#events-tab--rally-race-and-event-shop)
 - [Webhook tab — Discord config and sender](#webhook-tab--discord-config-and-sender)
 - [Developer tab](#developer-tab)
 - [Updates tab and the changelog feed](#updates-tab-and-the-changelog-feed)
@@ -228,13 +228,14 @@ few values the logic still reads. Contracts worth remembering:
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 8 | `LinkhiveAD.cr = (typeof(cloneref) == "function") and cloneref or function(x) return x...` | Layer 1 — cloneref |
-| 9 | `LinkhiveAD.ncc = (typeof(newcclosure) == "function") and newcclosure or function(f) r...` | Layer 2 — newcclosure |
-| 10 | `local names = {"Handle","Weld","Attachment","Joint","Motor","Bone","RootConstraint","...` | Layer 3 — pseudo-legit part names |
-| 14 | `function LinkhiveAD.jitter(base, amp)` | Layer 6 — jitter helper |
-| 18 | `pcall(function()` | Layer 7 — script-source evasion |
-| 32 | `pcall(function() local o = game:GetService("CoreGui"):FindFirstChild("LinkhiveGui"); ...` | clean relaunch: drop any previous Linkhive interface |
-| 39 | `local getconnections, queue_on_teleport, queueonteleport, loadstring, WebSocket, syn,...` | Not available to the script (nothing may load remote code, open sockets, queue itself on teleport or disable the game's own connections) |
+| 40 | `LinkhiveAD.cr = (typeof(cloneref) == "function") and cloneref or function(x) return x...` | Layer 1 — cloneref |
+| 41 | `LinkhiveAD.ncc = (typeof(newcclosure) == "function") and newcclosure or function(f) r...` | Layer 2 — newcclosure |
+| 42 | `local names = {"Handle","Weld","Attachment","Joint","Motor","Bone","RootConstraint","...` | Layer 3 — pseudo-legit part names |
+| 46 | `function LinkhiveAD.jitter(base, amp)` | Layer 6 — jitter helper |
+| 50 | `pcall(function()` | Layer 7 — script-source evasion |
+| 64 | `pcall(function() local o = game:GetService("CoreGui"):FindFirstChild("LinkhiveGui"); ...` | clean relaunch: drop any previous Linkhive interface |
+| 71 | `local getconnections, queue_on_teleport, queueonteleport, WebSocket, syn, fluxus = nil, nil,...` | Not available to the script (nothing may load remote code, open sockets, queue itself on teleport or disable the game's own connections) |
+| 150 | `pcall(function()` | the stale-interface sweep, run **before** the hub's own `ScreenGui` is created. It matches by name, so running it afterwards found `gui` itself and destroyed it — the Dock, Overlays, Steal Panel, Anti-Guard pill and ESP tags all build into that ScreenGui, so they vanished while the Airflow window (which owns a separate ScreenGui) survived. That was the "Steal Panel never shows" bug |
 
 ## UI adapter — the Airflow bridge
 
@@ -258,7 +259,7 @@ modules and keeps only the adapter plus the game logic.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 45 | `mainWindow = nil,` | fields assigned further down (declared here so the whole adapter shares one shape) |
+| 77 | `mainWindow = nil,` | fields assigned further down (declared here so the whole adapter shares one shape) |
 
 ### persistence (local config file, same keys as before)
 
@@ -284,26 +285,27 @@ back as `lib.UI.*`. The main interface itself is Airflow's.
 | Line | Code anchor | Note |
 | ---: | --- | --- |
 | — | `g.Color = ColorSequence.new({` | (in `Linkhive_UI.luau`) amber <-> dark amber: on the bright window a cream-on-cream stroke would be invisible, so the "living" shimmer runs in the dark steps. |
-| 116 | `local gui = Instance.new("ScreenGui")` | the one overlay container the hub still builds itself (banners, badges, the steal panel, the dock) |
+| 162 | `local gui = Instance.new("ScreenGui")` | the one overlay container the hub still builds itself (banners, badges, the steal panel, the dock) |
 
 ### UI modules: fetch, cache only as a fallback, load
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 154 | `local function fetchRemoteSource(url, cacheName, minLength, validate)` | the single fetch primitive: tries `game:HttpGet` first and accepts the result only when it passes `minLength` + `validate`, rewrites the disk cache when the source changed, and falls back to `readfile` only when the network result is unusable. Network-first is deliberate — a cache-first read pinned the hub to a stale module forever (the Steal Panel fix shipped but the runtime kept loading the pre-fix copy). |
-| 226 | `local LH_UI_BASE = "https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/"` | the raw URL prefix the six modules are fetched from; `LH_UI_FILES` names them appended to it |
-| 240 | `local function fetchRemoteModule(fileName)` | `fetchRemoteSource` → `loadstring` → call — the same shape as the Airflow fetch below |
-| 257 | `local function loadUI(name, ctx)` | memoised per name; returns `nil` (and warns) when the fetch or the build fails, so the hub degrades instead of throwing |
+| 187 | `local fetchRemoteSource = MV_OMIT(function(url, cacheName, minLength, validate)` | the single fetch primitive: tries `game:HttpGet` first and accepts the result only when it passes `minLength` + `validate`, rewrites the disk cache when the source changed, and falls back to `readfile` only when the network result is unusable. Network-first is deliberate — a cache-first read pinned the hub to a stale module forever (the Steal Panel fix shipped but the runtime kept loading the pre-fix copy). |
+| 259 | `local LH_UI_BASE = "https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/"` | the raw URL prefix the six modules are fetched from; `LH_UI_FILES` names them appended to it |
+| 272 | `local fetchRemoteModule = MV_OMIT(function(fileName)` | `fetchRemoteSource` → `loadstring` → call — the same shape as the Airflow fetch below |
+| 285 | `local loadUI = MV_OMIT(function(name, ctx)` | memoised per name; returns `nil` (and warns) when the fetch or the build fails, so the hub degrades instead of throwing |
+| 314 | `lib.stealPanelCtx = false` | the Steal Panel's ctx slot, declared empty up front. `lib.NewToolWindow` refuses to build until the real ctx is published (L17505), because `LoadUI` memoises per name — a build against this empty table would be cached forever |
 
 ### Airflow-UI: fetch, cache only as a fallback, load
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 128 | `local AIRFLOW_ICON = "rbxassetid://95796400321273"` | Linkhive icon |
+| 174 | `local AIRFLOW_ICON = "rbxassetid://95796400321273"` | Linkhive icon |
 | — | `pcall(function()` | drop any previous Airflow window (the ScreenGui carries the window name) |
 | — | `local ok, res = pcall(function() return ls(src)() end)` | loadstring returns the chunk; it has to be called to get the table |
 | — | `if Airflow then` | register the Linkhive theme and make it the active one |
-| 200 | `Airflow:AddTheme("Linkhive", {` | Same scheme as the `C` palette above, in Airflow's vocabulary. `Background` is the logo yellow, so the window reads bright; the panels/rows are pale cream on top of it, all text is dark, and the accent is dark amber (a yellow accent would disappear on yellow). |
+| 233 | `Airflow:AddTheme("Linkhive", {` | Same scheme as the `C` palette above, in Airflow's vocabulary. `Background` is the logo yellow, so the window reads bright; the panels/rows are pale cream on top of it, all text is dark, and the accent is dark amber (a yellow accent would disappear on yellow). |
 
 ### theme hooks kept as no-ops (Airflow owns the palette now)
 
@@ -327,10 +329,11 @@ every call site is unchanged.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 372 | `local airflowSections = {}` | The hub creates its sections up front but fills them in whatever order the logic happens to run (e.g. "Dr Scramble" is declared first yet its controls are built last). The original library gave every section its own frame, so that never mattered; Airflow appends by creation order, so building eagerly would detach controls from their heading. Every Airflow control is therefore queued on its section and flushed at Finalize, section by section. |
-| 393 | `h._wantVisible = h._wantVisible ~= false` | an element shows only when its section is open AND its SubOf parent is on |
+| 401 | `local airflowSections = {}` | The hub creates its sections up front but fills them in whatever order the logic happens to run (e.g. "Dr Scramble" is declared first yet its controls are built last). The original library gave every section its own frame, so that never mattered; Airflow appends by creation order, so building eagerly would detach controls from their heading. Every Airflow control is therefore queued on its section and flushed at Finalize, section by section. |
+| 422 | `h._wantVisible = h._wantVisible ~= false` | an element shows only when its section is open AND its SubOf parent is on |
 | — | `local function compatRow(section, cfg, height)` | (now in `Linkhive_UI.luau`) the hand-drawn row the tool panels use. The hub's own `Section:Create*` are Airflow-only now, so nothing in the hub calls it any more. |
-| 440 | `h._controller = {GetValue = function() return value end}` | The hub reads toggle state through saeApi.Toggle / espModule.ReadToggle, which look at `_controller.GetValue` FIRST and return `false` (a boolean, so it short-circuits) when the controller is missing. Without this the whole Auto Steal / treadmill / place-egg logic believes every toggle is off. |
+| 468 | `h._controller = {GetValue = function() return value end}` | The hub reads toggle state through saeApi.Toggle / espModule.ReadToggle, which look at `_controller.GetValue` FIRST and return `false` (a boolean, so it short-circuits) when the controller is missing. Without this the whole Auto Steal / treadmill / place-egg logic believes every toggle is off. |
+| 476 | `h._refreshSubs = function()` | reveals the sub-controls a toggle owns. The reveal is **staggered over frames** (`task.spawn` + one `task.wait(UI_BUILD_DELAY)` per sub-control, re-reading `value` each step so switching the toggle back off mid-reveal stops it) instead of flipping every sub-control visible at once — one big `Visible` sweep forces a single large layout pass on the parent `ScrollingFrame`, which is the hitch felt when enabling a toggle with a lot of sub-UI (ESP, auto sell, auto fuse, …). Same pacing as the window build. |
 
 ### tabs / sections
 
@@ -341,7 +344,7 @@ The old hand-drawn fallback (`mode == "compat"`) was removed from the hub: every
 **Build pacing.** `lib:Finalize` no longer flushes every queued control in a single
 frame. `Section:_afBuild(onStep)` runs its queue one entry at a time and calls
 `onStep` after each; Finalize passes a `stepYield` that does
-`task.wait(UI_BUILD_DELAY)` (`UI_BUILD_DELAY = 0.01`, L370). With ~116 controls that
+`task.wait(UI_BUILD_DELAY)` (`UI_BUILD_DELAY = 0.01`, L399). With ~116 controls that
 spreads the build over ~116 frames instead of one long hitch — same UI, just streamed.
 The delay is deliberately far below RideAPet/LH.lua's `0.08` because this hub has many
 more controls; `0.01` is already one frame, so raise it for a gentler build and lower
@@ -353,16 +356,18 @@ synchronous.
 
 The floating panel and its chrome moved out of the hub. `lib.NewToolWindow` is a thin
 delegate that forwards to the module through `lib.stealPanelCtx`, which the hub
-publishes at line 17254 once its own locals exist (the ctx needs `saeApi`,
+publishes at line 17505 once its own locals exist (the ctx needs `saeApi`,
 `espModule`, `stealPriority`, … so it cannot be built any earlier).
 
 ### window API
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 848 | `if afWin then` | Airflow paints every icon with the theme accent (ImageColor3 = Accent). That is right for its monochrome lucide glyphs, but the Linkhive logo is full-colour artwork: a tint multiplied into the logo's own amber background turns the whole icon muddy orange and the white bee all but disappears. Restore the logo's true colours on every ImageLabel Airflow renders it into (topbar logo, loading mark, open button) and keep it that way if Airflow re-tints it on a theme change. |
-| 884 | `for _, d in ipairs({0.4, 1.5, 3.0}) do` | the loading overlay and open button can be built a beat later |
-| 953 | `lib._finalized = false` | a fresh window starts a fresh (deferred) build |
+| 941 | `if afWin then` | Airflow paints every icon with the theme accent (ImageColor3 = Accent). That is right for its monochrome lucide glyphs, but the Linkhive logo is full-colour artwork: a tint multiplied into the logo's own amber background turns the whole icon muddy orange and the white bee all but disappears. Restore the logo's true colours on every ImageLabel Airflow renders it into (topbar logo, loading mark, open button) and keep it that way if Airflow re-tints it on a theme change. |
+| 978 | `for _, d in ipairs({0.4, 1.5, 3.0}) do` | the loading overlay and open button can be built a beat later |
+| 905 | `local function newToolWindowImpl(cfg)` | `lib.NewToolWindow` — a thin delegate to the Steal Panel module. It returns `nil` (building nothing) until `lib.stealPanelCtx` is a table, so the memoised `LoadUI("StealPanel", …)` is never called against the placeholder. |
+| 1160 | `lib._finalized = false` | a fresh window starts a fresh (deferred) build |
+| 1064 | `local function fastToggle(winSelf, on)` | replaces Airflow's `h:Toggle`. The stock one tweens the **window-wide `UIScale`** for 0.4 s on open and 0.2 s on close, which invalidates layout for the whole ~166-control subtree on every frame — the minimise/expand stutter. This version only flips `Root.Visible` and fades `Shadow` (an `ImageLabel`, so it costs no layout); the `UIScale` is left to `_fitToScreen`. |
 
 ### config sharing + dock — dock now in `ui/Linkhive_Dock.luau`
 
@@ -374,92 +379,92 @@ values under the same keys as before.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 802 | `if lib._finalized then sec:_afBuild() end` | flush a section the moment it is created if Finalize already ran, otherwise defer it (see airflowSections above) |
-| 1124 | `local function find(name)` | two remote names in the reference source are damaged ("...Finishaide"): fall back to the remote of the same family whose name has "Finish" |
+| 894 | `if lib._finalized then sec:_afBuild() end` | flush a section the moment it is created if Finalize already ran, otherwise defer it (see airflowSections above) |
+| 1368 | `local function find(name)` | two remote names in the reference source are damaged ("...Finishaide"): fall back to the remote of the same family whose name has "Finish" |
 
 ## Delivery engine — modes, safe carry, analyzer and tuning
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 3669 | `saeApi.GoMethod = {` | four delivery modes. Instant TP and Instant Steal are standalone routes that never touch the SafeCarry plan (see *Instant-TP engine* below): Instant TP runs to the egg, takes it and hops home, Instant Steal adds the decoy and the treadmill. Delivery Stop hops home with stops on the way, Normal walks (Anti Guard is its own option). Go Method: how the character reaches the egg (Fly = the hub's tween above the ground, Run = on the ground) |
-| 3690 | `saeApi.SafeCarry.Cap = function(ratio)` | one speed ceiling for the whole delivery, in every mode: 115% (hop distance is not a speed and keeps its own ratio) |
-| 3831 | `saeApi.PostClone = function()` | clone left where the egg was taken (client side, removed when the delivery ends) |
-| 3862 | `saeApi.ClearClones = function()` | removes every client-side copy of the player (Anti Guard's copy and the one left at the egg) |
-| 3880 | `saeApi.SafeCarry.CarryFps = 35` | FPS dip while the delivery is running (restores the FPS Cap slider value afterwards) |
-| 3891 | `cap.Gen = (cap.Gen or 0) + 1` | 60 / 30 FPS battle: the cap keeps flipping between the two values while it is on |
-| 3932 | `LinkhiveLib.OnRefFps = function(ref)` | screen-aware default: 35 FPS on a 60 FPS screen, 70 on 120, and so on (only while the slider is untouched) |
-| 3947 | `do` | ===== analyzer: records every delivery and copies a report to the clipboard ===== |
-| 4006 | `A.GuardObjects = function()` | guards can live in several containers: look in all of them |
-| 4266 | `A.Queues = { report = { Parts = {}, Next = 1, N = 4 }, scan = { Parts = {}, Next = 1,...` | reports are sent in 4 parts: each press copies the next one and says which it is two separate queues: the delivery report and the game scan never overwrite each other |
-| 4274 | `text = string.gsub(text, "[^\n\32-\126]", "?")` | plain ASCII only (a cut in the middle of a multi-byte character makes setclipboard fail), parts are cut on line boundaries |
-| 4344 | `local function hook(name, fn)` | server signals: everything that can explain a cancelled delivery |
-| 4400 | `saeApi.MethodStats = {}` | ===== delivery tuning: the hop pacing and the walk speed go back a step after every server rejection and ===== return to their defaults after clean deliveries ===== |
-| 4463 | `if saeApi.AntiGuard.Enabled and not saeApi.MethodApplying and saeApi.Method and saeApi.Method...` | Anti Guard only runs in Normal mode: selecting any other method (Instant TP / Delivery Stop / Instant Steal) switches it back off |
-| 6336 | `if saeApi.SafeCarry.Teleport then` | Instant TP: also send the take request itself, both ways at once |
-| 6760 | `local runHeight = (str3 == "safe" and safeCarry.Teleport) and 0 or safeCarry.RunHeight` | Instant TP only: the way back from the base side is always on the ground, in run |
-| 7118 | `saeApi.SafeCarry.Regrab = function(regrabPlayer, uid, force)` | Instant TP without Anti Guard: the server let go of the egg on the way. Take it straight back, teleporting onto it when it is far and running to it when it is close |
-| 7284 | `local crossCheckpoint = Vector3.new(x - 7, lineDropHome.Y, lineLaneZ)` | same arrival as Normal mode: first the checkpoint 7 studs past the line, then the base |
-| 7293 | `if lineDropRoot.Position.X < x - 2 then` | Anti Guard already put us in the safe zone (past the line): do not jump back in front of it |
-| 7355 | `if safeCarry.Teleport and landRoot.Position.X <= vector.X + 1 and landRoot.Position.Y...` | Instant TP: never jump backwards, if we are already closer to the line than the landing spot, stay |
-| 7389 | `pcall(saeApi.PostClone)` | a clone stays where the egg was taken, the lag starts here |
-| 7428 | `local checkRoot = saeApi.Root()` | failure detection: the server pulled us back (Relocate) or the body is far behind the hop target |
-| 7494 | `pcall(function()` | go down to the ground, drop the egg, take it back, climb back to the lane |
-| 7548 | `local held = 0` | nothing solid below (water / void): only a short pause, the egg is not dropped here |
-| 7613 | `saeApi.ClearClones()` | arrived in front of the line: no copy of us may stay behind |
-| 7637 | `if safeCarry.Teleport and not steal.Carrying then` | Instant TP: egg is down -> let go of everything (camera, clones, speed) and force the grab right away |
-| 7654 | `if not saeApi.AntiGuard.Enabled then` | no Anti Guard: egg is back in the hands, go straight to the safe zone (line checkpoint, then home) |
-| 7835 | `if safeCarry.Teleport and flag3 then` | Instant TP: if the server pulled us back while retaking the egg, go straight back to where it lies |
-| 8056 | `homeStepSpeed, homeStepLane = 1, 0` | Instant TP without Anti Guard: straight line at full carry speed, no human slow-downs or zigzag |
+| 3931 | `saeApi.GoMethod = {` | four delivery modes. Instant TP and Instant Steal are standalone routes that never touch the SafeCarry plan (see *Instant-TP engine* below): Instant TP runs to the egg, takes it and hops home, Instant Steal adds the decoy and the treadmill. Delivery Stop hops home with stops on the way, Normal walks (Anti Guard is its own option). Go Method: how the character reaches the egg (Fly = the hub's tween above the ground, Run = on the ground) |
+| 3952 | `saeApi.SafeCarry.Cap = function(ratio)` | one speed ceiling for the whole delivery, in every mode: 115% (hop distance is not a speed and keeps its own ratio) |
+| 4078 | `saeApi.PostClone = function()` | clone left where the egg was taken (client side, removed when the delivery ends) |
+| 4109 | `saeApi.ClearClones = function()` | removes every client-side copy of the player (Anti Guard's copy and the one left at the egg) |
+| 4127 | `saeApi.SafeCarry.CarryFps = 35` | FPS dip while the delivery is running (restores the FPS Cap slider value afterwards) |
+| 4138 | `cap.Gen = (cap.Gen or 0) + 1` | 60 / 30 FPS battle: the cap keeps flipping between the two values while it is on |
+| 4179 | `LinkhiveLib.OnRefFps = function(ref)` | screen-aware default: 35 FPS on a 60 FPS screen, 70 on 120, and so on (only while the slider is untouched) |
+| 4194 | `do` | ===== analyzer: records every delivery and copies a report to the clipboard ===== |
+| 4253 | `A.GuardObjects = function()` | guards can live in several containers: look in all of them |
+| 4513 | `A.Queues = { report = { Parts = {}, Next = 1, N = 4 }, scan = { Parts = {}, Next = 1,...` | reports are sent in 4 parts: each press copies the next one and says which it is two separate queues: the delivery report and the game scan never overwrite each other |
+| 4521 | `text = string.gsub(text, "[^\n\32-\126]", "?")` | plain ASCII only (a cut in the middle of a multi-byte character makes setclipboard fail), parts are cut on line boundaries |
+| 4591 | `local function hook(name, fn)` | server signals: everything that can explain a cancelled delivery |
+| 4647 | `saeApi.MethodStats = {}` | ===== delivery tuning: the hop pacing and the walk speed go back a step after every server rejection and ===== return to their defaults after clean deliveries ===== |
+| 4707 | `if saeApi.AntiGuard.Enabled and not saeApi.MethodApplying and saeApi.Method and saeApi.Method...` | Anti Guard only runs in Normal mode: selecting any other method (Instant TP / Delivery Stop / Instant Steal) switches it back off |
+| 6583 | `if saeApi.SafeCarry.Teleport then` | Instant TP: also send the take request itself, both ways at once |
+| 7007 | `local runHeight = (str3 == "safe" and safeCarry.Teleport) and 0 or safeCarry.RunHeight` | Instant TP only: the way back from the base side is always on the ground, in run |
+| 7365 | `saeApi.SafeCarry.Regrab = function(regrabPlayer, uid, force)` | Instant TP without Anti Guard: the server let go of the egg on the way. Take it straight back, teleporting onto it when it is far and running to it when it is close |
+| 7531 | `local crossCheckpoint = Vector3.new(x - 7, lineDropHome.Y, lineLaneZ)` | same arrival as Normal mode: first the checkpoint 7 studs past the line, then the base |
+| 7540 | `if lineDropRoot.Position.X < x - 2 then` | Anti Guard already put us in the safe zone (past the line): do not jump back in front of it |
+| 7602 | `if safeCarry.Teleport and landRoot.Position.X <= vector.X + 1 and landRoot.Position.Y...` | Instant TP: never jump backwards, if we are already closer to the line than the landing spot, stay |
+| 7636 | `pcall(saeApi.PostClone)` | a clone stays where the egg was taken, the lag starts here |
+| 7675 | `local checkRoot = saeApi.Root()` | failure detection: the server pulled us back (Relocate) or the body is far behind the hop target |
+| 7741 | `pcall(function()` | go down to the ground, drop the egg, take it back, climb back to the lane |
+| 7795 | `local held = 0` | nothing solid below (water / void): only a short pause, the egg is not dropped here |
+| 7860 | `saeApi.ClearClones()` | arrived in front of the line: no copy of us may stay behind |
+| 7884 | `if safeCarry.Teleport and not steal.Carrying then` | Instant TP: egg is down -> let go of everything (camera, clones, speed) and force the grab right away |
+| 7901 | `if not saeApi.AntiGuard.Enabled then` | no Anti Guard: egg is back in the hands, go straight to the safe zone (line checkpoint, then home) |
+| 8082 | `if safeCarry.Teleport and flag3 then` | Instant TP: if the server pulled us back while retaking the egg, go straight back to where it lies |
+| 8303 | `homeStepSpeed, homeStepLane = 1, 0` | Instant TP without Anti Guard: straight line at full carry speed, no human slow-downs or zigzag |
 
 ## Instant-TP engine and the steal loop
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 8158 | `local InstantEngine = (function()` | the standalone's own engine. `E.deliver` is the instantTP hop-home routine on its own; `runStandalone` is the body the two standalone delivery methods share, and `E.instantTPRun` / `E.instantSteal` are the thin wrappers the hub calls. |
-| 8172 | `SpeedCap = 1.15,` | never above 115% of the walk speed |
-| 8173 | `HopRatio = 1.515,` | hop distance = walk speed * ratio (a distance, not a speed) |
-| 8175 | `HopGap = 0.06,` | seconds between two hops (learned: grows after a pull-back, shrinks after a clean hop) |
-| 8179 | `HopLift = 42,` | height of the hops above the start |
-| 8180 | `LandOffset = 14,` | landing spot in front of the line |
-| 8184 | `RegrabFar = 40,` | egg further than this: teleport onto it, otherwise run to it |
-| 8185 | `Height = 70,` | the safe-zone run starts above the base and comes down (same as the hub) |
-| 8221 | `pcall(function()` | the server pulling us back ("Relocate") is noted so the hop is simply repeated |
-| 8241 | `local function promptNear(position, radius)` | the prompt of the egg itself (nearest egg prompt to the egg's position), never one of another egg |
-| 8257 | `local function heldByMe(uid)` | the carried egg is welded to the character: used to catch a missed carry signal (same check as the hub) |
-| 8367 | `local stealClone = nil` | a still copy of the player stays where the egg was taken during the flight; removed on arrival. The copy keeps its **Humanoid** (frozen, not destroyed) — the engine renders Shirt / Pants through it, so removing it left the copy naked — while its scripts, Animator and sounds are dropped |
-| 8455 | `local dangerCache, dangerAt = {}, 0` | portals / arenas / teleporters are walked around (same list as the hub) |
-| 8511 | `local function avoid(from, to)` | if the straight line crosses a danger zone, aim at the corner of it instead |
-| 8551 | `local function eggNow(uid, cache)` | current position of an egg lying in the world (cheap), with the snapshot as fallback |
-| 8571 | `local function grab(uid, timeout)` | take the egg that lies next to us (also used to take it back after the drop): follow it, fire its prompt and send the request |
-| 8648 | `local function carrySpeed(distance)` | safe zone: same route as the Normal mode: checkpoint 7 studs past the line, then the base. Speed = the hub's carry plan (never above 115% of the walk speed), the run starts above the base and comes down. |
-| 8651 | `local fast = base * 1.5` | SpeedRatio |
-| 8652 | `local excess = 5.5 * base` | ExcessSeconds |
-| 8673 | `local r = root()` | rise above the base first (no horizontal move), like the hub |
-| 8682 | `local start = root()` | the speed is planned once, at the start, from the distance still to go (the hub does the same) |
-| 8729 | `if state.Carrying and state.Delivered < started and not state.Cancel then` | still in the hands at home: put it down so the base takes it |
-| 8750 | `local hopStep = math.max(walkSpeed() * CFG.HopRatio, CFG.HopMin)` | hops towards the line; a pull-back repeats the same hop with a longer pause (the pause is learned) |
-| 8761 | `if not regrab(uid) then` | the server let go of the egg on the way: take it back right away |
-| 8800 | `status("Instant TP: landing next to the line")` | landing in front of the line |
-| 8804 | `if current and current.Position.X <= landing.X + 1 and current.Position.Y > landing.Y...` | never jump backwards: if we are already closer to the line than the landing spot, stay |
-| 8828 | `if state.Carrying and not state.Cancel then` | drop at the line, take it back |
-| 8846 | `releaseCamera()` | egg is down: let go of the camera and the copy, then take it back |
-| 8858 | `local ok = false` | straight to the safe zone |
-| 8904 | `local function dropDecoy()` | the standalone block. `runStandalone` is the body both standalone routes share — it never touches the SafeCarry plan: it hides the character behind a frozen decoy (Instant Steal only), runs to the egg, takes it, hops home with instantTP (egg put down at the line and taken straight back) and, for Instant Steal, walks to the treadmill for the next run. `E.instantTPRun` is Instant TP (no decoy, no treadmill), `E.instantSteal` is Instant Steal. Only ever entered from the Delivery Method dropdown; nothing else calls into this block. |
-| 8922 | `local function spawnDecoy()` | clone the character, **keep the Humanoid but freeze it** (the engine draws Shirt / Pants through the Humanoid — destroying it left the decoy naked), strip the copy of scripts / Animator / sounds / decals, anchor it at a fixed CFrame and aim the camera at it, then hide every part of the real character (`LocalTransparencyModifier = 1`). A RenderStepped connection re-pins the clone and re-hides the character every frame, so the copy never drifts and the real body stays invisible. |
-| 8996 | `local function restoreAfterDecoy()` | hand the camera back to our own Humanoid (or whatever it was looking at), un-hide the character and drop the clone. Called on every exit path — including the InstantEngine cleanup — so a cancelled steal can never leave the player invisible. |
-| 9035 | `local function goToTreadmill()` | walk back to the treadmill once the egg is delivered so the next run starts from the speed machine. Looks the machine up under `World/Machines` and `__OBJECTS/Machines` with a hard-coded fallback position, drives with `AssemblyLinearVelocity` + `Humanoid:Move` for at most 25 s, and stops inside a 5-stud radius. |
-| 9082 | `local function runToEgg(uid, egg)` | the outbound leg. If we spawn on the wrong side of the line it crosses to the safe side first (`stage = "safe"`), then runs at the egg: re-issues `takeEgg` every 0.1 s inside 9 studs, jumps when it stalls, and gives up after 120 s or on `state.Cancel`. Returns true once the egg is carried, or when we end up within 6 studs of it. |
-| 9230 | `local function runStandalone(uid, cancelFn, useDecoy, toTreadmill)` | the body the two standalone delivery routes share. `useDecoy` hides the character behind a frozen clone for the whole run, `toTreadmill` walks back to the speed machine once the egg is delivered. Everything else is identical for both: drop a different egg we may already be carrying → `fpsOn` → `runToEgg` → `grab` → `instantTP` for the trip home, plus the cancel-poller task and the unconditional `fpsOff` / `dropClone` / `ReleaseCamera` teardown. Returns `ok and delivered`. |
-| 9321 | `function E.instantTPRun(uid, cancelFn)` | Instant TP: `runStandalone(uid, cancelFn, false, false)` — no decoy, no treadmill. |
-| 9325 | `function E.instantSteal(uid, cancelFn)` | the whole attempt: `spawnDecoy` → drop a different egg we may already be carrying → `fpsOn` → `runToEgg` → `grab` → `instantTP` for the trip home → `goToTreadmill` for the reset. Mirrors `E.deliver`'s shape, including the cancel-poller task and the unconditional `restoreAfterDecoy` / `fpsOff` / `dropClone` / `ReleaseCamera` teardown. Returns `ok and delivered`. |
-| 9352 | `saeApi.SafeCarry.InstantTPRun = function(instantEgg, instantGen)` | the hub-facing entry point for Instant TP: reads the egg record's `Uid` and forwards to `InstantEngine.instantTPRun` with the standard `shouldCancelSteal` poller. Returns false for anything that is not a UID-carrying record. |
-| 9362 | `saeApi.SafeCarry.InstantStealRun = function(instantEgg, instantGen)` | the hub-facing entry point for Instant Steal: reads the egg record's `Uid` and forwards to `InstantEngine.instantSteal` with the standard `shouldCancelSteal` poller. Returns false for anything that is not a UID-carrying record. |
-| 9470 | `if saeApi.SafeCarry.Teleport then` | the egg was left on the ground (Anti Guard) and we walked back to it, so finish like the Normal mode does |
-| 9609 | `local function deliverAttempt(deliveryEgg)` | delivery with analyzer; learns from the server's answer (see Tune) |
-| 9616 | `if sc.Teleport and not saeApi.AntiGuard.Enabled then` | Instant TP without Anti Guard: nothing to wait for, so hop faster and trust the direct margin more |
-| 9723 | `if saeApi.SafeCarry.Teleport and saeApi.SafeCarry.TpFpsCap ~= false then` | Instant TP: the 60 / 30 FPS battle from the very start of the steal, released when the steal is over |
-| 9789 | `local isInstantSteal = saeApi.SafeCarry.InstantSteal == true` | one branch now covers both standalone routes: it picks `InstantStealRun` or `InstantTPRun` and calls it inside a `pcall`. The route runs itself to completion and the loop's own bookkeeping (`stopTeleport`, `Steal.Active = false`, `LastFinishedAt`) is done right here so the caller still sees a normally finished attempt. |
-| 9788 | `if saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal then` | the steal loop's early exit for both standalone methods. It sits deliberately after `HoldBelt` (the belt is still held) and before `finishSteal`, so `flyAndGrabEgg` / `deliverAttempt` — and with them the whole SafeCarry plan — are never even built. |
+| 8405 | `local InstantEngine = (function()` | the standalone's own engine. `E.deliver` is the instantTP hop-home routine on its own; `runStandalone` is the body the two standalone delivery methods share, and `E.instantTPRun` / `E.instantSteal` are the thin wrappers the hub calls. |
+| 8419 | `SpeedCap = 1.15,` | never above 115% of the walk speed |
+| 8420 | `HopRatio = 1.515,` | hop distance = walk speed * ratio (a distance, not a speed) |
+| 8422 | `HopGap = 0.06,` | seconds between two hops (learned: grows after a pull-back, shrinks after a clean hop) |
+| 8426 | `HopLift = 42,` | height of the hops above the start |
+| 8427 | `LandOffset = 14,` | landing spot in front of the line |
+| 8431 | `RegrabFar = 40,` | egg further than this: teleport onto it, otherwise run to it |
+| 8432 | `Height = 70,` | the safe-zone run starts above the base and comes down (same as the hub) |
+| 8468 | `pcall(function()` | the server pulling us back ("Relocate") is noted so the hop is simply repeated |
+| 8488 | `local function promptNear(position, radius)` | the prompt of the egg itself (nearest egg prompt to the egg's position), never one of another egg |
+| 8504 | `local function heldByMe(uid)` | the carried egg is welded to the character: used to catch a missed carry signal (same check as the hub) |
+| 8614 | `local stealClone = nil` | a still copy of the player stays where the egg was taken during the flight; removed on arrival. The copy keeps its **Humanoid** (frozen, not destroyed) — the engine renders Shirt / Pants through it, so removing it left the copy naked — while its scripts, Animator and sounds are dropped |
+| 8702 | `local dangerCache, dangerAt = {}, 0` | portals / arenas / teleporters are walked around (same list as the hub) |
+| 8758 | `local function avoid(from, to)` | if the straight line crosses a danger zone, aim at the corner of it instead |
+| 8798 | `local function eggNow(uid, cache)` | current position of an egg lying in the world (cheap), with the snapshot as fallback |
+| 8818 | `local function grab(uid, timeout)` | take the egg that lies next to us (also used to take it back after the drop): follow it, fire its prompt and send the request |
+| 8895 | `local function carrySpeed(distance)` | safe zone: same route as the Normal mode: checkpoint 7 studs past the line, then the base. Speed = the hub's carry plan (never above 115% of the walk speed), the run starts above the base and comes down. |
+| 8898 | `local fast = base * 1.5` | SpeedRatio |
+| 8899 | `local excess = 5.5 * base` | ExcessSeconds |
+| 8920 | `local r = root()` | rise above the base first (no horizontal move), like the hub |
+| 8929 | `local start = root()` | the speed is planned once, at the start, from the distance still to go (the hub does the same) |
+| 8976 | `if state.Carrying and state.Delivered < started and not state.Cancel then` | still in the hands at home: put it down so the base takes it |
+| 8997 | `local hopStep = math.max(walkSpeed() * CFG.HopRatio, CFG.HopMin)` | hops towards the line; a pull-back repeats the same hop with a longer pause (the pause is learned) |
+| 9008 | `if not regrab(uid) then` | the server let go of the egg on the way: take it back right away |
+| 9047 | `status("Instant TP: landing next to the line")` | landing in front of the line |
+| 9051 | `if current and current.Position.X <= landing.X + 1 and current.Position.Y > landing.Y...` | never jump backwards: if we are already closer to the line than the landing spot, stay |
+| 9075 | `if state.Carrying and not state.Cancel then` | drop at the line, take it back |
+| 9093 | `releaseCamera()` | egg is down: let go of the camera and the copy, then take it back |
+| 9105 | `local ok = false` | straight to the safe zone |
+| 9151 | `local function dropDecoy()` | the standalone block. `runStandalone` is the body both standalone routes share — it never touches the SafeCarry plan: it hides the character behind a frozen decoy (Instant Steal only), runs to the egg, takes it, hops home with instantTP (egg put down at the line and taken straight back) and, for Instant Steal, walks to the treadmill for the next run. `E.instantTPRun` is Instant TP (no decoy, no treadmill), `E.instantSteal` is Instant Steal. Only ever entered from the Delivery Method dropdown; nothing else calls into this block. |
+| 9169 | `local function spawnDecoy()` | clone the character, **keep the Humanoid but freeze it** (the engine draws Shirt / Pants through the Humanoid — destroying it left the decoy naked), strip the copy of scripts / Animator / sounds / decals, anchor it at a fixed CFrame and aim the camera at it, then hide every part of the real character (`LocalTransparencyModifier = 1`). A RenderStepped connection re-pins the clone and re-hides the character every frame, so the copy never drifts and the real body stays invisible. |
+| 9243 | `local function restoreAfterDecoy()` | hand the camera back to our own Humanoid (or whatever it was looking at), un-hide the character and drop the clone. Called on every exit path — including the InstantEngine cleanup — so a cancelled steal can never leave the player invisible. |
+| 9282 | `local function goToTreadmill()` | walk back to the treadmill once the egg is delivered so the next run starts from the speed machine. Looks the machine up under `World/Machines` and `__OBJECTS/Machines` with a hard-coded fallback position, drives with `AssemblyLinearVelocity` + `Humanoid:Move` for at most 25 s, and stops inside a 5-stud radius. |
+| 9329 | `local function runToEgg(uid, egg)` | the outbound leg. If we spawn on the wrong side of the line it crosses to the safe side first (`stage = "safe"`), then runs at the egg: re-issues `takeEgg` every 0.1 s inside 9 studs, jumps when it stalls, and gives up after 120 s or on `state.Cancel`. Returns true once the egg is carried, or when we end up within 6 studs of it. |
+| 9477 | `local function runStandalone(uid, cancelFn, useDecoy, toTreadmill)` | the body the two standalone delivery routes share. `useDecoy` hides the character behind a frozen clone for the whole run, `toTreadmill` walks back to the speed machine once the egg is delivered. Everything else is identical for both: drop a different egg we may already be carrying → `fpsOn` → `runToEgg` → `grab` → `instantTP` for the trip home, plus the cancel-poller task and the unconditional `fpsOff` / `dropClone` / `ReleaseCamera` teardown. Returns `ok and delivered`. |
+| 9568 | `function E.instantTPRun(uid, cancelFn)` | Instant TP: `runStandalone(uid, cancelFn, false, false)` — no decoy, no treadmill. |
+| 9572 | `function E.instantSteal(uid, cancelFn)` | the whole attempt: `spawnDecoy` → drop a different egg we may already be carrying → `fpsOn` → `runToEgg` → `grab` → `instantTP` for the trip home → `goToTreadmill` for the reset. Mirrors `E.deliver`'s shape, including the cancel-poller task and the unconditional `restoreAfterDecoy` / `fpsOff` / `dropClone` / `ReleaseCamera` teardown. Returns `ok and delivered`. |
+| 9599 | `saeApi.SafeCarry.InstantTPRun = function(instantEgg, instantGen)` | the hub-facing entry point for Instant TP: reads the egg record's `Uid` and forwards to `InstantEngine.instantTPRun` with the standard `shouldCancelSteal` poller. Returns false for anything that is not a UID-carrying record. |
+| 9609 | `saeApi.SafeCarry.InstantStealRun = function(instantEgg, instantGen)` | the hub-facing entry point for Instant Steal: reads the egg record's `Uid` and forwards to `InstantEngine.instantSteal` with the standard `shouldCancelSteal` poller. Returns false for anything that is not a UID-carrying record. |
+| 9717 | `if saeApi.SafeCarry.Teleport then` | the egg was left on the ground (Anti Guard) and we walked back to it, so finish like the Normal mode does |
+| 9856 | `local function deliverAttempt(deliveryEgg)` | delivery with analyzer; learns from the server's answer (see Tune) |
+| 9863 | `if sc.Teleport and not saeApi.AntiGuard.Enabled then` | Instant TP without Anti Guard: nothing to wait for, so hop faster and trust the direct margin more |
+| 9970 | `if saeApi.SafeCarry.Teleport and saeApi.SafeCarry.TpFpsCap ~= false then` | Instant TP: the 60 / 30 FPS battle from the very start of the steal, released when the steal is over |
+| 10036 | `local isInstantSteal = saeApi.SafeCarry.InstantSteal == true` | one branch now covers both standalone routes: it picks `InstantStealRun` or `InstantTPRun` and calls it inside a `pcall`. The route runs itself to completion and the loop's own bookkeeping (`stopTeleport`, `Steal.Active = false`, `LastFinishedAt`) is done right here so the caller still sees a normally finished attempt. |
+| 10035 | `if saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal then` | the steal loop's early exit for both standalone methods. It sits deliberately after `HoldBelt` (the belt is still held) and before `finishSteal`, so `flyAndGrabEgg` / `deliverAttempt` — and with them the whole SafeCarry plan — are never even built. |
 
 ## Steal Panel UI (Moon window) — now in `ui/Linkhive_StealPanel.luau`
 
@@ -470,32 +475,32 @@ numbers in this section are lines of `Linkhive_StealPanel.luau`.** The hub keeps
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 395 | `local UC = ui.C` | Same control language as the main window's Airflow widgets: idle controls sit on the pale cream surface with dark text, an active control flips to the dark-amber accent with cream text, and Cancel keeps the semantic red on the same bright chrome. Nothing here is allowed to go black or purple. |
-| 1109 | `local function mkBtn(parent, text, size, pos, anchor, style)` | Moon-style gradient pill button (same wrapper shape as the reference: Button/Gradient/Stroke/Label) with press feedback and a pulse played whenever its style changes (activation animation) |
-| 1559 | `local function buildStealPanel()` | Steal Panel built on the same Moon window + widgets as the Events window |
-| 1573 | `local page = tab.page` | pinned toolbar: the three things used all the time |
-| 1583 | `local hero = Instance.new("Frame")` | hero card: picture of the strongest egg on the field right now |
-| 1651 | `local modeBadge = Instance.new("Frame")` | small guide badge: shows the current mode and says it is edited with the Mode button next to it |
+| 354 | `local UC = ui.C` | Same control language as the main window's Airflow widgets: idle controls sit on the pale cream surface with dark text, an active control flips to the dark-amber accent with cream text, and Cancel keeps the semantic red on the same bright chrome. Nothing here is allowed to go black or purple. |
+| 1062 | `local function mkBtn(parent, text, size, pos, anchor, style)` | Moon-style gradient pill button (same wrapper shape as the reference: Button/Gradient/Stroke/Label) with press feedback and a pulse played whenever its style changes (activation animation) |
+| 1513 | `local function buildStealPanel()` | Steal Panel built on the same Moon window + widgets as the Events window |
+| 1527 | `local page = tab.page` | pinned toolbar: the three things used all the time |
+| 1537 | `local hero = Instance.new("Frame")` | hero card: picture of the strongest egg on the field right now |
+| 1604 | `local modeBadge = Instance.new("Frame")` | small guide badge: shows the current mode and says it is edited with the Mode button next to it |
 | — | `local helpButton = mkBtn(bar, "?", UDim2.fromOffset(24, 22), UDim2.new(1, -32, 0, 35)...` | "?" stays available for everyone and opens a short explanation of the delivery system |
-| 1771 | `local branch = nil` | Mode opens a small card of option chips: "Deliver" (how the egg gets home) and "Go" (how you reach it) |
-| 1886 | `local strip = Instance.new("Frame")` | trip strip: what the delivery is doing right now |
-| 2001 | `local speed = tab:CreateSection({ Name = "Speed", Expanded = false })` | the panel's only compat section, and the reason the module's compat layer is slider-only: it drops sliders in and nothing else |
+| 1720 | `local branch = nil` | Mode opens a small card of option chips: "Deliver" (how the egg gets home) and "Go" (how you reach it) |
+| 1833 | `local strip = Instance.new("Frame")` | trip strip: what the delivery is doing right now |
+| 1947 | `local speed = tab:CreateSection({ Name = "Speed", Expanded = false })` | the panel's only compat section, and the reason the module's compat layer is slider-only: it drops sliders in and nothing else |
 | — | `task.spawn(function()` | the panel only works while it is open; a closed panel costs nothing |
 
 ## ESP world tags — now in `ui/Linkhive_ESP.luau`
 
 The whole ESP `do` block moved into its own module: the `espModule` primitives plus
 the per-frame driver that billboards eggs, guards, players and lost parts. The hub
-still owns the table (`espModule = { … }` at line 17136) and reads
+still owns the table (`espModule = { … }` at line 17472) and reads
 `espModule.ReadToggle` / `espModule.Sequence` back off it, which is why the module
 only *fills members* and never returns a replacement table.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 181 | `espModule.CreateTag = function(parent, maxDistance)` | one BillboardGui + frame per tracked object |
-| 331 | `espModule.WatchGuards = function(guardEventCallback)` | re-scans the guard containers and re-tags as they respawn |
-| 546 | `paletteForCategory = function(assetCategory)` | per-category colour, cached in `paletteCache` |
-| 619 | `local applyTagSize, requestTagUpdate, resizeAllTags, espControls, normalizeInfoSet` | the tag sizing / visibility plumbing shared by every tag kind |
+| 136 | `espModule.CreateTag = function(parent, maxDistance)` | one BillboardGui + frame per tracked object |
+| 286 | `espModule.WatchGuards = function(guardEventCallback)` | re-scans the guard containers and re-tags as they respawn |
+| 501 | `paletteForCategory = function(assetCategory)` | per-category colour, cached in `paletteCache` |
+| 574 | `local applyTagSize, requestTagUpdate, resizeAllTags, espControls, normalizeInfoSet` | the tag sizing / visibility plumbing shared by every tag kind |
 
 ## Tabs — the sidebar, in creation order
 
@@ -606,27 +611,42 @@ a `type(...) == "string"` check before formatting. `DisplayName` is a plain stri
 in the real client, but the mock environment hands back a table, and a
 `string.format("%s", <table>)` throws.
 
-## Events tab — parked behind Coming Soon
+## Events tab — Rally Race and Event Shop
 
-Everything that used to live in the Events tab is gone: the Dr Scramble Lab & Mech
-section, its trade-in driver, the mutation controls, the drone-hunt scheduler, the
-`EVENT_SECTIONS` redirect in `Tab:CreateSection`, and the `scrambleLabSection`
-handle. Roughly 3,100 lines were removed by line range.
+The Dr Scramble Lab & Mech section, its trade-in driver, the mutation controls, the
+drone-hunt scheduler, the `EVENT_SECTIONS` redirect in `Tab:CreateSection` and the
+`scrambleLabSection` handle were all removed by line range (~3,100 lines). What
+replaced them is two sections, built at L20404–L20417 and owned by `lib.eventsTab`
+(created at L1170).
 
-What is left (L20135–L20144) is a single `Coming Soon` section with one paragraph.
-`lib.eventsTab` still exists, so nothing that referenced the tab breaks — the tab
-is simply empty of tools.
+**Rally Race.** A `Status` line (L20407), **Auto Rally Race** (L20557), **Auto Join
+Race** (L20570) and a race-speed slider (L20579).
 
-The `EVENT_SECTIONS` redirect was deleted from `Tab:CreateSection`, which is now:
+**Event Shop.** A `Status` line (L20414), **Auto Buy** (L20591), an offer dropdown
+(L20600) and a button (L20609). `eventOffers` starts as a hardcoded list but is
+replaced by `ReplicatedStorage.Data.RaceRally.OrderedOffers()` when that is
+readable, so the dropdown tracks the live rotation.
 
-```lua
-function Tab:CreateSection(cfg)
-    local target = self
-    local sec = setmetatable({
-```
+**Race detection.** The scheduler never guesses whether an event is on — it reads
+the game's own state. Blindly flying into the race map while no rally is running
+was the bug this replaced, so the gate is explicit:
 
-Behaviour is unchanged for every remaining section; the redirect only ever fired
-for sections that no longer exist.
+| Line | Symbol | Role |
+| ---: | --- | --- |
+| L20432 | `racePhase()` | `workspace.RaceTrack:GetAttribute("RacePhase")` — `Joining` / `Countdown` / `Racing` / `Results` |
+| L20438 | `raceLive()` | true when `LocalPlayer:GetAttribute("RaceId")` is set, or a phase exists, or `workspace:GetAttribute("RaceRallyRunning")` is true |
+| L20445 | `raceJoined()` | `LocalPlayer:GetAttribute("RaceId") ~= nil` — the server set it, so we are actually entered |
+| L20450 | `raceStage()` | `"Racing"` once joined, else the phase, else `"Idle"`; this is what the `Status` line shows |
+
+The scheduler body (registered at L20618) bails with
+`"Waiting for a rally event to start"` and releases the `"rally"` movement owner
+while `raceLive()` is false (L20631), so nothing tweens into the map early.
+Joining goes through the `RaceRallyPortal` `ProximityPrompt` — which only exists
+while the join window is open — rather than walking the track (L20648), and
+navigation only starts once `raceJoined()` is true (L20706).
+
+Behaviour is unchanged for every remaining section: the `EVENT_SECTIONS` redirect
+only ever fired for sections that no longer exist.
 
 ## Webhook tab — Discord config and sender
 
@@ -727,16 +747,16 @@ marked *(hub)* are `LH.lua`; the rest are the module.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
-| 19041 *(hub)* | `colorPalette = {` | Anti-Guard floating window. Same bright yellow scheme as the main window -- the card is the logo yellow, the text is dark, and the accents are dark amber. Kept in the hub and handed over as `ctx.colorPalette`, because the theme hook mutates it in place. |
-| 156 | `local ImageLabel = createInstance("ImageLabel", Frame3, {` | Linkhive logo |
-| 274 | `setFlashRequest = function(flashColor, flashHold)` | one-shot flash on the border; the module hands it back so the hub's carry watch can signal good / bad / work |
-| 453 | `local function repositionPanel()` | keeps the pill clear of the hotbar / backpack by measuring the tracked PlayerGui objects |
-| 503 | `local function renderAntiGuard(deltaTime)` | per-frame driver; its connection goes into the shared `guardConnections` sink |
-| 529 | `antiGuard.ShowPanel = function(panelShown)` | the hub's "Anti Guard Panel" toggle drives this |
-| 19214 *(hub)* | `if not disguiseCharacter or not currentCamera or carryState.Disguise or not saeApi.SafeCarry.Teleport then` | the camera lock of Anti Guard only exists in Instant TP |
-| 19428 *(hub)* | `if saeApi.SafeCarry.LineDrop then` | Instant TP / Delivery Stop: Anti Guard stops in front of the line and stays there (no return to the start), then the delivery takes over from there |
+| 19308 *(hub)* | `colorPalette = {` | Anti-Guard floating window. Same bright yellow scheme as the main window -- the card is the logo yellow, the text is dark, and the accents are dark amber. Kept in the hub and handed over as `ctx.colorPalette`, because the theme hook mutates it in place. |
+| 118 | `local ImageLabel = createInstance("ImageLabel", Frame3, {` | Linkhive logo |
+| 235 | `setFlashRequest = function(flashColor, flashHold)` | one-shot flash on the border; the module hands it back so the hub's carry watch can signal good / bad / work |
+| 406 | `local function repositionPanel()` | keeps the pill clear of the hotbar / backpack by measuring the tracked PlayerGui objects |
+| 455 | `local function renderAntiGuard(deltaTime)` | per-frame driver; its connection goes into the shared `guardConnections` sink |
+| 481 | `antiGuard.ShowPanel = function(panelShown)` | the hub's "Anti Guard Panel" toggle drives this |
+| 19481 *(hub)* | `if not disguiseCharacter or not currentCamera or carryState.Disguise or not saeApi.SafeCarry.Teleport then` | the camera lock of Anti Guard only exists in Instant TP |
+| 19695 *(hub)* | `if saeApi.SafeCarry.LineDrop then` | Instant TP / Delivery Stop: Anti Guard stops in front of the line and stays there (no return to the start), then the delivery takes over from there |
 | — *(hub)* | `if saeApi.SafeCarry.Teleport and type(optionsCopy.Steps) == "table" then` | Instant TP: the guard run is squeezed to half the time so the guard has no time to hit us |
-| 19786 *(hub)* | `antiGuard.Fire = function()` | lets the delivery start the guard run again at every stop on the way home |
+| 20053 *(hub)* | `antiGuard.Fire = function()` | lets the delivery start the guard run again at every stop on the way home |
 
 ## Verification
 

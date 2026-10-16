@@ -36,3 +36,30 @@ This document tracks the execution steps for refactoring, fixing, and verifying 
 - [x] Commit and push inside `afkar-gg/lhui`.
 - [ ] Commit and push inside `1linkhive` submodule.
 - [ ] Stage submodule bump and commit in parent repo, push parent repo.
+
+## Step 5: Steal Panel, UI Lag, Rally Detection, Toggle Reveal
+- [x] **Steal Panel never showed** — see `ARRANGEMENTS_RUNBOOK.md` §3A. Three
+  causes: the stale-interface sweep destroyed the hub's own `ScreenGui` (moved
+  before `gui` is created); `LoadUI` memoisation cached the module against an
+  empty ctx (`lib.stealPanelCtx = false` + a guard in `newToolWindowImpl`); and
+  `RunService` / `ReplicatedStorage` were nil inside the module chunk (bound to
+  locals in `ui/Linkhive_StealPanel.luau`).
+- [x] **Main UI lag on minimise/expand** — Airflow's `h:Toggle` tweens the
+  window-wide `UIScale`; replaced with `fastToggle` (visibility + Shadow fade).
+- [x] **Rally race detection** — the Events scheduler gates on
+  `RaceRallyRunning` / `RaceTrack.RacePhase` / `LocalPlayer.RaceId` instead of
+  flying blind; joining goes through the `RaceRallyPortal` ProximityPrompt.
+- [x] **`UI_BUILD_DELAY` on toggles** — `h._refreshSubs` staggers the
+  sub-control reveal instead of flipping them all visible in one layout pass.
+- [x] `LH.lua` keeps only `--!mv:*` comments; the prose moved to
+  `LH.comments.md` and all 106 hub + 18 module anchors were re-resolved
+  (`random/mv_skid_comments.py`, 0 guesses, idempotent).
+- [x] Tests: `tests/run_test.js` clean (11 tabs / 166 entries / 0 hidden sidebar
+  buttons); `tests/gui_cleanup_order.luau` 7 PASS; `tests/ui_modules_smoke.luau`
+  21 PASS. `tests/adapter_smoke.luau` now **loads** (the generator prepends the
+  MoonVeil shim block); its 3 remaining FAILs and the `RunHandle` mock error
+  pre-date this change and reproduce identically on the previous revision.
+
+## Step 6: Git Push (submodule first, then parent pointer)
+- [ ] Commit and push inside the `1linkhive` submodule.
+- [ ] Stage the submodule bump and commit in the parent repo, then push.

@@ -62,3 +62,56 @@ This runbook documents the exact root causes, research findings, and step-by-ste
 - Run syntax and mock checks locally.
 - Validate via `roblox-executor-mcp` read-only queries on the live client.
 - Commit and push to git (`1linkhive` submodule first, then parent pointer).
+
+---
+
+## 3. Root Cause Analysis — Steal Panel, UI lag, rally detection, toggle reveal
+
+### A. The Steal Panel never appeared (three compounding causes)
+
+1. **The stale-interface sweep destroyed the hub's own `ScreenGui` (primary).**
+   The sweep that clears a previous run's leftovers matched `"LinkhiveGui"` **by
+   name** and ran *after* `gui` had already been created and parented. It therefore
+   found `gui` itself and called `Destroy()` on it. Roblox `Destroy()` leaves
+   `Parent` non-nil on the destroyed instance and lets children reparent into it,
+   so every subsequent `Instance.new(...)` + `Parent = gui` **silently succeeded
+   into a dead subtree** — the Dock, Overlays, Steal Panel, Anti-Guard pill and ESP
+   tags were all built and none of them ever rendered. The Airflow window survived
+   because it owns a separate `ScreenGui`. Fixed by moving the sweep **before**
+   `gui` is created.
+2. **`LoadUI` memoises per name.** `lib.NewToolWindow` could call
+   `lib.LoadUI("StealPanel", …)` before the real ctx existed, caching the module
+   built against an empty table forever. `lib.stealPanelCtx = false` is now
+   published up front and `newToolWindowImpl` returns `nil` until it is a table.
+3. **Bare service globals are nil inside a module chunk.** `ui/*.luau` modules run
+   in their own chunk, which inherits only `workspace`, `game`, `Enum` and
+   `Instance`. `Linkhive_StealPanel.luau` used bare `RunService` and
+   `ReplicatedStorage`, so `refreshRecords` and `buildEggStyle` threw inside their
+   `pcall` wrappers — the panel was visible but permanently empty. Both are now
+   bound to locals via `ctx.services.X or game:GetService("X")`.
+
+### B. Main UI stuttered when minimising / expanding
+Airflow's `h:Toggle` tweens the **window-wide `UIScale`** (`self.Scale`) for 0.4 s
+on open and 0.2 s on close. A changing `UIScale` invalidates layout for the entire
+subtree every frame, and this window carries ~166 controls across 11 tabs. Replaced
+with `fastToggle`, which only flips `Root.Visible` and fades `Shadow` (an
+`ImageLabel`, so it costs no layout); the `UIScale` is left to Airflow's own
+`_fitToScreen`.
+
+### C. The Events tab flew into the race map with no event running
+The rally scheduler had no gate on real game state, so it navigated to whatever
+`findRallyArea()` returned. It now reads the game's own attribute schema —
+`workspace.RaceRallyRunning`, `workspace.RaceTrack.RacePhase`,
+`LocalPlayer.RaceId` (`ReplicatedStorage.Data.RaceRally` defines the first two) —
+and bails with *"Waiting for a rally event to start"* while nothing is live.
+Joining is restricted to the `RaceRallyPortal` `ProximityPrompt`, which only exists
+while the join window is open, and track navigation only starts once `RaceId` is
+set by the server.
+
+### D. Toggles that own sub-UI hitched on enable
+Flipping every sub-control `Visible` at once forces one large layout pass on the
+parent `ScrollingFrame` — the hitch felt with ESP, auto sell, auto fuse and
+friends. `h._refreshSubs` now reveals them staggered, one
+`task.wait(UI_BUILD_DELAY)` per row, re-reading the toggle's value each step so
+switching it back off mid-reveal stops cleanly.
+

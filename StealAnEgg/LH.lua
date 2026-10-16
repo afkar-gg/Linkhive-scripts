@@ -145,6 +145,20 @@ do
 		return game:GetService("CoreGui")
 	end
 
+	local HUB_NAME = "Linkhive"
+
+	pcall(function()
+		local roots = {guiParent(), game:GetService("CoreGui"), Players.LocalPlayer:FindFirstChild("PlayerGui")}
+		for _, root in ipairs(roots) do
+			if typeof(root) == "Instance" then
+				for _, name in ipairs({HUB_NAME, "LinkhiveGui", "LinkhiveOverlay", "LinkhiveSteal"}) do
+					local old = root:FindFirstChild(name)
+					if old then pcall(old.Destroy, old) end
+				end
+			end
+		end
+	end)
+
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "LinkhiveGui"
 	gui.ResetOnSpawn = false
@@ -159,19 +173,6 @@ do
 	local AIRFLOW_CACHE = "Linkhive_Airflow_v2.luau"
 	local AIRFLOW_ICON = "rbxassetid://95796400321273"
 	local AIRFLOW_ICON_ID = AIRFLOW_ICON:match("(%d+)") or AIRFLOW_ICON
-	local HUB_NAME = "Linkhive"
-
-	pcall(function()
-		local roots = {guiParent(), game:GetService("CoreGui"), Players.LocalPlayer:FindFirstChild("PlayerGui")}
-		for _, root in ipairs(roots) do
-			if typeof(root) == "Instance" then
-				for _, name in ipairs({HUB_NAME, "LinkhiveGui", "LinkhiveOverlay", "LinkhiveSteal"}) do
-					local old = root:FindFirstChild(name)
-					if old then pcall(old.Destroy, old) end
-				end
-			end
-		end
-	end)
 
 	local resolveLoadstring = MV_OMIT(function()
 		local fn = loadstring
@@ -310,6 +311,7 @@ do
 	lib.LoadUI = loadUI
 	lib.resolveLoadstring = resolveLoadstring
 	lib.UIModules = uiModules
+	lib.stealPanelCtx = false
 
 	local uiCtx = {
 		lib = lib,
@@ -472,9 +474,20 @@ do
 			if child._applyVisible then child._applyVisible(value == true) end
 		end
 		h._refreshSubs = function()
-			for _, c in ipairs(subRows) do
-				if c._applyVisible then c._applyVisible(value == true) end
+			local reveal = value == true
+			if not reveal then
+				for _, c in ipairs(subRows) do
+					if c._applyVisible then c._applyVisible(false) end
+				end
+				return
 			end
+			task.spawn(function()
+				for _, c in ipairs(subRows) do
+					if value ~= true then return end
+					if c._applyVisible then c._applyVisible(true) end
+					if UI_BUILD_DELAY > 0 then task.wait(UI_BUILD_DELAY) end
+				end
+			end)
 		end
 
 		queueAf(self, function()
@@ -890,7 +903,8 @@ do
 
 	--!mv:vm skid
 	local function newToolWindowImpl(cfg)
-		local m = lib.LoadUI("StealPanel", lib.stealPanelCtx or {})
+		if not lib.stealPanelCtx then return nil end
+		local m = lib.LoadUI("StealPanel", lib.stealPanelCtx)
 		if m and m.newToolWindow then return m.newToolWindow(cfg) end
 		return nil
 	end
@@ -1044,6 +1058,39 @@ do
 			local meta = getmetatable(afWin)
 			if meta and meta ~= afWin then
 				meta.SelectTab = fastSelectTab
+			end
+
+			--!mv:vm skid
+			local function fastToggle(winSelf, on)
+				if not winSelf._introDone then return end
+				if on == nil then on = not winSelf.Open end
+				if on == winSelf.Open then return end
+				winSelf.Open = on
+
+				local root = winSelf.Root
+				local shadow = winSelf.Shadow
+				if on then
+					if root then root.Visible = true end
+					if shadow then
+						pcall(function()
+							TweenService:Create(shadow, TweenInfo.new(0.3), {ImageTransparency = 0.6}):Play()
+						end)
+					end
+				else
+					if shadow then
+						pcall(function()
+							TweenService:Create(shadow, TweenInfo.new(0.16), {ImageTransparency = 1}):Play()
+						end)
+					end
+					task.delay(0.2, function()
+						if not winSelf.Open and root then root.Visible = false end
+					end)
+				end
+			end
+
+			afWin.Toggle = fastToggle
+			if meta and meta ~= afWin then
+				meta.Toggle = fastToggle
 			end
 		end
 
@@ -20381,6 +20428,31 @@ do
 			end)
 			local selectedShopTarget = eventOffers[1] or "MutationToken"
 
+			--!mv:vm skid
+			local function racePhase()
+				local track = workspace:FindFirstChild("RaceTrack")
+				return track and track:GetAttribute("RacePhase") or nil
+			end
+
+			--!mv:vm skid
+			local function raceLive()
+				if localPlayer:GetAttribute("RaceId") ~= nil then return true end
+				if racePhase() ~= nil then return true end
+				return workspace:GetAttribute("RaceRallyRunning") == true
+			end
+
+			--!mv:vm skid
+			local function raceJoined()
+				return localPlayer:GetAttribute("RaceId") ~= nil
+			end
+
+			--!mv:vm skid
+			local function raceStage()
+				local phase = racePhase()
+				if raceJoined() then return "Racing" end
+				return phase or "Idle"
+			end
+
 			local function findRallyArea()
 				local raceTrack = workspace:FindFirstChild("RaceTrack")
 				if raceTrack then return raceTrack end
@@ -20556,28 +20628,83 @@ do
 					return false
 				end
 
-				local rallyArea = findRallyArea()
-				if not rallyArea then
-					rallyStatus:Set("Searching for race area...")
+				if not raceLive() then
+					rallyStatus:Set("Waiting for a rally event to start")
+					if saeApi.Movement.Owner == "rally" then
+						saeApi.ReleaseMovement("rally")
+					end
 					return false
 				end
 
-				if autoJoin then
-					for _, desc in ipairs(rallyArea:GetDescendants()) do
-						if desc:IsA("ProximityPrompt") and desc.Enabled then
-							local char = localPlayer.Character
-							local root = char and char:FindFirstChild("HumanoidRootPart")
-							local pPart = desc.Parent
-							if root and pPart and pPart:IsA("BasePart") then
-								if (root.Position - pPart.Position).Magnitude <= desc.MaxActivationDistance + 4 then
-									pcall(fireproximityprompt, desc)
-								end
-							end
+				local rallyArea = findRallyArea()
+				if not rallyArea then
+					rallyStatus:Set("Rally is live - looking for the track...")
+					return false
+				end
+
+				local stage = raceStage()
+
+				if autoJoin and not raceJoined() then
+					local portal = workspace:FindFirstChild("RaceRallyPortal", true)
+					if not portal then
+						rallyStatus:Set("Rally is live (" .. stage .. ") - join window not open")
+						return false
+					end
+
+					local char = localPlayer.Character
+					local root = char and char:FindFirstChild("HumanoidRootPart")
+					local prompt, promptPart
+					for _, desc in ipairs(portal:GetDescendants()) do
+						local pPart = desc:IsA("ProximityPrompt") and desc.Enabled and desc.Parent
+						if pPart and pPart:IsA("BasePart") then
+							prompt, promptPart = desc, pPart
+							break
 						end
 					end
+
+					if prompt and root and (root.Position - promptPart.Position).Magnitude <= prompt.MaxActivationDistance + 4 then
+						pcall(fireproximityprompt, prompt)
+						rallyStatus:Set("Rally is live (" .. stage .. ") - entering")
+						return false
+					end
+
+					local joinTarget = promptPart or portal:FindFirstChildWhichIsA("BasePart", true)
+					if not (joinTarget and root) then
+						rallyStatus:Set("Rally is live (" .. stage .. ") - waiting for the join portal")
+						return false
+					end
+
+					if saeApi.Steal and (saeApi.Steal.Active or saeApi.Steal.Carrying) then
+						return false
+					end
+
+					if saeApi.ClaimMovement("rally") then
+						local joinGen = rallyGen + 1
+						rallyGen = joinGen
+						local joinDest = joinTarget.Position + Vector3.new(0, 3, 0)
+						task.spawn(function()
+							local function joinCancelled()
+								return not autoJoin or rallyGen ~= joinGen or saeApi.Movement.Owner ~= "rally" or raceJoined() or not raceLive()
+							end
+							if saeApi.FlyDirect then
+								saeApi.FlyDirect(joinDest, joinCancelled, "rally")
+							elseif saeApi.FlyTo then
+								saeApi.FlyTo(joinDest, joinCancelled, "rally")
+							end
+							saeApi.ReleaseMovement("rally")
+						end)
+					end
+
+					rallyStatus:Set("Rally is live (" .. stage .. ") - walking to the join portal")
+					return false
 				end
 
 				if not autoRally then
+					return false
+				end
+
+				if not raceJoined() then
+					rallyStatus:Set("Rally is live (" .. stage .. ") - enable Auto Join Race to enter")
 					return false
 				end
 
@@ -20594,14 +20721,14 @@ do
 
 				task.spawn(function()
 					local function isCancelled()
-						return not autoRally or rallyGen ~= curGen or saeApi.Movement.Owner ~= "rally"
+						return not autoRally or rallyGen ~= curGen or saeApi.Movement.Owner ~= "rally" or not raceLive()
 					end
 
 					local checkpoints = getCheckpoints(rallyArea)
 					if #checkpoints == 0 then
-						rallyStatus:Set("Waiting at race area")
-						local centerPart = rallyArea:FindFirstChild("PlayerLineUpArea") or rallyArea:FindFirstChild("FinishLine") or rallyArea:FindFirstChildWhichIsA("BasePart", true)
-						if centerPart then
+						rallyStatus:Set("In the race - waiting for the track spline")
+						local centerPart = rallyArea:FindFirstChild("PlayerLineUpArea") or rallyArea:FindFirstChild("FinishLine")
+						if centerPart and not isCancelled() then
 							local targetPos = centerPart.Position + Vector3.new(0, 3, 0)
 							if saeApi.FlyDirect then
 								saeApi.FlyDirect(targetPos, isCancelled, "rally")

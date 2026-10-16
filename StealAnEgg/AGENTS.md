@@ -38,6 +38,12 @@ The hub only *names and loads* them, via `LH_UI_BASE` + `LH_UI_FILES` (near the 
 6. Re-verify with `luau-compile --binary` (exit 0) on the module and on `LH.lua`, plus the adapter smoke test.
 7. Publish the change to **`afkar-gg/lhui`** (`ui/*.luau` on `main`) — the runtime fetches from there, so an edit that only lands in this repo does nothing in-game. Keep the two copies byte-identical.
 
+Three traps that have each already cost a debugging session:
+
+- **The stale-interface sweep must run *before* the hub creates its own `ScreenGui`.** It matches leftovers **by name** (`LinkhiveGui`), so running it after `gui` is parented finds `gui` itself and destroys it. `Instance:Destroy()` leaves `Parent` non-nil on the dead instance and children reparent into it happily, so the Dock, Overlays, Steal Panel, Anti-Guard pill and ESP tags all get built into an invisible subtree with no error. Only the Airflow window survives, because it owns a separate `ScreenGui`.
+- **A module chunk inherits only `workspace`, `game`, `Enum` and `Instance`.** Bare service globals (`RunService`, `ReplicatedStorage`, `TweenService`, …) are `nil` inside `ui/*.luau`, and the failure is usually swallowed by a surrounding `pcall`, leaving a panel that renders but stays empty. Always bind `local X = (ctx.services and ctx.services.X) or game:GetService("X")`.
+- **Airflow's `h:Toggle` is overridden by `fastToggle`.** The stock one tweens the window-wide `UIScale` (0.4 s open / 0.2 s close), which invalidates layout for the whole ~166-control subtree every frame. `fastToggle` only flips `Root.Visible` and fades `Shadow`. Keep Airflow's `_introDone` guard when touching it.
+
 Full details, per-module contracts and line anchors live in [`LH.comments.md`](LH.comments.md) (see its *Source of truth* and *UI modules* sections).
 
 ---
