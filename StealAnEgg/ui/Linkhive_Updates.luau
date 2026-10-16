@@ -1,27 +1,3 @@
--- Linkhive update feed.
---
--- The hub's Updates tab fetches this file at runtime from
---   https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/Linkhive_Updates.luau
--- reads it as raw text, and turns it into a table. Two shapes are accepted:
---
---   1. A Luau chunk that returns a table -- this file. It is executed through
---      the executor's loadstring, so it may use real Luau syntax.
---   2. Raw JSON text. The hub falls back to HttpService:JSONDecode when the
---      chunk does not load, so a pure-JSON feed works too:
---
---        { "Version": "3.4.0", "Released": "2026-02-14", "Changes": [ ... ] }
---
--- Contract
---   Version   string    shown as "Version <value>"
---   Released  string?   optional, appended to the version line
---   Changes   table     list; each entry is either
---                         - a string, or
---                         - a table { Type = "...", Text = "..." }
---                       "Type" is rendered in brackets, e.g. "[Added] ...".
---
--- Editing this file is the whole release process: bump Version, prepend a
--- Change entry. Every client picks it up on the next Updates tab visit.
-
 return {
 	Version = "3.4.0",
 	Released = "2026-02-14",

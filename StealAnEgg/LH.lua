@@ -1,3 +1,35 @@
+if not MV_OBFUSCATED then
+	MV_OBFUSCATED = false
+	MV_LINE = 0
+	MV_CRASH = function() error("MV_CRASH called") end
+	MV_OMIT = function(fn) return fn end
+	MV_VM = function(fn) return fn end
+	MV_CFF = function(fn) return fn end
+	MV_INLINE = function(fn) return fn end
+	MV_ENC_STR = function(s) return s end
+	MV_ENC_FUNC = function(fn) return fn end
+	MV_INDEX_TO_NUM = function(t) return t end
+	MV_COMPRESS = function(s) return s end
+	MV_PRECHECK = function(fn, ...) return end
+	MV_REWRITE = function(expr, ...) return expr end
+
+	LPH_OBFUSCATED = MV_OBFUSCATED
+	LPH_LINE = MV_LINE
+	LPH_CRASH = MV_CRASH
+	LPH_NO_VIRTUALIZE = MV_OMIT
+	LPH_ENCFUNC = MV_ENC_FUNC
+	LPH_PRECHECK = MV_PRECHECK
+	LPH_REWRITE = MV_REWRITE
+	LPH_ENCSTR = function(s) return s end
+	LPH_ENCNUM = function(n) return n end
+	LPH_JIT = function(fn) return fn end
+	LPH_NO_UPVALUES = function(fn) return fn end
+end
+
+local AIRFLOW_ICON = "rbxassetid://95796400321273"
+local AIRFLOW_ICON_ID = "95796400321273"
+local AFKAR_AVATAR = "rbxassetid://77873955243924"
+
 local LinkhiveAD = {}
 do
 	local _h  = string.format("%x", math.random(0x100000, 0xFFFFFF))
@@ -36,7 +68,7 @@ do
 	end)
 end
 
-local getconnections, queue_on_teleport, queueonteleport, loadstring, WebSocket, syn, fluxus = nil, nil, nil, nil, nil, nil, nil
+local getconnections, queue_on_teleport, queueonteleport, WebSocket, syn, fluxus = nil, nil, nil, nil, nil, nil
 
 local lib = {
 	handles = {},
@@ -141,8 +173,7 @@ do
 		end
 	end)
 
-	--!mv:omit
-	local function resolveLoadstring()
+	local resolveLoadstring = MV_OMIT(function()
 		local fn = loadstring
 		if typeof(fn) ~= "function" and type(getgenv) == "function" then fn = getgenv().loadstring end
 		if typeof(fn) ~= "function" and type(getfenv) == "function" then
@@ -150,41 +181,32 @@ do
 			if env then fn = env.loadstring end
 		end
 		return fn
-	end
+	end)
 
-	--!mv:omit
-	local function fetchRemoteSource(url, cacheName, minLength, validate)
-		--!mv:omit
-		local function usable(text)
-			return type(text) == "string" and #text >= minLength and (validate == nil or validate(text))
-		end
-
+	local fetchRemoteSource = MV_OMIT(function(url, cacheName, minLength, validate)
 		local cached
 		pcall(function()
 			if type(isfile) == "function" and isfile(cacheName) then
 				local text = readfile(cacheName)
-				if usable(text) then cached = text end
+				if type(text) == "string" and #text >= minLength then cached = text end
 			end
 		end)
 
 		local remote
 		pcall(function() remote = game:HttpGet(url) end)
-		if usable(remote) then
+		if type(remote) == "string" and #remote >= minLength and (validate == nil or validate(remote)) then
 			if remote ~= cached then
 				pcall(function() if type(writefile) == "function" then writefile(cacheName, remote) end end)
 			end
 			return remote
 		end
 		return cached
-	end
+	end)
 
 	local Airflow
 	do
 		local ls = resolveLoadstring()
-		local src = fetchRemoteSource(AIRFLOW_URL, AIRFLOW_CACHE, 2000, function(text)
-			local ok, chunk = pcall(ls, text)
-			return ok and typeof(chunk) == "function"
-		end)
+		local src = fetchRemoteSource(AIRFLOW_URL, AIRFLOW_CACHE, 2000)
 
 		if type(src) == "string" and typeof(ls) == "function" then
 			src = src:gsub('c%(I,%s*{Name%s*=%s*"Body"', 'c("Frame",{Name="Body",ClipsDescendants=true')
@@ -194,7 +216,9 @@ do
 			src = src:gsub("local%s+h%s*=%s*aa:Create%(e,%s*d,%s*f%)%s*h:Play%(%)%s*return%s+h", "local ok,h=pcall(aa.Create,aa,e,d,f) if ok and h then pcall(h.Play,h) return h end return nil")
 			src = src:gsub('local Q=c%("ImageLabel",{Position=UDim2.fromOffset%(22,27%),Size=UDim2.fromOffset%(30,28%),BackgroundTransparency=1,Image="",ImageColor3=a.Accent', 'local Q=c("ImageLabel",{Position=UDim2.fromOffset(22,27),Size=UDim2.fromOffset(30,28),BackgroundTransparency=1,Image="",ImageColor3=Color3.fromRGB(255,255,255)')
 			src = src:gsub('local n=c%("ImageLabel",{AnchorPoint=Vector2.new%(%.5,%.5%),Position=UDim2.fromScale%(%.5,%.5%),Size=UDim2.fromScale%(%.5,%.5%),Rotation=-14,BackgroundTransparency=1,ImageColor3=a.Accent', 'local n=c("ImageLabel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(.5,.5),Rotation=-14,BackgroundTransparency=1,ImageColor3=Color3.fromRGB(255,255,255)')
-			local ok, res = pcall(function() return ls(src)() end)
+			local ok, res = MV_OMIT(function()
+				return pcall(function() return ls(src)() end)
+			end)()
 			if ok and type(res) == "table" then Airflow = res end
 		end
 		if not Airflow then
@@ -244,25 +268,20 @@ do
 
 	local uiModules, uiFailed = {}, {}
 
-	--!mv:omit
-	local function fetchRemoteModule(fileName)
+	local fetchRemoteModule = MV_OMIT(function(fileName)
 		local ls = resolveLoadstring()
 		if typeof(ls) ~= "function" then return nil end
 
-		local src = fetchRemoteSource(LH_UI_BASE .. fileName, LH_UI_CACHE_PREFIX .. fileName, 64, function(text)
-			local ok, chunk = pcall(ls, text)
-			return ok and typeof(chunk) == "function"
-		end)
+		local src = fetchRemoteSource(LH_UI_BASE .. fileName, LH_UI_CACHE_PREFIX .. fileName, 64)
 		if type(src) ~= "string" then return nil end
 
 		local ok, chunk = pcall(ls, src)
 		if not ok or typeof(chunk) ~= "function" then return nil end
 		local ok2, res = pcall(chunk)
 		return ok2 and res or nil
-	end
+	end)
 
-	--!mv:omit
-	local function loadUI(name, ctx)
+	local loadUI = MV_OMIT(function(name, ctx)
 		if uiModules[name] then return uiModules[name] end
 		if uiFailed[name] then return nil end
 		local fileName = LH_UI_FILES[name]
@@ -284,7 +303,7 @@ do
 		end
 		uiModules[name] = api
 		return api
-	end
+	end)
 
 	lib.LH_UI_BASE = LH_UI_BASE
 	lib.LH_UI_FILES = LH_UI_FILES
@@ -349,8 +368,7 @@ do
 
 	do
 		local acc, frames = 0, 0
-		--!mv:omit
-		local function onFpsFrame(dt)
+		local onFpsFrame = MV_OMIT(function(dt)
 			acc = acc + dt; frames = frames + 1
 			if acc < 0.5 then return end
 			local fps = math.floor(frames / acc + 0.5)
@@ -369,7 +387,7 @@ do
 				lib.RefFps = ref
 				if lib.OnRefFps then pcall(lib.OnRefFps, ref) end
 			end
-		end
+		end)
 		RunService.RenderStepped:Connect(onFpsFrame)
 	end
 
@@ -433,11 +451,10 @@ do
 	local Section = {}
 	Section.__index = Section
 
-	--!mv:omit
-	local function afNote(cfg)
+	local afNote = MV_OMIT(function(cfg)
 		if cfg.Note and cfg.Note ~= "" then return tostring(cfg.Note) end
 		return nil
-	end
+	end)
 
 	function Section:CreateToggle(cfg)
 		local key = pathKey(self, cfg.Name)
@@ -1168,10 +1185,9 @@ do
 		ui = UIKit, gui = gui, lib = lib, store = store, setStored = setStored,
 		services = uiCtx.services,
 	}) or {}
-	--!mv:omit
-	local function buildDock()
+	local buildDock = MV_OMIT(function()
 		if Dock.Build then pcall(Dock.Build) end
-	end
+	end)
 
 	--!mv:vm skid
 	local function revealTabs()
@@ -1782,8 +1798,7 @@ do
 				end,
 			}
 
-			--!mv:omit
-			local function runSchedulerBeat(deltaTime)
+			local runSchedulerBeat = MV_OMIT(function(deltaTime)
 				local wasWoken = flag
 				flag = false
 
@@ -1811,7 +1826,7 @@ do
 						end
 					end
 				end
-			end
+			end)
 
 			local connection = RunService.Heartbeat:Connect(runSchedulerBeat)
 
@@ -10617,8 +10632,7 @@ end
 			end
 		end
 
-		--!mv:omit
-		local function flushUiQueue()
+		local flushUiQueue = MV_OMIT(function()
 			local uiQueue = saeApi.UiQueue
 			if #uiQueue == 0 then
 				return
@@ -10628,7 +10642,7 @@ end
 			for _, queuedCallback in ipairs(uiQueue) do
 				pcall(queuedCallback)
 			end
-		end
+		end)
 
 		local connection = RunService.Heartbeat:Connect(flushUiQueue)
 
@@ -11375,7 +11389,7 @@ end
 				local flag4 = nil
 				local flyElapsed = 0
 
-				local connection2 = RunService.Heartbeat:Connect(function(deltaTime)
+				local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
 					if flag4 ~= nil or saeApi.AntiGuard.Busy then
 						return
 					end
@@ -11406,7 +11420,7 @@ end
 					if flag5 then
 						flag4 = true
 					end
-				end)
+				end))
 
 				while flag4 == nil do
 					RunService.Heartbeat:Wait()
@@ -11472,7 +11486,7 @@ end
 				saeApi.Driving = saeApi.Driving + 1
 				task.wait(0.2)
 				local raisedDest = destPos + Vector3.new(0, 3, 0)
-				local moveAltitude = math.max(moveRoot.Position.Y, raisedDest.Y) + penAltOffset
+				local moveAltitude = (moveOwner == "rally") and (math.max(moveRoot.Position.Y, raisedDest.Y) + 2) or (math.max(moveRoot.Position.Y, raisedDest.Y) + penAltOffset)
 
 				local ok, result = pcall(function()
 					return flyPath(Vector3.new(moveRoot.Position.X, moveAltitude, moveRoot.Position.Z), destCancel) and flyPath(Vector3.new(raisedDest.X, moveAltitude, raisedDest.Z), destCancel) and flyPath(raisedDest, destCancel)
@@ -11486,6 +11500,10 @@ end
 
 			saeApi.FlyTo = function(flyDest, flyCancel, flyOwner)
 				return flyToPoint(flyDest, flyCancel, flyOwner or "fly")
+			end
+
+			saeApi.FlyDirect = function(flyDest, flyCancel, flyOwner)
+				return flyToPoint(flyDest, flyCancel, flyOwner or "rally", true)
 			end
 
 			--!mv:vm skid
@@ -18929,8 +18947,7 @@ do
 				end
 			end)
 
-			--!mv:omit
-			local function updateFpsOverlay(deltaTime)
+			local updateFpsOverlay = MV_OMIT(function(deltaTime)
 				if not flag5 or not fpsLabel then
 					return
 				end
@@ -18971,7 +18988,7 @@ do
 					pingLabel.Text = text2
 					pingLabel.TextColor3 = pingColor(displayPing)
 				end
-			end
+			end)
 
 			overlayConnections[#overlayConnections + 1] = RunService.RenderStepped:Connect(updateFpsOverlay)
 		end
@@ -20365,15 +20382,17 @@ do
 			local selectedShopTarget = eventOffers[1] or "MutationToken"
 
 			local function findRallyArea()
+				local raceTrack = workspace:FindFirstChild("RaceTrack")
+				if raceTrack then return raceTrack end
 				local portal = workspace:FindFirstChild("RaceRallyPortal", true)
 				if portal then return portal end
-				for _, name in ipairs({ "RaceRallyPortal", "RaceRally", "MountRace", "Rally", "RallyEvent", "RaceArea", "Course", "Track", "Race" }) do
+				for _, name in ipairs({ "RaceTrack", "RaceRallyPortal", "RaceRally", "MountRace", "Rally", "RallyEvent", "RaceArea", "Course", "Track", "Race" }) do
 					local area = workspace:FindFirstChild(name)
 					if area then return area end
 				end
 				local eventsFolder = workspace:FindFirstChild("Events")
 				if eventsFolder then
-					for _, name in ipairs({ "RaceRallyPortal", "RaceRally", "MountRace", "Rally", "Race", "Course", "Track" }) do
+					for _, name in ipairs({ "RaceTrack", "RaceRallyPortal", "RaceRally", "MountRace", "Rally", "Race", "Course", "Track" }) do
 						local area = eventsFolder:FindFirstChild(name)
 						if area then return area end
 					end
@@ -20384,19 +20403,36 @@ do
 			local function getCheckpoints(rallyArea)
 				if not rallyArea then return {} end
 				local points = {}
+				local attTrack = rallyArea:FindFirstChild("AttachmentTrack")
+				if attTrack then
+					for _, att in ipairs(attTrack:GetChildren()) do
+						local n = tonumber(att.Name)
+						if n and (att:IsA("Attachment") or att:IsA("BasePart")) then
+							table.insert(points, {
+								inst = att,
+								order = n,
+								pos = att:IsA("Attachment") and att.WorldPosition or att.Position,
+							})
+						end
+					end
+					table.sort(points, function(a, b) return a.order < b.order end)
+					return points
+				end
 				local cpFolder = rallyArea:FindFirstChild("Checkpoints") or rallyArea:FindFirstChild("Gates") or rallyArea
 				for _, child in ipairs(cpFolder:GetChildren()) do
 					if child:IsA("BasePart") or child:IsA("Model") then
 						local n = child.Name:match("(%d+)")
 						if n or child.Name:find("CP") or child.Name:find("Point") or child.Name:find("Gate") then
-							table.insert(points, { inst = child, order = tonumber(n) or 999 })
+							table.insert(points, {
+								inst = child,
+								order = tonumber(n) or 999,
+								pos = child:IsA("BasePart") and child.Position or (child:FindFirstChildWhichIsA("BasePart") and child:FindFirstChildWhichIsA("BasePart").Position),
+							})
 						end
 					end
 				end
 				table.sort(points, function(a, b) return a.order < b.order end)
-				local res = {}
-				for _, p in ipairs(points) do table.insert(res, p.inst) end
-				return res
+				return points
 			end
 
 			local function findEventRemotes()
@@ -20564,9 +20600,14 @@ do
 					local checkpoints = getCheckpoints(rallyArea)
 					if #checkpoints == 0 then
 						rallyStatus:Set("Waiting at race area")
-						local centerPart = rallyArea:FindFirstChildWhichIsA("BasePart", true)
-						if centerPart and saeApi.FlyTo then
-							saeApi.FlyTo(centerPart.Position + Vector3.new(0, 3, 0), isCancelled, "rally")
+						local centerPart = rallyArea:FindFirstChild("PlayerLineUpArea") or rallyArea:FindFirstChild("FinishLine") or rallyArea:FindFirstChildWhichIsA("BasePart", true)
+						if centerPart then
+							local targetPos = centerPart.Position + Vector3.new(0, 3, 0)
+							if saeApi.FlyDirect then
+								saeApi.FlyDirect(targetPos, isCancelled, "rally")
+							elseif saeApi.FlyTo then
+								saeApi.FlyTo(targetPos, isCancelled, "rally")
+							end
 						end
 						saeApi.ReleaseMovement("rally")
 						return
@@ -20575,9 +20616,14 @@ do
 					for idx, cp in ipairs(checkpoints) do
 						if isCancelled() then break end
 						rallyStatus:Set(string.format("Racing (%d/%d)", idx, #checkpoints))
-						local cpPos = cp:IsA("BasePart") and cp.Position or (cp:FindFirstChildWhichIsA("BasePart") and cp:FindFirstChildWhichIsA("BasePart").Position)
-						if cpPos and saeApi.FlyTo then
-							saeApi.FlyTo(cpPos + Vector3.new(0, 2, 0), isCancelled, "rally")
+						local cpPos = cp.pos or (cp.inst and (cp.inst:IsA("Attachment") and cp.inst.WorldPosition or (cp.inst:IsA("BasePart") and cp.inst.Position)))
+						if cpPos then
+							local target = cpPos + Vector3.new(0, 1.5, 0)
+							if saeApi.FlyDirect then
+								saeApi.FlyDirect(target, isCancelled, "rally")
+							elseif saeApi.FlyTo then
+								saeApi.FlyTo(target, isCancelled, "rally")
+							end
 						end
 					end
 
