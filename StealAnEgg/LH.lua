@@ -184,6 +184,38 @@ do
 		return fn
 	end)
 
+	local LH_UI_BASE = "https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/"
+	local LH_UI_FILES = {
+		UI         = "Linkhive_UI.luau",
+		Overlays   = "Linkhive_Overlays.luau",
+		Dock       = "Linkhive_Dock.luau",
+		StealPanel = "Linkhive_StealPanel.luau",
+		AntiGuard  = "Linkhive_AntiGuard.luau",
+		ESP        = "Linkhive_ESP.luau",
+	}
+	local LH_UI_CACHE_PREFIX = "Linkhive_UI_"
+
+	local prefetched = {}
+	local prefetchPending = 0
+	local function prefetchStart(url)
+		if type(url) ~= "string" or prefetched[url] ~= nil then return end
+		prefetched[url] = false
+		prefetchPending += 1
+		task.spawn(function()
+			local text
+			pcall(function() text = game:HttpGet(url) end)
+			if type(text) == "string" and #text > 0 then prefetched[url] = text end
+			prefetchPending -= 1
+		end)
+	end
+	local function prefetchWait()
+		while prefetchPending > 0 do task.wait() end
+	end
+	prefetchStart(AIRFLOW_URL)
+	for _, uiFileName in pairs(LH_UI_FILES) do
+		prefetchStart(LH_UI_BASE .. uiFileName)
+	end
+
 	local fetchRemoteSource = MV_OMIT(function(url, cacheName, minLength, validate)
 		local cached
 		pcall(function()
@@ -193,8 +225,11 @@ do
 			end
 		end)
 
-		local remote
-		pcall(function() remote = game:HttpGet(url) end)
+		local remote = prefetched[url]
+		if type(remote) ~= "string" then
+			remote = nil
+			pcall(function() remote = game:HttpGet(url) end)
+		end
 		if type(remote) == "string" and #remote >= minLength and (validate == nil or validate(remote)) then
 			if remote ~= cached then
 				pcall(function() if type(writefile) == "function" then writefile(cacheName, remote) end end)
@@ -206,6 +241,7 @@ do
 
 	local Airflow
 	do
+		prefetchWait()
 		local ls = resolveLoadstring()
 		local src = fetchRemoteSource(AIRFLOW_URL, AIRFLOW_CACHE, 2000)
 
@@ -255,17 +291,6 @@ do
 	lib.ThemeName = "Linkhive"
 	lib.SetTheme = function() end
 	lib.RunThemeHooksFrom = function() end
-
-	local LH_UI_BASE = "https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/"
-	local LH_UI_FILES = {
-		UI         = "Linkhive_UI.luau",
-		Overlays   = "Linkhive_Overlays.luau",
-		Dock       = "Linkhive_Dock.luau",
-		StealPanel = "Linkhive_StealPanel.luau",
-		AntiGuard  = "Linkhive_AntiGuard.luau",
-		ESP        = "Linkhive_ESP.luau",
-	}
-	local LH_UI_CACHE_PREFIX = "Linkhive_UI_"
 
 	local uiModules, uiFailed = {}, {}
 
@@ -397,6 +422,13 @@ do
 	local fireTogglesAtFinalize = {}
 
 	local UI_BUILD_DELAY = 0.01
+	local UI_BUILD_BUDGET = 0.014
+	local uiBuildFrame = os.clock()
+	local function uiBuildYield()
+		if os.clock() - uiBuildFrame < UI_BUILD_BUDGET then return end
+		task.wait()
+		uiBuildFrame = os.clock()
+	end
 
 	local airflowSections = {}
 
@@ -1069,21 +1101,47 @@ do
 
 				local root = winSelf.Root
 				local shadow = winSelf.Shadow
+				if not root then return end
+
+				if winSelf._toggleTweens then
+					for _, tw in ipairs(winSelf._toggleTweens) do pcall(tw.Cancel, tw) end
+				end
+				local tweens = {}
+				winSelf._toggleTweens = tweens
+				local SLIDE = 36
+
 				if on then
-					if root then root.Visible = true end
+					local home = winSelf._homePos or root.Position
+					winSelf._homePos = home
+					root.Position = UDim2.new(home.X.Scale, home.X.Offset + SLIDE, home.Y.Scale, home.Y.Offset)
+					root.Visible = true
+					local openTween = TweenService:Create(root, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Position = home})
+					table.insert(tweens, openTween)
+					pcall(openTween.Play, openTween)
 					if shadow then
-						pcall(function()
-							TweenService:Create(shadow, TweenInfo.new(0.3), {ImageTransparency = 0.6}):Play()
-						end)
+						shadow.ImageTransparency = 1
+						local shadowTween = TweenService:Create(shadow, TweenInfo.new(0.32), {ImageTransparency = 0.6})
+						table.insert(tweens, shadowTween)
+						pcall(shadowTween.Play, shadowTween)
 					end
 				else
+					local home = root.Position
+					winSelf._homePos = home
+					local closeTween = TweenService:Create(root, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+						Position = UDim2.new(home.X.Scale, home.X.Offset + SLIDE, home.Y.Scale, home.Y.Offset),
+					})
+					table.insert(tweens, closeTween)
+					pcall(closeTween.Play, closeTween)
 					if shadow then
-						pcall(function()
-							TweenService:Create(shadow, TweenInfo.new(0.16), {ImageTransparency = 1}):Play()
-						end)
+						local shadowTween = TweenService:Create(shadow, TweenInfo.new(0.18), {ImageTransparency = 1})
+						table.insert(tweens, shadowTween)
+						pcall(shadowTween.Play, shadowTween)
 					end
-					task.delay(0.2, function()
-						if not winSelf.Open and root then root.Visible = false end
+					task.delay(0.24, function()
+						if not winSelf.Open and root then
+							root.Visible = false
+							if winSelf._homePos then root.Position = winSelf._homePos end
+						end
 					end)
 				end
 			end
@@ -1285,21 +1343,11 @@ do
 		end
 
 		local function stepYield()
-			if UI_BUILD_DELAY > 0 then task.wait(UI_BUILD_DELAY) end
+			uiBuildYield()
 		end
 
-		for secIndex, sec in ipairs(primarySections) do
-			pcall(function()
-				if secIndex == 1 then
-					local count = 0
-					sec:_afBuild(function()
-						count = count + 1
-						if count > 4 then stepYield() end
-					end)
-				else
-					sec:_afBuild(stepYield)
-				end
-			end)
+		for _, sec in ipairs(primarySections) do
+			pcall(function() sec:_afBuild(stepYield) end)
 		end
 
 		task.spawn(function()
@@ -17494,7 +17542,7 @@ do
 	lib.ESP = ESP
 
 	local stealPanelCtx = {
-		ui = lib.UI, gui = gui, services = lib.uiCtx and lib.uiCtx.services,
+		ui = lib.UI, gui = lib.Gui, services = lib.uiCtx and lib.uiCtx.services,
 		store = lib.UIConfig.store, setStored = lib.UIConfig.setStored, pathKey = lib.UIConfig.pathKey,
 		LinkhiveLib = LinkhiveLib, addCleanup = addCleanup, autoStealToggle = autoStealToggle,
 		stealPanelToggle = saeApi.StealPanelToggle,
@@ -20561,6 +20609,8 @@ do
 				Callback = function(enabled)
 					autoRally = enabled == true
 					if not autoRally then
+						rallyRun = false
+						lapCooldownUntil = 0
 						saeApi.ReleaseMovement("rally")
 						rallyStatus:Set("Idle")
 					end
@@ -20615,6 +20665,9 @@ do
 			})
 
 			local rallyGen = 0
+			local rallyRun = false
+			local joinRun = false
+			local lapCooldownUntil = 0
 			scheduler.Add(function()
 				if not autoRally and not autoJoin and not autoBuyShop then
 					return false
@@ -20630,6 +20683,9 @@ do
 
 				if not raceLive() then
 					rallyStatus:Set("Waiting for a rally event to start")
+					rallyRun = false
+					joinRun = false
+					lapCooldownUntil = 0
 					if saeApi.Movement.Owner == "rally" then
 						saeApi.ReleaseMovement("rally")
 					end
@@ -20678,9 +20734,15 @@ do
 						return false
 					end
 
+					if joinRun then
+						rallyStatus:Set("Rally is live (" .. stage .. ") - walking to the join portal")
+						return false
+					end
+
 					if saeApi.ClaimMovement("rally") then
 						local joinGen = rallyGen + 1
 						rallyGen = joinGen
+						joinRun = true
 						local joinDest = joinTarget.Position + Vector3.new(0, 3, 0)
 						task.spawn(function()
 							local function joinCancelled()
@@ -20691,6 +20753,7 @@ do
 							elseif saeApi.FlyTo then
 								saeApi.FlyTo(joinDest, joinCancelled, "rally")
 							end
+							joinRun = false
 							saeApi.ReleaseMovement("rally")
 						end)
 					end
@@ -20712,12 +20775,21 @@ do
 					return false
 				end
 
+				if rallyRun then
+					return false
+				end
+
+				if tick() < lapCooldownUntil then
+					return false
+				end
+
 				if not saeApi.ClaimMovement("rally") then
 					return false
 				end
 
 				local curGen = rallyGen + 1
 				rallyGen = curGen
+				rallyRun = true
 
 				task.spawn(function()
 					local function isCancelled()
@@ -20736,27 +20808,42 @@ do
 								saeApi.FlyTo(targetPos, isCancelled, "rally")
 							end
 						end
+						rallyRun = false
+						lapCooldownUntil = tick() + 2
 						saeApi.ReleaseMovement("rally")
 						return
 					end
 
+					local lapFailed = false
 					for idx, cp in ipairs(checkpoints) do
 						if isCancelled() then break end
 						rallyStatus:Set(string.format("Racing (%d/%d)", idx, #checkpoints))
 						local cpPos = cp.pos or (cp.inst and (cp.inst:IsA("Attachment") and cp.inst.WorldPosition or (cp.inst:IsA("BasePart") and cp.inst.Position)))
 						if cpPos then
 							local target = cpPos + Vector3.new(0, 1.5, 0)
+							local reached = true
 							if saeApi.FlyDirect then
-								saeApi.FlyDirect(target, isCancelled, "rally")
+								reached = saeApi.FlyDirect(target, isCancelled, "rally")
 							elseif saeApi.FlyTo then
-								saeApi.FlyTo(target, isCancelled, "rally")
+								reached = saeApi.FlyTo(target, isCancelled, "rally")
+							end
+							if not reached and not isCancelled() then
+								lapFailed = true
+								break
 							end
 						end
 					end
 
 					if not isCancelled() then
-						rallyStatus:Set("Lap finished")
+						if lapFailed then
+							rallyStatus:Set("Rally - could not reach a checkpoint, retrying")
+							lapCooldownUntil = tick() + 3
+						else
+							rallyStatus:Set("Lap finished")
+							lapCooldownUntil = tick() + 2.5
+						end
 					end
+					rallyRun = false
 					saeApi.ReleaseMovement("rally")
 				end)
 
@@ -21121,7 +21208,7 @@ do
 				Callback = function() loadFeed() end,
 			})
 
-			loadFeed()
+			task.delay(0.6, function() pcall(loadFeed) end)
 		end,
 	}
 end

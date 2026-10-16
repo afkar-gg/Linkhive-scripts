@@ -758,6 +758,102 @@ marked *(hub)* are `LH.lua`; the rest are the module.
 | — *(hub)* | `if saeApi.SafeCarry.Teleport and type(optionsCopy.Steps) == "table" then` | Instant TP: the guard run is squeezed to half the time so the guard has no time to hit us |
 | 20053 *(hub)* | `antiGuard.Fire = function()` | lets the delivery start the guard run again at every stop on the way home |
 
+## Startup cost, window toggle, Steal Panel mount and the rally lap
+
+Four fixes that landed together. The line numbers are hub lines in the cleaned
+`LH.lua`.
+
+### Parallel remote-source prefetch
+
+The Airflow library plus the six `ui/Linkhive_*.luau` modules are ~250 KB and used
+to be fetched one `game:HttpGet` after another, which cost ~3s of every cold start.
+`game:HttpGet` *yields*, so firing all seven requests at once genuinely overlaps the
+round trips (measured in-client: 6 modules sequential 2.42s vs parallel 0.41s).
+Semantics are unchanged — the network still wins over the disk cache, so an update
+still takes effect on the next launch. `fetchRemoteSource` now prefers the
+prefetched body and only falls back to its own request when the URL was never
+queued.
+
+| Line | Code anchor | Note |
+| ---: | --- | --- |
+| 198 | `local prefetched = {}` | URL -> body map filled by the background fetches; `false` means "in flight" |
+| 200 | `local function prefetchStart(url)` | kicks one non-blocking fetch; idempotent per URL |
+| 211 | `local function prefetchWait()` | barrier — `prefetchWait()` sits at the top of the Airflow block, and the six UI modules are queued right after `LH_UI_FILES` is declared, so all seven overlap |
+| 214 | `prefetchStart(AIRFLOW_URL)` | the Airflow library is queued before the UI module list exists |
+| 215 | `for _, uiFileName in pairs(LH_UI_FILES) do` | queues the six UI modules; they are only *started* here, nothing waits yet |
+
+### Frame-budgeted UI construction
+
+Airflow's own build pass called `task.wait(UI_BUILD_DELAY)` after **every** element,
+and `task.wait(0.01)` is one whole frame (~16ms). With 25 sections and ~166 controls
+that is where most of the startup time went — the build spent the frame asleep
+instead of building. `uiBuildYield()` now only yields once the frame's budget
+(`UI_BUILD_BUDGET`) is actually spent, so the client keeps rendering while the build
+finishes several times sooner. Measured live: `Finalize`'s primary-tab pass 5.73s ->
+4.27s, the deferred remaining-sections pass 4.80s -> 3.20s.
+
+| Line | Code anchor | Note |
+| ---: | --- | --- |
+| 425 | `local UI_BUILD_BUDGET = 0.014` | per-frame build budget; ~84% duty cycle against a 60 FPS frame |
+| 427 | `local function uiBuildYield()` | yields only when the budget is gone; also resets the frame stamp after the wait |
+| 1349 | `for _, sec in ipairs(primarySections) do` | the old "yield after the first 5 items" special case is gone — with a budget those 5 cost well under one frame |
+| 21211 | `task.delay(0.6, function() pcall(loadFeed) end)` | the changelog fetch is a network round trip the window does not need; it used to stall the synchronous pending-tab pass for 0.85s |
+
+### Main-window minimise / expand animation
+
+`fastToggle` used to only flip `Root.Visible`, so the window popped in and out with
+no animation at all. Airflow's native `h:Toggle` is not an option: it tweens the
+window-wide `UIScale`, which re-measures and re-lays out all ~11k descendants every
+frame — that is the hitch. The replacement animates **Position only** (a 36px slide)
+plus the `Shadow` ImageLabel's opacity. A Position change never alters a size, so no
+layout is invalidated. In-flight tweens are cancelled on every toggle so a rapid
+minimise/expand cannot leave the window stranded off its home position, and the home
+position is re-captured on close (so dragging still works). Measured live: frame time
+during the animation 37.9ms avg vs 39.9ms idle — i.e. no measurable cost.
+
+| Line | Code anchor | Note |
+| ---: | --- | --- |
+| 1111 | `local SLIDE = 36` | horizontal travel of the slide, in pixels |
+| 1149 | `afWin.Toggle = fastToggle` | also written onto the metatable so `meta.Toggle` resolves to the animated version |
+
+### Steal Panel never appeared — `gui` was out of scope
+
+The Steal Panel frame was created with **no parent**. `stealPanelCtx` was built at
+the bottom of the file but passed `gui = gui`, and that `gui` was the local declared
+inside the big loader `do` block — which closes at line 1326. Everything after it
+therefore read the *global* `gui`, which is `nil`. `newToolWindow` does
+`Instance.new("Frame", gui)`, so the frame was orphaned: built, populated, and never
+rendered. The module itself was fine (`lib.LoadUI("StealPanel", …)` returned both
+exports) — which is why the mock suite passed and why executing the raw module by
+hand changed nothing. `lib.Gui` is the surviving handle.
+
+The same block boundary is worth remembering: `store`, `setStored`, `pathKey`,
+`UIS`, `TweenService` and friends are all out of scope after line 1326. The ctx
+survives only because it reads them back through `lib.UIConfig` / `lib.uiCtx`.
+
+| Line | Code anchor | Note |
+| ---: | --- | --- |
+| 17545 | `ui = lib.UI, gui = lib.Gui, services = lib.uiCtx and lib.uiCtx.services,` | `lib.Gui` (set at the top of the loader) instead of the dead local `gui` |
+
+### Auto Rally flew back and forth
+
+`ClaimMovement(owner)` returns `true` when the owner is *already* that owner, so on
+every scheduler tick the rally callback re-claimed movement, bumped `rallyGen`,
+cancelled the lap in flight and restarted it from checkpoint 1. The rally task is
+re-woken by any other worker's `scheduler.Wake()` (gap 0.35s) or after 5s idle, so
+the character was yanked back to the start of the track over and over — the
+back-and-forth tweening. One lap now runs at a time (`rallyRun`), a finished or
+failed lap sets a short cooldown before the next one, and a checkpoint that cannot be
+reached breaks the loop instead of blasting through the remaining 75.
+
+| Line | Code anchor | Note |
+| ---: | --- | --- |
+| 20778 | `if rallyRun then` | one lap at a time; `lapCooldownUntil` gates the restart after a lap |
+| 20817 | `local lapFailed = false` | `FlyDirect`/`FlyTo` now return whether the checkpoint was reached; a miss breaks the lap and sets a longer cooldown |
+| 20846 | `rallyRun = false` | cleared on every exit path — the lap end here, the empty-spline branch at 20811, and the `not raceLive()` reset at 20686 — so the guard cannot wedge |
+| 20684 | `if not raceLive() then` | resets `rallyRun` / `joinRun` / the cooldown so the next event starts promptly |
+| 20737 | `if joinRun then` | the join flight gets the same treatment — it used to re-spawn `FlyDirect` on every tick |
+
 ## Verification
 
 Every change to the hub is checked with the same four gates before it is committed.

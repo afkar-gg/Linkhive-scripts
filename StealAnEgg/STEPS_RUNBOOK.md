@@ -66,3 +66,55 @@ This document tracks the execution steps for refactoring, fixing, and verifying 
   The parent had diverged (remote `bb189ca` bumped the pointer to `c34d0f7`),
   so the two local commits were rebased onto it first — clean, no conflicts —
   and the pointer ended at `a3f8cd2` (`bb189ca..bf2c457`).
+
+## Step 7: Steal Panel mount, rally lap, window animation, startup cost
+
+Live-verified against `roblox-mcp` (place `107778070777162`). Details and line
+anchors live in `LH.comments.md` → *Startup cost, window toggle, Steal Panel mount
+and the rally lap*.
+
+- [x] **Steal Panel never appeared — real root cause found.** `stealPanelCtx` passed
+  `gui = gui`, but that local belongs to the loader `do` block, which closes at
+  line 1326; everything after it read the global `gui` = `nil`, so
+  `newToolWindow`'s `Instance.new("Frame", gui)` produced an orphan frame. The
+  module itself was always fine (it returned both exports), which is why the mock
+  suite passed and why executing the raw `Linkhive_StealPanel.luau` by hand changed
+  nothing. Now `gui = lib.Gui`. Live: `LinkhiveSteal` present under `LinkhiveGui`,
+  visible, 3592 descendants. **No `ui/*.luau` change was needed — no `lhui` push.**
+- [x] **Auto Rally flew back and forth.** `ClaimMovement(owner)` returns `true` when
+  the owner is *already* that owner, so every scheduler tick (re-woken by other
+  workers' `Wake()` ~0.35s apart, or 5s idle) re-claimed movement, bumped
+  `rallyGen`, cancelled the lap in flight and restarted it at checkpoint 1. One lap
+  now runs at a time (`rallyRun`), a finished/failed lap sets a short cooldown, and
+  an unreachable checkpoint breaks the loop instead of racing through the rest.
+  The join flight got the same `joinRun` guard.
+- [x] **Minimise / expand now animates.** `fastToggle` previously only flipped
+  `Root.Visible` (no animation at all). Airflow's native `h:Toggle` tweens the
+  window-wide `UIScale` — the hitch — so the replacement animates **Position only**
+  (36px slide) plus the `Shadow` ImageLabel. No size changes, so no layout is
+  invalidated. In-flight tweens are cancelled per toggle and the home position is
+  re-captured on close. Live: 37.9ms avg frame vs 39.9ms idle → no measurable cost;
+  positions observed 0 → 36 (hidden) → 11 → 0 (visible).
+- [x] **Startup cost.** Three changes: (1) the Airflow library and the six UI
+  modules are now prefetched **concurrently** instead of serially
+  (`game:HttpGet` yields; in-client 6 modules 2.42s → 0.41s); (2) the UI build
+  yields on a **frame budget** instead of `task.wait(0.01)` after every single
+  element — `Finalize`'s primary pass 5.73s → 4.27s, remaining sections 4.80s →
+  3.20s, pending-tab pass 0.85s → 0.00s; (3) the Updates changelog fetch moved off
+  the synchronous path. End-to-end, same harness back-to-back: **13.30s → 11.36s**.
+- [x] Gates: `luau-compile` exit 0; hub mock 11 tabs / 166 entries / 0 hidden
+  sidebar buttons / `ScrollBarThickness=4`; `ui_modules_smoke` 0 failures;
+  `gui_cleanup_order` 0 failures; `--!mv:vm skid` directives 223 before and after
+  with 0 misplaced; every new `LH.comments.md` anchor machine-checked against the
+  source (0 mismatches). `LH.lua` again carries **zero** prose comments.
+
+> [!WARNING]
+> `random/mv_skid_pass.py` and `random/resync_mv_fox.py` are **stale**: their `FOX`
+> set is still keyed to the pre-rename ~26k-line `LH_SourcesHub.lua` (it contains
+> line numbers up to 26261 against a 21k-line file), so `resync_mv_fox.py` aborts
+> with "FOX entries with no HEAD declaration" and `mv_skid_pass.py apply` must
+> **not** be run — it would rewrite the directive set incorrectly. The directives
+> actually in `LH.lua` are correct; verify them with a placement audit (every
+> `--!mv:vm skid` must sit directly above a `local function` / `function name(`)
+> rather than with that pass.
+
