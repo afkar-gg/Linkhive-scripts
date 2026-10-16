@@ -1,7 +1,7 @@
 # Rally Event & Event Shop — Live Inspection & Verification Runbook
 
 ## Overview
-This runbook guides subagents and developers through the live inspection, verification, and fine-tuning of the **Auto Rally Event** and **Event Shop** in Steal An Egg (`LH_SourcesHub.lua`).
+This runbook guides subagents and developers through the live inspection, verification, and fine-tuning of the **Auto Rally Event** and **Event Shop** in Steal An Egg (`LH.lua`).
 
 > [!CAUTION]
 > **Read-Only Inspection Mandate:**
@@ -104,7 +104,7 @@ Locate client controllers handling the Rally UI and event state:
 
 ## Step 5: Hub Fine-Tuning
 Once exact remote names and checkpoint names are confirmed:
-1. Update `findRallyArea()`, `getCheckpoints()`, and `findEventRemotes()` in `1linkhive/StealAnEgg/LH_SourcesHub.lua` if specific names diverge from the generic patterns.
+1. Update `findRallyArea()`, `getCheckpoints()`, and `findEventRemotes()` in `1linkhive/StealAnEgg/LH.lua` if specific names diverge from the generic patterns.
 2. In `eventShopSection`, update `Options` in the `Target Item` dropdown to match the real limited items available in the shop catalogue.
 3. Test locally in pure Luau mock harness (`tests/run_test.js`) to assert clean loading and no syntax errors.
 

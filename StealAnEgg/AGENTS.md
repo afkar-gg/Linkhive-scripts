@@ -8,13 +8,13 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 
 ## Files
 
-- `LH.lua` — Main monolithic automation hub (WindUI based). Contains anti-cheat bypass, egg database extraction, auto steal with `PathfindingService` + `Humanoid:MoveTo` legit movement, safe gateway routing, guard strike blocking, auto place on plot, and auto hatch.
+- `LH.lua` — Main monolithic automation hub (Airflow UI based). Contains anti-cheat bypass, egg database extraction, auto steal with `PathfindingService` + `Humanoid:MoveTo` legit movement, safe gateway routing, guard strike blocking, auto place on plot, and auto hatch.
 
 ---
 
 ## UI source of truth (remote-fetched modules)
 
-`LH_SourcesHub.lua` builds **no** UI of its own. Every hand-made interface surface was extracted into a standalone module and is fetched at runtime (`HttpGet → disk cache → loadstring → call`), exactly like Airflow-UI's `Source.luau`. The canonical, editable source is:
+`LH.lua` builds **no** UI of its own. Every hand-made interface surface was extracted into a standalone module and is fetched at runtime (`HttpGet → disk cache → loadstring → call`), exactly like Airflow-UI's `Source.luau`. The canonical, editable source is:
 
 ```
 1linkhive/StealAnEgg/ui/
@@ -26,25 +26,25 @@ Roblox Luau automation script hub for "Steal An Egg" (Linkhive SAE). Designed to
 └── Linkhive_ESP.luau          espModule primitives + world tags
 ```
 
-The hub only *names and loads* them, via `LH_UI_BASE` + `LH_UI_FILES` (near the top of `LH_SourcesHub.lua`, ~L205) and `lib.LoadUI(name, ctx)`. `LH_UI_BASE` points at the raw URL of the **`afkar-gg/lhui`** repo (`https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/`), where these six files are hosted; `lib.LoadUI` fetches, caches and loads them at runtime. The `ui/` files above are the working source; `lhui` is the published mirror the runtime actually fetches, so **both must be updated** for a change to take effect in-game.
+The hub only *names and loads* them, via `LH_UI_BASE` + `LH_UI_FILES` (near the top of `LH.lua`, ~L205) and `lib.LoadUI(name, ctx)`. `LH_UI_BASE` points at the raw URL of the **`afkar-gg/lhui`** repo (`https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/`), where these six files are hosted; `lib.LoadUI` fetches, caches and loads them at runtime. The `ui/` files above are the working source; `lhui` is the published mirror the runtime actually fetches, so **both must be updated** for a change to take effect in-game.
 
 **Every AI agent / assistant must treat `ui/*.luau` as the source of truth and keep all references in sync.** When you change a UI behaviour:
 
-1. Edit the module file in `ui/` — never re-inline UI into `LH_SourcesHub.lua`, and never "fix" a UI bug only inside the hub (it has no UI body left).
-2. Keep the module's `ctx` contract, the hub call site that builds its ctx (`uiCtx`, `espCtx`, `stealPanelCtx`, `antiGuardUiCtx`, the Overlays / Dock ctxs), this file, and `LH_SourcesHub.comments.md` all consistent.
+1. Edit the module file in `ui/` — never re-inline UI into `LH.lua`, and never "fix" a UI bug only inside the hub (it has no UI body left).
+2. Keep the module's `ctx` contract, the hub call site that builds its ctx (`uiCtx`, `espCtx`, `stealPanelCtx`, `antiGuardUiCtx`, the Overlays / Dock ctxs), this file, and `LH.comments.md` all consistent.
 3. Adding or renaming a module is a three-point edit: the file in `ui/`, the `LH_UI_FILES` entry, and the matching `loadUI(...)` call site.
 4. Every module stays `return function(ctx) -> table`; dependencies arrive only through `ctx` (a module runs in a different chunk and cannot see hub locals).
 5. Preserve the `--!mv:omit` directives on extracted functions.
-6. Re-verify with `luau-compile --binary` (exit 0) on the module and on `LH_SourcesHub.lua`, plus the adapter smoke test.
+6. Re-verify with `luau-compile --binary` (exit 0) on the module and on `LH.lua`, plus the adapter smoke test.
 7. Publish the change to **`afkar-gg/lhui`** (`ui/*.luau` on `main`) — the runtime fetches from there, so an edit that only lands in this repo does nothing in-game. Keep the two copies byte-identical.
 
-Full details, per-module contracts and line anchors live in [`LH_SourcesHub.comments.md`](file:///c:/Users/Ren/AppData/Local/Potassium/scripts/1linkhive/StealAnEgg/LH_SourcesHub.comments.md) (see its *Source of truth* and *UI modules* sections).
+Full details, per-module contracts and line anchors live in [`LH.comments.md`](LH.comments.md) (see its *Source of truth* and *UI modules* sections).
 
 ---
 
 ## MoonVeil VM policy (`fox` vs `skid`)
 
-`LH_SourcesHub.lua` is compiled with MoonVeil at the project default, which is the
+`LH.lua` is compiled with MoonVeil at the project default, which is the
 heavy **`fox`** VM. Only the code that *is* the product keeps `fox`; everything else
 carries an explicit `--!mv:vm skid` comment directive and is virtualised by the
 lighter `skid` architecture. `skid` is still protected — `fox` is just stronger.
@@ -71,7 +71,7 @@ Rules:
    split is deliberate.
 3. The pass is reproducible — `python random/mv_skid_pass.py apply` (dry-run first)
    re-derives the directives from the `FOX` line set at the top of that script;
-   `python random/mv_skid_comments.py apply` re-resolves `LH_SourcesHub.comments.md`'s
+   `python random/mv_skid_comments.py apply` re-resolves `LH.comments.md`'s
    line anchors afterwards (inserting lines shifts them).
 4. The six `ui/*.luau` modules stay on `--!mv:omit` (plaintext) on purpose — they are
    UI/hot-loop code. Preserve those directives.

@@ -1,10 +1,10 @@
-# LH_SourcesHub.lua — inline notes
+# LH.lua — inline notes
 
-Every comment that used to live inside `LH_SourcesHub.lua` was moved here, so the
+Every comment that used to live inside `LH.lua` was moved here, so the
 script itself stays clean. The Lua source keeps only the functional `--!mv:*`
 directives.
 
-**How to read this file.** Line numbers refer to the cleaned `LH_SourcesHub.lua`.
+**How to read this file.** Line numbers refer to the cleaned `LH.lua`.
 The *code anchor* column is the line each note describes — search for that snippet
 in the source to jump straight to the block. Regions and sub-sections follow the
 order of the script.
@@ -114,7 +114,7 @@ with the hub). The **runtime** fetches them from the published mirror
 therefore has to land in **both** places to take effect in-game: edit here, then publish
 to `lhui` (see rule 8).
 
-`LH_SourcesHub.lua` names them and loads them; it never contains their bodies:
+`LH.lua` names them and loads them; it never contains their bodies:
 
 | Hub symbol | Line | Role |
 | --- | ---: | --- |
@@ -132,7 +132,7 @@ Load sites: `loadUI("UI", uiCtx)` L297 · `loadUI("Overlays", …)` L330 ·
 ### Rules for every AI agent / assistant
 
 1. **`ui/*.luau` is the single source of truth for UI.** Do not re-inline a surface
-   back into `LH_SourcesHub.lua`, and do not "fix" a UI bug only inside the hub — the
+   back into `LH.lua`, and do not "fix" a UI bug only inside the hub — the
    hub has no UI body left to fix.
 2. **Edit the module, then keep every reference consistent and up to date.** A UI
    change is not finished until all of these agree:
@@ -156,7 +156,7 @@ Load sites: `loadUI("UI", uiCtx)` L297 · `loadUI("Overlays", …)` L330 ·
    Airflow theme table in the hub (L200) describe the same "Beeswarm" scheme in two
    vocabularies; a colour change has to land in both.
 7. **Re-verify after any edit:** `luau-compile --binary` (exit 0) on the edited module
-   *and* on `LH_SourcesHub.lua`, then regenerate + run the adapter smoke test
+   *and* on `LH.lua`, then regenerate + run the adapter smoke test
    (`tests/gen_adapter_smoke.py` → `tests/adapter_smoke.luau`).
 8. **Publish every UI change to `afkar-gg/lhui`.** The hub fetches the modules from
    that repo's raw URL, so a module edited only in `ui/` changes nothing in-game. After
@@ -723,7 +723,7 @@ update — bump `Version` and prepend a `Changes` entry in `Linkhive_Updates.lua
 
 The window itself moved into `ui/Linkhive_AntiGuard.luau`; the guard *logic* — the
 carry watch, the disguise, the options, `antiGuard.Fire` — stayed in the hub. Lines
-marked *(hub)* are `LH_SourcesHub.lua`; the rest are the module.
+marked *(hub)* are `LH.lua`; the rest are the module.
 
 | Line | Code anchor | Note |
 | ---: | --- | --- |
@@ -745,10 +745,10 @@ All four must be clean.
 
 | Gate | Command | Pass condition |
 | --- | --- | --- |
-| Parse | `random/luau-compile.exe --binary 1linkhive/StealAnEgg/LH_SourcesHub.lua` | exit 0 |
+| Parse | `random/luau-compile.exe --binary 1linkhive/StealAnEgg/LH.lua` | exit 0 |
 | Types / lints | `random/luau-analyze.exe <file>` | see below |
 | Adapter smoke | `python tests/gen_adapter_smoke.py && cd tests && ../random/luau.exe adapter_smoke.luau` | `154 passed, 0 failed` / `SMOKE OK` |
-| Whole hub | `node tests/run_test.js 1linkhive/StealAnEgg/LH_SourcesHub.lua` | no `MOCK ERROR`, and the tab list matches the expected order |
+| Whole hub | `node tests/run_test.js 1linkhive/StealAnEgg/LH.lua` | no `MOCK ERROR`, and the tab list matches the expected order |
 
 **The analyzer is diffed by message, never by line.** Line numbers move with every
 insertion, so the comparison strips them

@@ -6,7 +6,7 @@
 	egg list, plus the tool-window chrome and compat slider sections it sits in.
 
 	Everything the panel needs from the hub arrives through ctx; nothing is
-	drawn by the hub itself. Fetched remotely by LH_SourcesHub.lua exactly like
+	drawn by the hub itself. Fetched remotely by LH.lua exactly like
 	Airflow-UI's Source.luau: HttpGet -> disk cache -> loadstring.
 
 	Contract: `return function(ctx) -> table`
@@ -18,6 +18,7 @@
 		ctx.LinkhiveLib           the hub library table
 		ctx.addCleanup            hub cleanup registry
 		ctx.autoStealToggle       the Auto Steal toggle handle
+		ctx.stealPanelToggle      the Steal Panel toggle handle
 		ctx.espModule             the ESP module table
 		ctx.generateRandomId      id helper
 		ctx.linkhiveWindow        the main Airflow window
@@ -31,8 +32,8 @@
 
 	----------------------------------------------------------------------
 	SOURCE OF TRUTH for this surface. Edit UI behaviour HERE, never in
-	LH_SourcesHub.lua (the hub keeps no UI body). After editing, keep the
-	hub ctx (LH_SourcesHub.lua), LH_SourcesHub.comments.md and AGENTS.md in
+	LH.lua (the hub keeps no UI body). After editing, keep the
+	hub ctx (LH.lua), LH.comments.md and AGENTS.md in
 	sync, then re-verify with luau-compile + the adapter smoke test.
 ]]
 
@@ -2227,7 +2228,7 @@ return function(ctx)
 						task.defer(function()
 							teardownStealPanel()
 
-							if saeApi.Toggle(nil, true) then
+							if saeApi.Toggle(ctx.stealPanelToggle or saeApi.StealPanelToggle, true) then
 								ensureStealPanel()
 							end
 						end)
