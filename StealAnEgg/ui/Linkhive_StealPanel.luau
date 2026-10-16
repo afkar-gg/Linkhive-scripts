@@ -1529,7 +1529,7 @@ return function(ctx)
 		end
 
 		local function openStealPanel(selectTab)
-			if flag6 or not win then
+			if not win then
 				return
 			end
 			flag6 = true
@@ -1539,6 +1539,9 @@ return function(ctx)
 			end
 
 			win.SetOpen(true)
+			if win.frame then
+				win.frame.Visible = true
+			end
 			task.spawn(pcall, refreshPanel, panelGeneration)
 		end
 
@@ -1756,7 +1759,7 @@ return function(ctx)
 				task.delay(40, hideGuide)
 			end
 			layoutMode()
-			local modeStyles = { Normal = stealStyles.Queued, ["Instant TP"] = stealStyles.Steal, ["Delivery Stop"] = stealStyles.PriorityOn }
+			local modeStyles = { Normal = stealStyles.Queued, ["Instant TP"] = stealStyles.Steal, ["Delivery Stop"] = stealStyles.PriorityOn, ["Instant Steal"] = stealStyles.Steal }
 			local guardHandle = { Name = "Normal" }
 
 			function guardHandle:Set(name)
@@ -2260,11 +2263,27 @@ return function(ctx)
 			imageLabel = nil
 		end)
 
+		saeApi.OpenStealPanel = function(show)
+			if show == false then
+				closeStealPanel(true, true)
+			else
+				if not (flag4 and windowFrame) then
+					flag4 = false
+					flag7 = true
+					openStealPanelImpl()
+				end
+				openStealPanel(true)
+				if win and win.frame then
+					win.frame.Visible = true
+				end
+			end
+		end
+
 		saeApi.RestoreStealPanel = function()
 			flagReady = true
 
 			local methodHandle = saeApi.SafeCarry.MethodHandle
-			local savedMode = methodHandle and type(methodHandle.Get) == "function" and methodHandle.Get() or "Delivery Stop"
+			local savedMode = methodHandle and type(methodHandle.Get) == "function" and methodHandle.Get() or "Instant Steal"
 			pcall(saeApi.Method.Apply, savedMode)
 			saeApi.MethodReady = true
 
@@ -2276,8 +2295,9 @@ return function(ctx)
 				openStealPanelImpl()
 			end
 
-			if flag4 and windowFrame and not flag6 then
-				openStealPanel(true)
+			openStealPanel(true)
+			if win and win.frame then
+				win.frame.Visible = true
 			end
 		end
 	end

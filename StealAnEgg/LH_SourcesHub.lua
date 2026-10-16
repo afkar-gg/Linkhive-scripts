@@ -135,6 +135,8 @@ do
 			if typeof(root) == "Instance" then
 				local old = root:FindFirstChild(HUB_NAME)
 				if old then old:Destroy() end
+				local oldOverlay = root:FindFirstChild("LinkhiveOverlay")
+				if oldOverlay then oldOverlay:Destroy() end
 			end
 		end
 	end)
@@ -165,13 +167,21 @@ do
 			end
 		end)
 
+		if cached then
+			task.spawn(function()
+				local remote
+				pcall(function() remote = game:HttpGet(url) end)
+				if usable(remote) and remote ~= cached then
+					pcall(function() if type(writefile) == "function" then writefile(cacheName, remote) end end)
+				end
+			end)
+			return cached
+		end
+
 		local remote
 		pcall(function() remote = game:HttpGet(url) end)
-
 		if usable(remote) then
-			if remote ~= cached then
-				pcall(function() if type(writefile) == "function" then writefile(cacheName, remote) end end)
-			end
+			pcall(function() if type(writefile) == "function" then writefile(cacheName, remote) end end)
 			return remote
 		end
 		return cached
@@ -372,9 +382,10 @@ do
 		RunService.RenderStepped:Connect(onFpsFrame)
 	end
 
-	local fireAtFinalize = {}
+	local fireSelectionsAtFinalize = {}
+	local fireTogglesAtFinalize = {}
 
-	local UI_BUILD_DELAY = 0.01
+	local UI_BUILD_DELAY = 0
 
 	local airflowSections = {}
 
@@ -496,7 +507,7 @@ do
 		function h.Subscribe(_, fn) return subs.Connect(fn) end
 		function h.JoinExclusiveGroup(_, g) groupRef = g; table.insert(g.members, h) end
 		register(self, cfg, h, "Toggle")
-		if cfg.Callback and (value or restored) then table.insert(fireAtFinalize, function() cfg.Callback(value) end) end
+		if cfg.Callback and (value or restored) then table.insert(fireTogglesAtFinalize, function() cfg.Callback(value) end) end
 		return h
 	end
 
@@ -626,7 +637,7 @@ do
 		function h.GetValue() return value end
 		function h.Subscribe(_, fn) return subs.Connect(fn) end
 		register(self, cfg, h, "Slider")
-		if cfg.Callback then table.insert(fireAtFinalize, function() cfg.Callback(value) end) end
+		if cfg.Callback then table.insert(fireSelectionsAtFinalize, function() cfg.Callback(value) end) end
 		return h
 	end
 
@@ -676,7 +687,7 @@ do
 			if value == nil then value = nv end
 		end
 		register(self, cfg, h, "Dropdown")
-		if cfg.Callback then table.insert(fireAtFinalize, function() cfg.Callback(value) end) end
+		if cfg.Callback then table.insert(fireSelectionsAtFinalize, function() cfg.Callback(value) end) end
 		return h
 	end
 
@@ -739,7 +750,7 @@ do
 		end
 		function h.SetOptions(_, opts) options = opts or {} end
 		register(self, cfg, h, "MultiDropdown")
-		if cfg.Callback and (restored or next(selected) ~= nil) then table.insert(fireAtFinalize, function() cfg.Callback(copy()) end) end
+		if cfg.Callback and (restored or next(selected) ~= nil) then table.insert(fireSelectionsAtFinalize, function() cfg.Callback(copy()) end) end
 		return h
 	end
 
@@ -1184,8 +1195,12 @@ do
 		end
 		buildDock()
 		task.delay(3, function() lib.ParticlesOn = true end)
-		for _, fn in ipairs(fireAtFinalize) do task.spawn(pcall, fn) end
-		table.clear(fireAtFinalize)
+		for _, fn in ipairs(fireSelectionsAtFinalize) do pcall(fn) end
+		table.clear(fireSelectionsAtFinalize)
+		task.defer(function()
+			for _, fn in ipairs(fireTogglesAtFinalize) do task.spawn(pcall, fn) end
+			table.clear(fireTogglesAtFinalize)
+		end)
 	end
 
 	lib.CreateWindow = lib.CreateWindow
@@ -1682,16 +1697,6 @@ do
 						local saveSnapshot = tbl.Save.Get()
 						scanValues({ saveSnapshot.GearInventory, saveSnapshot.Inventory }, 2)
 					end)
-
-					if type(getgc) == "function" then
-						pcall(function()
-							for _, gcFunction in ipairs(getgc(false)) do
-								if type(gcFunction) == "function" and islclosure(gcFunction) then
-									pcall(debug.info, gcFunction, "n")
-								end
-							end
-						end)
-					end
 				end)
 			end
 			;(typeof(getgenv) == "function" and getgenv() or _G).LinkhiveToolKeeper = LinkhiveToolKeeper
@@ -1946,7 +1951,10 @@ do
 				BeatGuard = false,
 				SlowUntil = 0,
 				SlowFactor = 0.3,
-				LineDrop = false,
+				InstantSteal = true,
+				Teleport = false,
+				StopMode = false,
+				LineDrop = true,
 				Stops = 3,
 				StopTime = 0.7,
 				LineGap = 12,
@@ -3099,7 +3107,7 @@ do
 			return mutationNames[tostring(mutationId)] or tostring(mutationId)
 		end
 
-		local enabledAreas, n, targetCategories, forcedQueue, priorityUids, cancelledUids, flag, indexEggValues, minStealValue, carryHeightOffset
+		local enabledAreas, n, targetRarities, targetCategories, forcedQueue, priorityUids, cancelledUids, flag, indexEggValues, minStealValue, carryHeightOffset
 		local maxRunSpeed, stopSteal
 
 		do
@@ -3202,6 +3210,7 @@ do
 			stealPriorityOptions = { "Best Rarity", "Biggest Weight", "Best Mutation", "Highest Value", "Lowest Value" }
 			enabledAreas = {}
 			n = 0
+			targetRarities = {}
 			targetCategories = {}
 			forcedQueue = {}
 			priorityUids = {}
@@ -3257,6 +3266,31 @@ do
 				end,
 			}))
 		end
+
+		local targetRarityList = {}
+		for i = 2, #minRarityOptions do
+			table.insert(targetRarityList, minRarityOptions[i])
+		end
+
+		fixNoneLabel(autoStealSection:CreateMultiDropdown({
+			Name = "Target Rarity",
+			Note = "Only steal eggs of the chosen rarities (empty = all)",
+			Options = targetRarityList,
+			Default = {},
+			Callback = function(raritySel)
+				local selectedRarities = {}
+				if type(raritySel) == "table" then
+					for k, v in pairs(raritySel) do
+						if v == true and type(k) == "string" then
+							selectedRarities[k] = true
+						elseif type(v) == "string" then
+							selectedRarities[v] = true
+						end
+					end
+				end
+				targetRarities = selectedRarities
+			end,
+		}))
 
 		autoStealSection:CreateDropdown({
 			Name = "Min Rarity",
@@ -3897,22 +3931,7 @@ do
 			return nil
 		end
 
-		saeApi.SafeCarry.TpFpsCap = true
-		saeApi.SafeCarry.TpFpsHandle = autoStealSection:CreateToggle({
-			Name = "Instant TP FPS Cap (60 / 30)",
-			Note = "Instant TP: the FPS cap flips between 60 and 30 from the start of the steal until it is over",
-			Default = true,
-			Callback = function(fpsCapEnabled)
-				if type(fpsCapEnabled) ~= "boolean" then
-					fpsCapEnabled = saeApi.Toggle(saeApi.SafeCarry.TpFpsHandle, true)
-				end
-				saeApi.SafeCarry.TpFpsCap = fpsCapEnabled == true
-
-				if not saeApi.SafeCarry.TpFpsCap then
-					pcall(saeApi.CarryCap.Off)
-				end
-			end,
-		})
+		saeApi.SafeCarry.TpFpsCap = false
 
 		saeApi.SafeCarry.GoHandle = autoStealSection:CreateDropdown({
 			Name = "Go Method",
@@ -3930,7 +3949,7 @@ do
 			Name = "Delivery Method",
 			Note = "Normal (walk) / Instant TP (standalone: run to the egg, take it, hop home with instantTP) / Delivery Stop (hops with stops) / Instant Steal (standalone: decoy, run to the egg, instantTP home, then the treadmill)",
 			Options = saeApi.Method.Names,
-			Default = "Instant TP",
+			Default = "Instant Steal",
 			Callback = function(deliveryMethodName)
 				if saeApi.MethodReady and table.find(saeApi.Method.Names, deliveryMethodName) and saeApi.Method.Current() ~= deliveryMethodName then
 					saeApi.Method.Apply(deliveryMethodName)
@@ -4556,16 +4575,13 @@ do
 			end
 		end
 
-		saeApi.AntiGuard.Handle = linkhiveWindow:CreateState({ Name = "Anti Guard Enabled", Default = false })
-
-		pcall(function()
-			saeApi.AntiGuard.Enabled = saeApi.AntiGuard.Handle:Get() == true
-		end)
-
-		pcall(function()
-			saeApi.AntiGuard.Handle:Subscribe(function(antiGuardState)
+		saeApi.AntiGuard.Handle = autoStealSection:CreateToggle({
+			Name = "Anti Guard",
+			Note = "Evade guard strikes when grabbing eggs",
+			Default = false,
+			Callback = function(antiGuardState)
 				if type(antiGuardState) ~= "boolean" then
-					antiGuardState = saeApi.AntiGuard.Handle:Get()
+					antiGuardState = saeApi.Toggle(saeApi.AntiGuard.Handle, true)
 				end
 
 				saeApi.AntiGuard.Enabled = antiGuardState == true
@@ -4587,21 +4603,20 @@ do
 						pcall(saeApi.AntiGuard.Render, false)
 					end)
 				end
-			end)
-		end)
+			end,
+		})
+		saeApi.AntiGuard.PanelHandle = saeApi.AntiGuard.Handle
 
-		saeApi.AntiGuard.PanelHandle = autoStealSection:CreateToggle({
-			Name = "Anti Guard Panel",
+		autoStealSection:CreateToggle({
+			Name = "Steal Panel",
+			Note = "Show or hide the Steal Panel window",
 			Default = true,
-			Callback = function(panelShown)
-				if type(panelShown) ~= "boolean" then
-					panelShown = saeApi.Toggle(saeApi.AntiGuard.PanelHandle, true)
+			Callback = function(showPanel)
+				if type(showPanel) ~= "boolean" then
+					showPanel = true
 				end
-
-				saeApi.AntiGuard.PanelShown = panelShown
-
-				if saeApi.AntiGuard.ShowPanel then
-					pcall(saeApi.AntiGuard.ShowPanel, panelShown)
+				if saeApi.OpenStealPanel then
+					pcall(saeApi.OpenStealPanel, showPanel)
 				end
 			end,
 		})
@@ -4801,11 +4816,13 @@ do
 				local rarity = type(flag3) == "table" and type(flag3.Rarity) == "table" and flag3.Rarity or nil
 				local categoryInfoRec = {}
 
+				local rName = type(flag3) == "table" and type(flag3.Rarity) == "table" and (flag3.Rarity.DisplayName or flag3.Rarity._id or flag3.Rarity.Name) or nil
 				if rarity then
 					rarity = tonumber(rarity.RarityNumber or rarity.Rank)
 				end
 
 				categoryInfoRec.RarityNumber = rarity or 0
+				categoryInfoRec.RarityName = rName or (rarity and rarityNames and rarityNames[rarity]) or "Unknown"
 				categoryInfoRec.EarningRate = type(flag3) == "table" and tonumber(flag3.EarningRate) or 0
 				return categoryInfoRec
 			end
@@ -4901,12 +4918,13 @@ do
 						local candidateInfo = categoryInfo(record.AssetCategory)
 						local str3 = tostring(record.AssetCategory)
 						local flag12 = candidateInfo.RarityNumber >= n
+						local flagRarity = next(targetRarities) == nil or targetRarities[candidateInfo.RarityName] == true
 						local flag13 = next(targetCategories) == nil or targetCategories[str3] == true
 						local candidateScale = tonumber(record.AssetScale) or 1
 						local candidateMutationMult = mutationMultiplier(record.Mutations)
 						local scaleWeight = candidateScale > 5 and (candidateScale / 5) ^ 1.2 * 19.637875755794113 or candidateScale ^ 1.85
 						local flag14 = minStealValue <= 0 or candidateInfo.EarningRate * scaleWeight * candidateMutationMult >= minStealValue
-						flag14 = flag12 and flag13 and flag14
+						flag14 = flag12 and flagRarity and flag13 and flag14
 						local flag15 = flag7 and not flag14 and not flag5 and forcedEntry == nil and flag6 == nil
 						local lastSkip = includeAll ~= true and saeApi.SafeCarry.Unsafe({ Uid = uid2, Category = str3 })
 
@@ -18927,6 +18945,20 @@ do
 			end,
 		})
 
+		performanceSection:CreateSlider({
+			Name = "Set FPS Cap",
+			Min = 0,
+			Max = 240,
+			Default = 60,
+			AllowDecimals = false,
+			Increment = 5,
+			Callback = function(cap)
+				if typeof(setfpscap) == "function" then
+					pcall(setfpscap, tonumber(cap) or 60)
+				end
+			end,
+		})
+
 		addCleanup(destroyOverlay)
 	end
 
@@ -19998,7 +20030,7 @@ do
 	local HttpService = game:GetService("HttpService")
 
 	local DEV_AVATAR = "rbxasset://textures/ui/GuiImagePlaceholder.png"
-	local AFKAR_AVATAR = "rbxassetid://93459612901981"
+	local AFKAR_AVATAR = "rbxasset://textures/ui/GuiImagePlaceholder.png"
 
 	--!mv:vm skid
 	local function eggDirectory()
@@ -20249,11 +20281,231 @@ do
 	do
 		local eventsTab = lib.eventsTab
 		if eventsTab then
-			local section = eventsTab:CreateSection({ Name = "Coming Soon", Expanded = true })
-			section:CreateText({
-				Name = "Events",
-				Text = "This tab is being rebuilt.\n\nEvent tools will move back in once they are ready. Everything else in the hub keeps working exactly as before.",
+			local rallyRaceSection = eventsTab:CreateSection({ Name = "Rally Race", Expanded = true })
+			local rallyStatus = rallyRaceSection:CreateText({ Name = "Status", Text = "Idle" })
+
+			local autoRally = false
+			local autoJoin = false
+			local raceSpeedScale = 1.0
+
+			local eventShopSection = eventsTab:CreateSection({ Name = "Event Shop", Expanded = true })
+			local shopStatus = eventShopSection:CreateText({ Name = "Status", Text = "Idle" })
+			local autoBuyShop = false
+			local selectedShopTarget = "All Limiteds"
+
+			local function findRallyArea()
+				for _, name in ipairs({ "Rally", "RallyEvent", "RaceArea", "Course", "Track", "Race" }) do
+					local area = workspace:FindFirstChild(name)
+					if area then return area end
+				end
+				local eventsFolder = workspace:FindFirstChild("Events")
+				if eventsFolder then
+					for _, name in ipairs({ "Rally", "Race", "Course", "Track" }) do
+						local area = eventsFolder:FindFirstChild(name)
+						if area then return area end
+					end
+				end
+				return nil
+			end
+
+			local function getCheckpoints(rallyArea)
+				if not rallyArea then return {} end
+				local points = {}
+				local cpFolder = rallyArea:FindFirstChild("Checkpoints") or rallyArea:FindFirstChild("Gates") or rallyArea
+				for _, child in ipairs(cpFolder:GetChildren()) do
+					if child:IsA("BasePart") or child:IsA("Model") then
+						local n = child.Name:match("(%d+)")
+						if n or child.Name:find("CP") or child.Name:find("Point") or child.Name:find("Gate") then
+							table.insert(points, { inst = child, order = tonumber(n) or 999 })
+						end
+					end
+				end
+				table.sort(points, function(a, b) return a.order < b.order end)
+				local res = {}
+				for _, p in ipairs(points) do table.insert(res, p.inst) end
+				return res
+			end
+
+			local function findEventRemotes()
+				local remotes = { Buy = nil, Join = nil, State = nil }
+				local net = ReplicatedStorage:FindFirstChild("Packages") and ReplicatedStorage.Packages:FindFirstChild("Networking")
+				if net then
+					for _, child in ipairs(net:GetChildren()) do
+						local lower = child.Name:lower()
+						if lower:find("rally") or lower:find("race") or lower:find("eventshop") then
+							if lower:find("buy") or lower:find("purchase") then
+								remotes.Buy = child
+							elseif lower:find("join") or lower:find("enter") or lower:find("queue") then
+								remotes.Join = child
+							elseif lower:find("state") or lower:find("info") or lower:find("data") then
+								remotes.State = child
+							end
+						end
+					end
+				end
+				return remotes
+			end
+
+			local function buyEventItem(itemId)
+				local remotes = findEventRemotes()
+				if remotes.Buy and remotes.Buy:IsA("RemoteFunction") then
+					local ok, res = pcall(remotes.Buy.InvokeServer, remotes.Buy, itemId or "Limited")
+					if ok then
+						shopStatus:Set("Purchased: " .. tostring(itemId or "Limited"))
+						return true
+					end
+				elseif remotes.Buy and remotes.Buy:IsA("RemoteEvent") then
+					pcall(remotes.Buy.FireServer, remotes.Buy, itemId or "Limited")
+					shopStatus:Set("Purchase requested")
+					return true
+				end
+				shopStatus:Set("Event buy remote not detected")
+				return false
+			end
+
+			rallyRaceSection:CreateToggle({
+				Name = "Auto Rally Race",
+				Note = "Automatically navigate to the race area and complete rally checkpoints",
+				Default = false,
+				Callback = function(enabled)
+					autoRally = enabled == true
+					if not autoRally then
+						saeApi.ReleaseMovement("rally")
+						rallyStatus:Set("Idle")
+					end
+				end,
 			})
+
+			rallyRaceSection:CreateToggle({
+				Name = "Auto Join Race",
+				Note = "Interact with prompts and queue zones to enter the race",
+				Default = false,
+				Callback = function(enabled)
+					autoJoin = enabled == true
+				end,
+			})
+
+			rallyRaceSection:CreateSlider({
+				Name = "Race Speed Multiplier",
+				Min = 50,
+				Max = 200,
+				Default = 100,
+				Increment = 5,
+				Unit = "%",
+				Callback = function(val)
+					raceSpeedScale = math.clamp((tonumber(val) or 100) / 100, 0.5, 2.0)
+				end,
+			})
+
+			eventShopSection:CreateToggle({
+				Name = "Auto Buy Limited Items",
+				Note = "Automatically buy limited event shop items when funds are available",
+				Default = false,
+				Callback = function(enabled)
+					autoBuyShop = enabled == true
+				end,
+			})
+
+			eventShopSection:CreateDropdown({
+				Name = "Target Item",
+				Options = { "All Limiteds", "Event Egg", "Event Pet", "Event Crate" },
+				Default = "All Limiteds",
+				Callback = function(sel)
+					selectedShopTarget = sel
+				end,
+			})
+
+			eventShopSection:CreateButton({
+				Name = "Buy Limited Item",
+				Note = "Attempt to purchase the active limited event item once",
+				Callback = function()
+					buyEventItem(selectedShopTarget)
+				end,
+			})
+
+			local rallyGen = 0
+			scheduler.Add(function()
+				if not autoRally and not autoJoin and not autoBuyShop then
+					return false
+				end
+
+				if autoBuyShop then
+					pcall(buyEventItem, selectedShopTarget)
+				end
+
+				if not autoRally and not autoJoin then
+					return false
+				end
+
+				local rallyArea = findRallyArea()
+				if not rallyArea then
+					rallyStatus:Set("Searching for race area...")
+					return false
+				end
+
+				if autoJoin then
+					for _, desc in ipairs(rallyArea:GetDescendants()) do
+						if desc:IsA("ProximityPrompt") and desc.Enabled then
+							local char = localPlayer.Character
+							local root = char and char:FindFirstChild("HumanoidRootPart")
+							local pPart = desc.Parent
+							if root and pPart and pPart:IsA("BasePart") then
+								if (root.Position - pPart.Position).Magnitude <= desc.MaxActivationDistance + 4 then
+									pcall(fireproximityprompt, desc)
+								end
+							end
+						end
+					end
+				end
+
+				if not autoRally then
+					return false
+				end
+
+				if saeApi.Steal and (saeApi.Steal.Active or saeApi.Steal.Carrying) then
+					return false
+				end
+
+				if not saeApi.ClaimMovement("rally") then
+					return false
+				end
+
+				local curGen = rallyGen + 1
+				rallyGen = curGen
+
+				task.spawn(function()
+					local function isCancelled()
+						return not autoRally or rallyGen ~= curGen or saeApi.Movement.Owner ~= "rally"
+					end
+
+					local checkpoints = getCheckpoints(rallyArea)
+					if #checkpoints == 0 then
+						rallyStatus:Set("Waiting at race area")
+						local centerPart = rallyArea:FindFirstChildWhichIsA("BasePart", true)
+						if centerPart and saeApi.FlyTo then
+							saeApi.FlyTo(centerPart.Position + Vector3.new(0, 3, 0), isCancelled, "rally")
+						end
+						saeApi.ReleaseMovement("rally")
+						return
+					end
+
+					for idx, cp in ipairs(checkpoints) do
+						if isCancelled() then break end
+						rallyStatus:Set(string.format("Racing (%d/%d)", idx, #checkpoints))
+						local cpPos = cp:IsA("BasePart") and cp.Position or (cp:FindFirstChildWhichIsA("BasePart") and cp:FindFirstChildWhichIsA("BasePart").Position)
+						if cpPos and saeApi.FlyTo then
+							saeApi.FlyTo(cpPos + Vector3.new(0, 2, 0), isCancelled, "rally")
+						end
+					end
+
+					if not isCancelled() then
+						rallyStatus:Set("Lap finished")
+					end
+					saeApi.ReleaseMovement("rally")
+				end)
+
+				return false
+			end)
 		end
 	end
 
