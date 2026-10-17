@@ -143,9 +143,94 @@ The combination of the committed source changes + a lighter obfuscator profile s
 
 ---
 
-## 8. Commits
+## 8. Second pass — measured against `25ms_obf (4).lua`
+
+The build the user reported on is **1,156,027 chars on one line**, of which a **single encrypted
+payload literal is 732,925 chars (63 % of the file)**. Everything else — 767 lifted closures,
+631 string literals — fits in the remaining 37 %.
+
+### 8a. The whole script is inside the payload
+
+Spot checks for strings that live in *plain* top-level code (`"Field wall up, %ds"`,
+`"Night over, waiting for the field to reset"`, `"STRONGEST EGG"`, `"Auto Steal"`,
+`"Delivery Stop"`, `"Steal Panel"`) all return **0 hits** in the obfuscated file. If only the
+`--!mv:vm` functions were virtualized, those top-level literals would be plaintext. They are not.
+
+Conclusion: the build uses **`options.compileType = "vm"`**, so the *root chunk* — all ~21 k lines,
+including every top-level `do … end` block that builds the UI — is virtualized and packed into the
+payload. That is why per-function `--!mv:omit` only moved the payload 783 K → 733 K between builds:
+~94 % of the payload is root-chunk bytecode, not function bytecode.
+
+Payload decode is linear at ~13 ns/char on desktop Luau (measured in §2b), so 733 K chars ≈ **9.5 s
+of uninterrupted CPU** here and roughly **15–19 s in the Roblox client**. No source edit can make that
+loop faster — the only lever is payload size.
+
+### 8b. The one setting that actually fixes the freeze
+
+| Setting | Now | Change to | Effect |
+|---|---|---|---|
+| `options.compileType` | `"vm"` | **`"cff"`** (or `"safeEnv"`) | Root chunk stops being VM bytecode → the 733 K payload collapses to the size of the `--!mv:vm` functions only |
+| `options.vmType` | `"skid"` | keep `"skid"` | lightest VM |
+| `options.compress` | off | keep off | a decompressor wrapper adds startup work |
+| `cff.decompose` / `cff.mangleCfPercent` | — | `false` / `0` | fake branches multiply dispatch cost |
+
+With `compileType = "cff"` the payload is bounded by the virtualized functions alone. This session cut
+those from **223 functions / 4,786 lines → 75 functions / 2,598 lines (−46 %)**, so the post-change
+payload should decode in well under a second instead of ~10 s.
+
+### 8c. What was virtualized and what is now plaintext
+
+Kept `--!mv:vm skid` (75): the delivery/steal engine, remote-protocol helpers (`find`, `webhookSend`,
+`webhookTick`, `httpPostJson`), egg/inventory/placement/fuse/favorite logic, hop (`serverHop`,
+`fetchServerList`, `readJobId`), heal/shield/speed-boost, optimizer, anti-guard-adjacent code.
+
+Converted to `--!mv:omit` (148): pure presentation, formatting, config/save accessors, notifications,
+overlay/dock plumbing, quick-bar, updates feed, webhook colour/status, table/string utilities.
+None of these carry game logic, and the UI modules they drive are already plaintext over HTTP.
+
+All 246 directives verified to sit **directly above `local function NAME(` / `function NAME(`**
+(0 misplaced).
+
+### 8d. Frame drops during auto steal
+
+Per-frame callbacks were already `MV_OMIT`'d in the previous pass, so the remaining cost was
+**allocation inside the per-Heartbeat steal/delivery loops**:
+
+- `pcall(function() … end)` inside 19 hot loops allocated a fresh closure *every frame*. Replaced with
+  seven shared plaintext helpers (`zeroPartVelocity`, `drivePartVelocity`, `placePart`,
+  `setPartVelocityXZ`, `runHumanoid`, `standHumanoid`, `jumpHumanoid`, `moveHumanoidTo`,
+  `setPromptHold`, `pivotPosition`, `boundsOf`) called as `pcall(helper, obj, …)` — zero closures.
+- `teleportCharacterTo` / `snapPartsToRoot` ran `character:GetDescendants()` + one closure per BasePart
+  per frame while ragdolled → now one indexed walk and no closures.
+- `waitForStand` walked the whole character every frame looking for `RagdollConstraint`; now every 4th
+  frame (`isRagdolled()` still runs every frame).
+- `avoid()` allocated two nested tables per danger per frame → unrolled to scalars (no allocation).
+- `dangers()` bounding-box probe now uses a shared `boundsOf` helper and a 1.5 s TTL.
+
+### 8e. Steal Panel colour
+
+`ui/Linkhive_StealPanel.luau` mapped the active/selected styles onto the dark accent
+(`Steal` = `#5C4200` fill, `PriorityOn` = `#3A2A00` fill with `#3A2A00` ink — unreadable). Active
+states now use a warm amber fill (`#FFD02E`) with dark ink (`#2B1F00`) and a brown accent border;
+secondary emphasis (`PriorityOn`) uses `#FFE9A8` with `#5C4200` ink. Mirrored byte-identically into
+`afkar-gg/lhui`.
+
+### 8f. Unresolved: `attempt to index nil with number`
+
+Not reproducible statically. In the obf, an omitted/lifted function receives its upvalues as the
+array `a` and reads them as `a[N][1][a[N][2]]`, so **this exact message means an upvalue cell was nil
+at call time** — i.e. a MoonVeil upvalue-patching miss, not a nil table in the hub source. Needs the
+console traceback from a live client (the mangled function names in the trace are still enough to
+bisect against the `--!mv:*` layout).
+
+---
+
+## 9. Commits
 
 - Submodule `afkar-gg/Linkhive-scripts` `7bf9bc8` on `main` (pushed `6426b11..7bf9bc8`)
 - Parent `afkar-gg/pvsc` `1572426` on `main` (pushed `d35c21f..1572426`) — submodule pointer bump
 
-Files touched this session: `1linkhive/StealAnEgg/LH.lua` only.
+Files touched in the first pass: `1linkhive/StealAnEgg/LH.lua` only.
+Files touched in the second pass: `1linkhive/StealAnEgg/LH.lua`,
+`1linkhive/StealAnEgg/ui/Linkhive_StealPanel.luau` (+ `afkar-gg/lhui` mirror).
+

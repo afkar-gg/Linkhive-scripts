@@ -109,7 +109,7 @@ do
 		end
 	end)
 	local saving = false
-	--!mv:vm skid
+	--!mv:omit
 	local function saveSoon()
 		if saving then return end
 		saving = true
@@ -118,10 +118,10 @@ do
 			pcall(function() if writefile then writefile(CONFIG_FILE, HttpService:JSONEncode(store)) end end)
 		end)
 	end
-	--!mv:vm skid
+	--!mv:omit
 	local function setStored(key, v) store[key] = v; saveSoon() end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function newSignalList()
 		local list = {}
 		return {
@@ -136,7 +136,7 @@ do
 		}
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function guiParent()
 		if typeof(gethui) == "function" then
 			local ok, r = pcall(gethui)
@@ -432,12 +432,12 @@ do
 
 	local airflowSections = {}
 
-	--!mv:vm skid
+	--!mv:omit
 	local function pathKey(section, name)
 		return tostring(section.tab.name) .. ">" .. tostring(section.name) .. ">" .. tostring(name)
 	end
 	lib.UIConfig = { store = store, setStored = setStored, pathKey = pathKey }
-	--!mv:vm skid
+	--!mv:omit
 	local function queueAf(section, fn)
 		if section._afBuilt or lib._finalized then
 			pcall(fn)
@@ -446,7 +446,7 @@ do
 			table.insert(section._afQueue, fn)
 		end
 	end
-	--!mv:vm skid
+	--!mv:omit
 	local function register(section, cfg, h, kind)
 		h.Name = cfg.Name
 		h.Kind = kind
@@ -471,7 +471,7 @@ do
 		lib.handles[pathKey(section, cfg.Name)] = h
 		h._applyVis()
 	end
-	--!mv:vm skid
+	--!mv:omit
 	local function applyExclusive(h, groupRef, value)
 		if not (value and groupRef) then return end
 		local on = {}
@@ -794,9 +794,9 @@ do
 		end
 		local subs = newSignalList()
 		local h = {Name = cfg.Name, Kind = "MultiDropdown"}
-		--!mv:vm skid
+		--!mv:omit
 		local function copy() local c = {}; for k in pairs(selected) do c[k] = true end; return c end
-		--!mv:vm skid
+		--!mv:omit
 		local function asList(t) local l = {}; for k in pairs(t or {}) do l[#l + 1] = k end; return l end
 
 		queueAf(self, function()
@@ -873,7 +873,7 @@ do
 	end
 
 	local FORCE_SECTIONS_OPEN = true
-	--!mv:vm skid
+	--!mv:omit
 	local function sectionStartsOpen(cfg)
 		if FORCE_SECTIONS_OPEN then return true end
 		return cfg.Expanded ~= false
@@ -933,7 +933,7 @@ do
 		end
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function newToolWindowImpl(cfg)
 		if not lib.stealPanelCtx then return nil end
 		local m = lib.LoadUI("StealPanel", lib.stealPanelCtx)
@@ -942,7 +942,7 @@ do
 	end
 	lib.NewToolWindow = newToolWindowImpl
 
-	--!mv:vm skid
+	--!mv:omit
 	local function makeMainWindow(cfg)
 		local w = tonumber(cfg.w) or 640
 		local h = tonumber(cfg.h) or 480
@@ -973,19 +973,19 @@ do
 		if afWin then
 			pcall(function()
 				local ICON_WHITE = Color3.fromRGB(255, 255, 255)
-				--!mv:vm skid
+				--!mv:omit
 				local function isLinkhiveIcon(inst)
 					return inst:IsA("ImageLabel")
 						and type(inst.Image) == "string"
 						and inst.Image:find(AIRFLOW_ICON_ID, 1, true) ~= nil
 				end
-				--!mv:vm skid
+				--!mv:omit
 				local function untint(inst)
 					if isLinkhiveIcon(inst) and inst.ImageColor3 ~= ICON_WHITE then
 						inst.ImageColor3 = ICON_WHITE
 					end
 				end
-				--!mv:vm skid
+				--!mv:omit
 				local function watch(inst)
 					if not isLinkhiveIcon(inst) then return end
 					pcall(function() inst:SetAttribute("AirflowNoTheme", true) end)
@@ -994,7 +994,7 @@ do
 						inst:GetPropertyChangedSignal("ImageColor3"):Connect(function() untint(inst) end)
 					end)
 				end
-				--!mv:vm skid
+				--!mv:omit
 				local function sweep()
 					if afWin._logo then watch(afWin._logo) end
 					local winGui = afWin.Gui or guiParent():FindFirstChild(HUB_NAME)
@@ -1092,7 +1092,7 @@ do
 				meta.SelectTab = fastSelectTab
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function fastToggle(winSelf, on)
 				if not winSelf._introDone then return end
 				if on == nil then on = not winSelf.Open end
@@ -1229,7 +1229,7 @@ do
 		return w
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function importConfig(text)
 		text = (tostring(text or ""):gsub("^%s+", ""))
 		text = (text:gsub("%s+$", ""))
@@ -1257,7 +1257,7 @@ do
 		return n
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function buildConfigTab()
 		local main = lib.mainWindow
 		if not main then return end
@@ -1265,7 +1265,7 @@ do
 		local sec = tab:CreateSection({Name = "Share config", Expanded = true})
 		sec:CreateText({Name = "How it works", Text = "Press Copy and send the text to a friend. They paste it in the box and press Import: every setting is applied at once."})
 		local status
-		--!mv:vm skid
+		--!mv:omit
 		local function say(t) if status then status:Set(t) end end
 		sec:CreateButton({Name = "Copy my config", ButtonText = "Copy", ConfirmText = "Copied", Callback = function()
 			local out = {}
@@ -1294,7 +1294,7 @@ do
 		if Dock.Build then pcall(Dock.Build) end
 	end)
 
-	--!mv:vm skid
+	--!mv:omit
 	local function revealTabs()
 		local win = lib.mainWindow
 		local afWin = win and win.af
@@ -1377,6 +1377,67 @@ local LinkhiveLib = lib
 local fn, v, linkhiveWindow, defaultTab, Players, RunService, ReplicatedStorage, CoreGui, UserInputService, localPlayer
 local networking, safeRequire, tbl, uiParent, generateRandomId, addCleanup, legacySliders, createValueSlider, fixNoneLabel, scheduler
 local saeApi, mutationLabel, stealPriorityOptions, stealPriority, autoStealToggle, espSection, espModule, color, sequence, palettes
+
+--!mv:omit
+local function zeroPartVelocity(part)
+	part.AssemblyLinearVelocity = Vector3.zero
+	part.AssemblyAngularVelocity = Vector3.zero
+end
+
+--!mv:omit
+local function drivePartVelocity(part, velocity)
+	part.AssemblyLinearVelocity = velocity
+	part.AssemblyAngularVelocity = Vector3.zero
+end
+
+--!mv:omit
+local function placePart(part, cFrame)
+	part.CFrame = cFrame
+	part.AssemblyLinearVelocity = Vector3.zero
+	part.AssemblyAngularVelocity = Vector3.zero
+end
+
+--!mv:omit
+local function setPartVelocityXZ(part, vx, vz)
+	part.AssemblyLinearVelocity = Vector3.new(vx, part.AssemblyLinearVelocity.Y, vz)
+end
+
+--!mv:omit
+local function standHumanoid(humanoid)
+	humanoid.PlatformStand = false
+	local state = humanoid:GetState()
+	if state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Ragdoll or state == Enum.HumanoidStateType.FallingDown then
+		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
+--!mv:omit
+local function jumpHumanoid(humanoid)
+	humanoid.Jump = true
+end
+
+--!mv:omit
+local function moveHumanoidTo(humanoid, position)
+	humanoid:MoveTo(position)
+end
+
+--!mv:omit
+local function runHumanoid(humanoid, part, vx, vz, direction)
+	part.AssemblyLinearVelocity = Vector3.new(vx, part.AssemblyLinearVelocity.Y, vz)
+	if humanoid and direction then
+		humanoid:Move(direction, false)
+	end
+end
+
+--!mv:omit
+local function setPromptHold(prompt)
+	prompt.HoldDuration = 0
+end
+
+--!mv:omit
+local function pivotPosition(instance)
+	return instance:GetPivot().Position
+end
 
 do
 	local CollectionService, ProximityPromptService, autoFavoriteSection, healState, minRarityOptions, rarityNumberByName
@@ -1506,7 +1567,7 @@ do
 			}, { __index = save })
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getUiParent()
 			if typeof(gethui) == "function" then
 				local ok, result = pcall(gethui)
@@ -1551,7 +1612,7 @@ do
 				local minExponent = 3
 				local maxExponent = 12
 
-				--!mv:vm skid
+				--!mv:omit
 				local function roundSig(roundValue)
 					if roundValue <= 0 then
 						return 0
@@ -1560,7 +1621,7 @@ do
 					return math.floor(roundValue / roundUnit + 0.5) * roundUnit
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function sliderToValue(sliderPosA)
 					local clampedPos = math.clamp(tonumber(sliderPosA) or 0, 0, 1000)
 					if clampedPos <= 0 then
@@ -1569,7 +1630,7 @@ do
 					return roundSig(10 ^ (minExponent + (maxExponent - minExponent) * clampedPos / n))
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function valueToSlider(sliderRawValue)
 					local sliderNum = tonumber(sliderRawValue) or 0
 					if sliderNum <= 0 then
@@ -1579,7 +1640,7 @@ do
 					return math.clamp(math.floor((math.log10(sliderNum) - minExponent) / exponentRange * n * 100 + 0.5) / 100, 0, 1000)
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function formatNumber(formatValue)
 					local str = string.format(formatValue >= 100 and "%.0f" or (formatValue >= 10 and "%.1f" or "%.2f"), formatValue)
 
@@ -1590,7 +1651,7 @@ do
 					return str
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function formatRate(rateSliderPos)
 					local rateRawValue = sliderToValue(rateSliderPos)
 					if rateRawValue <= 0 then
@@ -1607,7 +1668,7 @@ do
 					return formatNumber(rateRawValue / 1e9) .. " B/s"
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function formatShort(shortSliderPos)
 					local shortRawValue = sliderToValue(shortSliderPos)
 					if shortRawValue <= 0 then
@@ -1622,7 +1683,7 @@ do
 
 				local suffixMultipliers = { k = 1000, m = 1000000, b = 1e9, t = 1e12 }
 
-				--!mv:vm skid
+				--!mv:omit
 				local function parseValue(parseText)
 					local parseNormalized = string.gsub(string.lower((string.gsub(tostring(parseText or ""), "[%s,/]", ""))), "s$", "")
 					if parseNormalized == "" or parseNormalized == "off" then
@@ -1698,7 +1759,7 @@ do
 				end
 				local flag = false
 
-				--!mv:vm skid
+				--!mv:omit
 				local function fixText(textLabel)
 					if flag then
 						return
@@ -1711,7 +1772,7 @@ do
 					end
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function handleDescendant(descendant)
 					if not descendant:IsA("TextLabel") or descendant.Name ~= "Value" then
 						return
@@ -1793,12 +1854,12 @@ do
 
 			local connections = {}
 
-			--!mv:vm skid
+			--!mv:omit
 			local function trackConnection(trackedConnection)
 				connections[#connections + 1] = trackedConnection
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function disconnectAll()
 				for _, trackedConn in ipairs(connections) do
 					pcall(function()
@@ -1809,7 +1870,7 @@ do
 				table.clear(connections)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function LinkhiveToolKeeper()
 				disconnectAll()
 
@@ -1832,7 +1893,7 @@ do
 					end
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function watchBackpack(backpack)
 					if not backpack then
 						return
@@ -1947,7 +2008,7 @@ do
 			local flag = false
 			local lastTickTime = 0
 
-			--!mv:vm skid
+			--!mv:omit
 			local function disconnectHealth()
 				for i = #healthConnections, 1, -1 do
 					local healthConnection = healthConnections[i]
@@ -1960,7 +2021,7 @@ do
 				end
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function restoreHumanoid()
 				disconnectHealth()
 				local activeHumanoid = currentHumanoid
@@ -1978,7 +2039,7 @@ do
 				end)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function disableDeathStates(deathHumanoid)
 				if not deathHumanoid or not deathHumanoid.Parent then
 					return false
@@ -2056,7 +2117,7 @@ do
 				return true
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getLocalHumanoid()
 				local character = localPlayer.Character
 				return character and character:FindFirstChildOfClass("Humanoid") or nil
@@ -2311,7 +2372,7 @@ do
 			local connection2 = nil
 			local humanoidListeners = {}
 
-			--!mv:vm skid
+			--!mv:omit
 			local function notifyListeners()
 				for _, listenerFn in ipairs(humanoidListeners) do
 					task.defer(function()
@@ -2339,7 +2400,7 @@ do
 				return listenerConnection
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function bindControls(humanoid)
 				pcall(function()
 					local playerScripts = localPlayer:FindFirstChild("PlayerScripts")
@@ -2355,7 +2416,7 @@ do
 				end)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function restartAnimate(animCharacter)
 				local animate = animCharacter and animCharacter:FindFirstChild("Animate")
 
@@ -2368,7 +2429,7 @@ do
 				end
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function disconnectSwapLinks()
 				for _, link in ipairs(swapState.Links) do
 					pcall(function()
@@ -2541,7 +2602,7 @@ do
 				end))
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function disableUgiConnections()
 				if type(getconnections) ~= "function" then
 					return
@@ -2777,7 +2838,7 @@ do
 			return nil
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function averagePlacedPoints()
 			local placedPointList = saeApi.PlacedPoints()
 			if #placedPointList == 0 then
@@ -2929,7 +2990,7 @@ do
 				return treadmillParts
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function hideBeltParts()
 				for _, hiddenPart in ipairs(getTreadmillParts()) do
 					if not beltSavedParts[hiddenPart] then
@@ -2950,7 +3011,7 @@ do
 				end
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function restoreBeltParts()
 				for k, savedPartState in pairs(beltSavedParts) do
 					if k and k.Parent then
@@ -3701,7 +3762,7 @@ do
 			local flag2 = false
 			local lastClaimById = {}
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getSaveData()
 				local save2 = tbl.Save
 
@@ -4360,7 +4421,7 @@ do
 				A.Events[#A.Events + 1] = string.format("[%6.2f] %s %s", os.clock() - A.T0, name, data ~= nil and ser(data) or "")
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function copy(text)
 				local fn = setclipboard or toclipboard
 				if type(fn) == "function" then
@@ -4809,7 +4870,7 @@ do
 		do
 			local scheduledWakes = {}
 
-			--!mv:vm skid
+			--!mv:omit
 			local function scheduleWake(wakeTime)
 				if type(wakeTime) ~= "number" or scheduledWakes[wakeTime] then
 					return
@@ -4885,7 +4946,7 @@ do
 		local snapshotDeadline = 0
 		local isNightPending, resetSnapshot, isSnapshotSatisfied
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getUidSet(excludeFirstArea)
 			local uidSet = {}
 			local str3 = "FirstAreaEgg_" .. tostring(localPlayer.UserId)
@@ -5280,7 +5341,7 @@ do
 
 			local flag3 = false
 
-			--!mv:vm skid
+			--!mv:omit
 			local function alwaysTrue()
 				if flag3 then
 					return true
@@ -5350,13 +5411,13 @@ do
 			local slotMargin = 1.5
 			carryTimeout = 0.6
 
-			--!mv:vm skid
+			--!mv:omit
 			local function horizontalDistance(distancePosA, distancePosB)
 				local x = distancePosB.X
 				return (Vector3.new(distancePosA.X, 0, distancePosA.Z) - Vector3.new(x, 0, distancePosB.Z)).Magnitude
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getPivotPos(pivotModel)
 				local ok, result = pcall(function()
 					return pivotModel:GetPivot().Position
@@ -5555,9 +5616,7 @@ do
 					local grabPrompt = findCarryPrompt(grabEggRecord.Uid, position)
 
 					if grabPrompt then
-						pcall(function()
-							grabPrompt.HoldDuration = 0
-						end)
+						pcall(setPromptHold, grabPrompt)
 
 						missStreak = 0
 
@@ -5885,6 +5944,11 @@ do
 				return insidePosition.X < (areas and areas:IsA("BasePart") and areas.Position.X or 552)
 			end
 
+			--!mv:omit
+			local function pivotCharacter(character, cFrame)
+				character:PivotTo(cFrame)
+			end
+
 			local function teleportCharacterTo(teleportPosition)
 				if saeApi.AntiGuard.Busy then
 					return false
@@ -5897,22 +5961,17 @@ do
 				local rotation = teleportRoot.CFrame.Rotation
 				local cFrame = CFrame.new(teleportPosition) * rotation
 
-				pcall(function()
-					character:PivotTo(cFrame)
-				end)
+				pcall(pivotCharacter, character, cFrame)
 
 				if (teleportRoot.Position - teleportPosition).Magnitude > 3 then
-					pcall(function()
-						teleportRoot.CFrame = cFrame
-					end)
+					pcall(placePart, teleportRoot, cFrame)
 				end
 
-				for _, descendant in ipairs(character:GetDescendants()) do
+				local descendants = character:GetDescendants()
+				for i = 1, #descendants do
+					local descendant = descendants[i]
 					if descendant:IsA("BasePart") then
-						pcall(function()
-							descendant.AssemblyLinearVelocity = Vector3.zero
-							descendant.AssemblyAngularVelocity = Vector3.zero
-						end)
+						pcall(zeroPartVelocity, descendant)
 					end
 				end
 
@@ -5936,16 +5995,14 @@ do
 
 				for _, descendant in ipairs(character:GetDescendants()) do
 					if descendant:IsA("BasePart") and descendant ~= snapPartsRoot and (descendant.Position - snapPartsRoot.Position).Magnitude > 12 then
-						pcall(function()
-							descendant.CFrame = snapPartsRoot.CFrame
-							descendant.AssemblyLinearVelocity = Vector3.zero
-						end)
+						pcall(placePart, descendant, snapPartsRoot.CFrame)
 					end
 				end
 			end
 
 			local function waitForStand(standPlayer, standPosition)
 				local standElapsed = 0
+				local standScan = 0
 
 				while true do
 					if not (standElapsed < standupTries) then
@@ -5958,10 +6015,16 @@ do
 						local flag3 = isRagdolled()
 
 						if not flag3 and character then
-							for _, descendant in ipairs(character:GetDescendants()) do
-								if descendant:IsA("Constraint") and string.find(descendant.Name, "RagdollConstraint", 1, true) then
-									flag3 = true
-									break
+							standScan += 1
+							if standScan >= 4 then
+								standScan = 0
+								local descendants = character:GetDescendants()
+								for i = 1, #descendants do
+									local descendant = descendants[i]
+									if descendant:IsA("Constraint") and string.find(descendant.Name, "RagdollConstraint", 1, true) then
+										flag3 = true
+										break
+									end
 								end
 							end
 						end
@@ -6111,9 +6174,7 @@ do
 						local timedPrompt = findCarryPrompt(timedEgg.Uid, position)
 
 						if timedPrompt then
-							pcall(function()
-								timedPrompt.HoldDuration = 0
-							end)
+							pcall(setPromptHold, timedPrompt)
 
 							if typeof(fireproximityprompt) == "function" then
 								pcall(fireproximityprompt, timedPrompt)
@@ -6400,10 +6461,7 @@ do
 
 							local assemblyLinearVelocity = desiredVelocity + Vector3.new(0, workspace.Gravity * chaseDelta * 0.5, 0)
 
-							pcall(function()
-								followRoot.AssemblyLinearVelocity = assemblyLinearVelocity
-								followRoot.AssemblyAngularVelocity = Vector3.zero
-							end)
+							pcall(drivePartVelocity, followRoot, assemblyLinearVelocity)
 						end))
 
 						chaseElapsed = 0
@@ -6620,9 +6678,7 @@ do
 						huge4 = 0
 						state = 46
 					elseif state == 44 then
-						pcall(function()
-							chasePrompt.HoldDuration = 0
-						end)
+						pcall(setPromptHold, chasePrompt)
 
 						huge4 = 0
 
@@ -6753,9 +6809,7 @@ do
 
 				while true do
 					if not strikeLandingWatch.Landed and strikeElapsed < jumpWaitLimit and not shouldCancelSteal(strikePlayer) then
-						local ok, result = pcall(function()
-							return targetGuard:GetPivot().Position
-						end)
+						local ok, result = pcall(pivotPosition, targetGuard)
 
 						local strikeRoot = saeApi.Root()
 
@@ -7207,9 +7261,7 @@ do
 
 					if now4 - now3 >= 1.5 then
 						if not flag3 and position2 and (runLoopRoot.Position - position2).Magnitude < 3 and humanoid then
-							pcall(function()
-								humanoid.Jump = true
-							end)
+							pcall(jumpHumanoid, humanoid)
 						end
 
 						position2 = runLoopRoot.Position
@@ -7569,9 +7621,7 @@ do
 						end
 						local moveVelocity = vector.Unit * math.min(durationSpeed, vector.Magnitude / 0.05)
 
-						pcall(function()
-							moveLoopRoot.AssemblyLinearVelocity = Vector3.new(moveVelocity.X, moveLoopRoot.AssemblyLinearVelocity.Y, moveVelocity.Z)
-						end)
+						pcall(setPartVelocityXZ, moveLoopRoot, moveVelocity.X, moveVelocity.Z)
 
 						durationElapsed += RunService.Heartbeat:Wait()
 					end
@@ -7717,11 +7767,7 @@ do
 								local hopLoopRoot = saeApi.Root()
 
 								if hopLoopRoot then
-									pcall(function()
-										hopLoopRoot.CFrame = CFrame.new(x2, hopY, lineLaneZ) * CFrame.Angles(0, 1.5707963267948966, 0)
-										hopLoopRoot.AssemblyLinearVelocity = Vector3.zero
-										hopLoopRoot.AssemblyAngularVelocity = Vector3.zero
-									end)
+									pcall(placePart, hopLoopRoot, CFrame.new(x2, hopY, lineLaneZ) * CFrame.Angles(0, 1.5707963267948966, 0))
 								end
 
 								hopHeld += RunService.Heartbeat:Wait()
@@ -7853,11 +7899,7 @@ do
 										local stopRoot = saeApi.Root()
 
 										if stopRoot then
-											pcall(function()
-												stopRoot.CFrame = CFrame.new(x2, hopY, lineLaneZ) * CFrame.Angles(0, 1.5707963267948966, 0)
-												stopRoot.AssemblyLinearVelocity = Vector3.zero
-												stopRoot.AssemblyAngularVelocity = Vector3.zero
-											end)
+											pcall(placePart, stopRoot, CFrame.new(x2, hopY, lineLaneZ) * CFrame.Angles(0, 1.5707963267948966, 0))
 										end
 
 										held += RunService.Heartbeat:Wait()
@@ -7976,10 +8018,7 @@ do
 						local shakeRoot = saeApi.Root()
 
 						if shakeRoot then
-							pcall(function()
-								shakeRoot.CFrame = CFrame.new(flag4 and vector2 or vector) * CFrame.Angles(0, 1.5707963267948966, 0)
-								shakeRoot.AssemblyLinearVelocity = Vector3.zero
-							end)
+							pcall(placePart, shakeRoot, CFrame.new(flag4 and vector2 or vector) * CFrame.Angles(0, 1.5707963267948966, 0))
 						end
 
 						shakeElapsed += RunService.Heartbeat:Wait()
@@ -8061,14 +8100,7 @@ do
 							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 
 							if humanoid then
-								pcall(function()
-									humanoid.PlatformStand = false
-									local state = humanoid:GetState()
-
-									if state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Ragdoll or state == Enum.HumanoidStateType.FallingDown then
-										humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
-									end
-								end)
+								pcall(standHumanoid, humanoid)
 							end
 
 							getUpWait += RunService.Heartbeat:Wait()
@@ -8376,11 +8408,9 @@ do
 					end
 
 					if flag3 then
-						pcall(function()
-							if humanoid and vector2.Magnitude > 0.01 then
-								humanoid:MoveTo(carryLoopRoot.Position + vector2.Unit * math.min(vector2.Magnitude, 30))
-							end
-						end)
+						if humanoid and vector2.Magnitude > 0.01 then
+							pcall(moveHumanoidTo, humanoid, carryLoopRoot.Position + vector2.Unit * math.min(vector2.Magnitude, 30))
+						end
 					elseif climbHeight > 0.5 then
 						local homeClimbShare = math.clamp(safeCarry.ClimbShare, 0.1, 0.9)
 						local y = carryHome.Y
@@ -8396,19 +8426,12 @@ do
 						local homeHorizontal = math.sqrt(math.max(carryStepSpeed * carryStepSpeed - homeVy * homeVy, 0))
 						local vector3 = vector2.Magnitude > 0.01 and vector2.Unit * math.min(homeHorizontal, vector2.Magnitude / 0.05) or Vector3.zero
 
-						pcall(function()
-							carryLoopRoot.AssemblyLinearVelocity = Vector3.new(vector3.X, homeVy, vector3.Z)
-						end)
+						pcall(drivePartVelocity, carryLoopRoot, Vector3.new(vector3.X, homeVy, vector3.Z))
 					else
 						local vector3 = vector2.Magnitude > 0.01 and vector2.Unit * math.min(carryStepSpeed, vector2.Magnitude / 0.05) or Vector3.zero
 
-						pcall(function()
-							carryLoopRoot.AssemblyLinearVelocity = Vector3.new(vector3.X, carryLoopRoot.AssemblyLinearVelocity.Y, vector3.Z)
-
-							if safeCarry.RunAnimate and humanoid and vector2.Magnitude > 0.01 then
-								humanoid:Move(vector2.Unit, false)
-							end
-						end)
+						pcall(runHumanoid, humanoid, carryLoopRoot, vector3.X, vector3.Z,
+							(safeCarry.RunAnimate and humanoid and vector2.Magnitude > 0.01) and vector2.Unit or nil)
 					end
 
 					RunService.Heartbeat:Wait()
@@ -8754,21 +8777,24 @@ local function place(position)
 	end)
 end
 
+--!mv:omit
+local function boundsOf(instance)
+	if instance:IsA("Model") then
+		return instance:GetBoundingBox()
+	elseif instance:IsA("BasePart") then
+		return instance.CFrame, instance.Size
+	end
+end
+
 local dangerCache, dangerAt = {}, 0
 local function dangers()
-	if os.clock() - dangerAt < 1 then
+	if os.clock() - dangerAt < 1.5 then
 		return dangerCache
 	end
 	dangerAt = os.clock()
 	local list = {}
 	local function add(inst)
-		local ok, cf, size = pcall(function()
-			if inst:IsA("Model") then
-				return inst:GetBoundingBox()
-			elseif inst:IsA("BasePart") then
-				return inst.CFrame, inst.Size
-			end
-		end)
+		local ok, cf, size = pcall(boundsOf, inst)
 		if ok and cf and size then
 			local half = Vector3.new(math.abs(size.X), 0, math.abs(size.Z)) * 0.5
 			local rot = (cf - cf.Position):VectorToWorldSpace(half)
@@ -8811,19 +8837,36 @@ local function dangers()
 end
 
 local function avoid(from, to)
-	for _, d in ipairs(dangers()) do
+	local list = dangers()
+	for i = 1, #list do
+		local d = list[i]
 		local x0, x1, z0, z1 = d.MinX - 12, d.MaxX + 12, d.MinZ - 12, d.MaxZ + 12
 		local inside = from.X >= x0 and from.X <= x1 and from.Z >= z0 and from.Z <= z1
 		if not inside then
 			local t0, t1, hit = 0, 1, true
-			for _, axis in ipairs({ { from.X, to.X - from.X, x0, x1 }, { from.Z, to.Z - from.Z, z0, z1 } }) do
-				local pos, delta, lo, hi = axis[1], axis[2], axis[3], axis[4]
+			local pos, delta = from.X, to.X - from.X
+			if math.abs(delta) < 1e-6 then
+				if pos < x0 or pos > x1 then
+					hit = false
+				end
+			else
+				local ta, tb = (x0 - pos) / delta, (x1 - pos) / delta
+				if ta > tb then
+					ta, tb = tb, ta
+				end
+				t0, t1 = math.max(t0, ta), math.min(t1, tb)
+				if t0 > t1 then
+					hit = false
+				end
+			end
+			if hit then
+				pos, delta = from.Z, to.Z - from.Z
 				if math.abs(delta) < 1e-6 then
-					if pos < lo or pos > hi then
+					if pos < z0 or pos > z1 then
 						hit = false
 					end
 				else
-					local ta, tb = (lo - pos) / delta, (hi - pos) / delta
+					local ta, tb = (z0 - pos) / delta, (z1 - pos) / delta
 					if ta > tb then
 						ta, tb = tb, ta
 					end
@@ -8887,18 +8930,13 @@ local function grab(uid, timeout)
 				if v.Magnitude > pace then
 					v = v.Unit * pace
 				end
-				pcall(function()
-					r.AssemblyLinearVelocity = v + Vector3.new(0, workspace.Gravity * dt * 0.5, 0)
-					r.AssemblyAngularVelocity = Vector3.zero
-				end)
+				pcall(drivePartVelocity, r, v + Vector3.new(0, workspace.Gravity * dt * 0.5, 0))
 			end
 			if since >= CFG.GrabInterval then
 				since = 0
 				local prompt = promptNear(egg - Vector3.new(0, 3, 0), 10)
 				if prompt and typeof(fireproximityprompt) == "function" then
-					pcall(function()
-						prompt.HoldDuration = 0
-					end)
+					pcall(setPromptHold, prompt)
 					pcall(fireproximityprompt, prompt)
 				end
 				task.spawn(takeEgg, uid)
@@ -9012,9 +9050,7 @@ local function runHome(lineX, laneZ)
 		local vy = math.clamp((wantY - r.Position.Y) / 0.12, -speed * share, speed * share)
 		local horizontal = math.sqrt(math.max(speed * speed - vy * vy, 0))
 		local v = flat.Magnitude > 0.01 and flat.Unit * math.min(horizontal, flat.Magnitude / 0.05) or Vector3.zero
-		pcall(function()
-			r.AssemblyLinearVelocity = Vector3.new(v.X, vy, v.Z)
-		end)
+		pcall(drivePartVelocity, r, Vector3.new(v.X, vy, v.Z))
 		RunService.Heartbeat:Wait()
 	end
 
@@ -9385,23 +9421,13 @@ local function goToTreadmill()
 		local unit = flat.Magnitude > 0.01 and flat.Unit or Vector3.zero
 		local speed = math.max(walkSpeed() * CFG.SpeedCap, 16)
 		local v = unit * math.min(speed, flat.Magnitude / 0.05)
-		pcall(function()
-			r.AssemblyLinearVelocity = Vector3.new(v.X, r.AssemblyLinearVelocity.Y, v.Z)
-			if humanoid and unit.Magnitude > 0 then
-				humanoid:Move(unit, false)
-			end
-		end)
+		pcall(runHumanoid, humanoid, r, v.X, v.Z, unit.Magnitude > 0 and unit or nil)
 		RunService.Heartbeat:Wait()
 	end
 
 	r = root()
 	if r then
-		pcall(function()
-			r.AssemblyLinearVelocity = Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
-			if humanoid then
-				humanoid:Move(Vector3.zero, false)
-			end
-		end)
+		pcall(runHumanoid, humanoid, r, 0, 0, humanoid and Vector3.zero or nil)
 	end
 	return true
 end
@@ -9453,18 +9479,11 @@ local function runToEgg(uid, egg)
 		local unit = flat.Magnitude > 0.01 and flat.Unit or Vector3.zero
 		local speed = math.max(walkSpeed() * CFG.SpeedCap, 8)
 		local v = unit * math.min(speed, flat.Magnitude / 0.05)
-		pcall(function()
-			r.AssemblyLinearVelocity = Vector3.new(v.X, r.AssemblyLinearVelocity.Y, v.Z)
-			if humanoid and unit.Magnitude > 0 then
-				humanoid:Move(unit, false)
-			end
-		end)
+		pcall(runHumanoid, humanoid, r, v.X, v.Z, unit.Magnitude > 0 and unit or nil)
 
 		if os.clock() - lastCheck >= 1.5 then
 			if (r.Position - lastPos).Magnitude < 3 and humanoid and flatEgg.Magnitude > 15 then
-				pcall(function()
-					humanoid.Jump = true
-				end)
+				pcall(jumpHumanoid, humanoid)
 			end
 			lastPos, lastCheck = r.Position, os.clock()
 		end
@@ -9478,12 +9497,7 @@ local function runToEgg(uid, egg)
 
 	r = root()
 	if r then
-		pcall(function()
-			r.AssemblyLinearVelocity = Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
-			if humanoid then
-				humanoid:Move(Vector3.zero, false)
-			end
-		end)
+		pcall(runHumanoid, humanoid, r, 0, 0, humanoid and Vector3.zero or nil)
 	end
 	return state.Carrying or (r ~= nil and Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z).Magnitude <= 6)
 end
@@ -9760,9 +9774,7 @@ end
 								local riseDeltaY = riseTargetY - carryRoot.Position.Y
 								local riseVelocity = riseProgress < 0.6 and math.clamp(riseDeltaY / math.max(0.6 - riseProgress, 0.1), -120, 120) or math.clamp(riseDeltaY / 0.2, -30, 30)
 
-								pcall(function()
-									carryRoot.AssemblyLinearVelocity = Vector3.new(0, riseVelocity, 0)
-								end)
+								pcall(drivePartVelocity, carryRoot, Vector3.new(0, riseVelocity, 0))
 							end
 
 							riseProgress += RunService.Heartbeat:Wait()
@@ -10000,7 +10012,7 @@ end
 				return ok
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function formatCompactNumber(numValue)
 				local scaledNumber = tonumber(numValue) or 0
 				local unitSuffixes = { "", "K", "M", "B", "T", "Qa", "Qi" }
@@ -10789,7 +10801,7 @@ end
 		do
 			local riftCooldown = 8
 
-			--!mv:vm skid
+			--!mv:omit
 			local function findAssetEntry(assetCategory)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				local flag3 = type(directory) == "table" and directory[tostring(assetCategory)] or nil
@@ -10894,7 +10906,7 @@ end
 				return shortfallCounts
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function isAnyRiftOn()
 				for k in pairs(saeApi.Rift.Handles) do
 					if saeApi.RiftOn(k) then
@@ -10957,14 +10969,14 @@ end
 		local placeMinValue = 0
 
 		do
-			--!mv:vm skid
+			--!mv:omit
 			local function refreshPlaceEggs()
 				if type(saeApi.PlaceEggRefresh) == "function" then
 					saeApi.PlaceEggRefresh()
 				end
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function selectedNames(selection)
 				local nameList = {}
 
@@ -11127,7 +11139,7 @@ end
 			local minValueNumber = 0
 			local str3 = "M/s"
 
-			--!mv:vm skid
+			--!mv:omit
 			local function setMinPlaceValue(valueArg, unitArg)
 				if valueArg ~= nil then
 					minValueNumber = math.max(0, math.floor(tonumber(valueArg) or minValueNumber))
@@ -11177,7 +11189,7 @@ end
 				return pcall(remoteInst.InvokeServer, remoteInst, remoteArgs)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function findEggAsset(lookupEgg)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				local flag4 = type(directory) == "table" and directory[tostring(lookupEgg.AssetCategory)] or nil
@@ -11482,7 +11494,7 @@ end
 				return gridSlots
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function updatePlaceStatus()
 				local slotsLeft, capacity, placedCount, equippedCount2 = computeCapacity()
 				local eggState = tbl.EggState
@@ -11557,7 +11569,7 @@ end
 				return flag4
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function separationLineX()
 				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
 				world = world and world:FindFirstChild("Areas")
@@ -11567,7 +11579,7 @@ end
 
 			local flyToPoint = nil
 
-			--!mv:vm skid
+			--!mv:omit
 			local function oppositeHomePos(checkPos)
 				local homeCheckRoot = saeApi.Root()
 				if not homeCheckRoot or type(saeApi.StealHome) ~= "function" then
@@ -11659,7 +11671,7 @@ end
 				end
 				local placeGen = placeRunGen
 
-				--!mv:vm skid
+				--!mv:omit
 				local function isPlaceCancelled()
 					if placeGen ~= placeRunGen or not saeApi.Toggle(placeEggHandle, false) then
 						return true
@@ -12084,12 +12096,12 @@ end
 			local flag5 = false
 			local treadmill = saeApi.Treadmill
 
-			--!mv:vm skid
+			--!mv:omit
 			local function isTreadmillOn()
 				return saeApi.Toggle(treadmillToggle, false)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function isMovementBusy()
 				local movement = saeApi.Movement
 				return movement.PlaceWanted or movement.ScrambleWanted or movement.MutationWanted or movement.FracturedWanted or movement.Owner ~= nil and movement.Owner ~= "treadmill" or saeApi.Steal.Active or saeApi.Steal.Carrying
@@ -12102,7 +12114,7 @@ end
 					return false
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function isRideCancelled()
 					return rideGen ~= treadmillGen or not isTreadmillOn() or saeApi.Movement.Owner ~= "treadmill" or isMovementBusy()
 				end
@@ -12371,7 +12383,7 @@ end
 				return readyUids
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function isHatchEnabled()
 				return saeApi.Toggle(hatchToggle, false) or saeApi.RiftOn("Hatch")
 			end
@@ -12447,7 +12459,7 @@ end
 
 			local hatchMinValueState = { Slider = nil, Value = 0, Unit = "M/s" }
 
-			--!mv:vm skid
+			--!mv:omit
 			local function setMinHatchValue(hatchValueArg, hatchUnitArg)
 				if hatchValueArg ~= nil then
 					hatchMinValueState.Value = math.max(0, math.floor(tonumber(hatchValueArg) or hatchMinValueState.Value))
@@ -12871,7 +12883,7 @@ end
 				speciesCategoryByName[str3] = speciesRecord.Category
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function rarityLabelFor(targetRarity)
 				for _, rarityLabel in ipairs(maxRarityOptions) do
 					if maxRarityValueByName[rarityLabel] == targetRarity then
@@ -12899,7 +12911,7 @@ end
 			local flag5 = false
 			local sellDispatchCooldownUntil = 0
 
-			--!mv:vm skid
+			--!mv:omit
 			local function formatMoney(formatAmount)
 				local scaledAmount = tonumber(formatAmount) or 0
 				local moneySuffixes = { "", "K", "M", "B", "T", "Qa", "Qi" }
@@ -12913,7 +12925,7 @@ end
 				return string.format(suffixIndex == 1 and "$%.0f%s" or "$%.2f%s", scaledAmount, moneySuffixes[suffixIndex])
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function buildNameSet(selectedNames, nameToCategory)
 				local nameSet = {}
 
@@ -12930,7 +12942,7 @@ end
 				return nameSet
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function rarityNumberFor(categoryName)
 				local directory2 = tbl.Assets and tbl.Assets.Directory
 				local flag6 = type(directory2) == "table" and directory2[tostring(categoryName)] or nil
@@ -12969,12 +12981,12 @@ end
 				return earningRate * scaleFactor * mutationMultiplier
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function isNonEmptyTable(container)
 				return type(container) == "table" and next(container) ~= nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getSaveData()
 				local save3 = tbl.Save
 				if type(save3) ~= "table" or type(save3.Get) ~= "function" then
@@ -13240,12 +13252,12 @@ end
 				["B/s"] = { Min = 0, Max = 100, Mult = 1e9 },
 			}
 
-			--!mv:vm skid
+			--!mv:omit
 			local function createValueThreshold(widgetName, widgetNote, parentToggle, valueCallback)
 				local currentValue = 0
 				local str3 = "M/s"
 
-				--!mv:vm skid
+				--!mv:omit
 				local function applyThresholdValue(rawValue, unitLabel)
 					if rawValue ~= nil then
 						currentValue = math.max(0, math.floor(tonumber(rawValue) or currentValue))
@@ -13476,7 +13488,7 @@ end
 		end
 
 		do
-			--!mv:vm skid
+			--!mv:omit
 			local function fuseRarityLabelFor(fuseTargetRarity)
 				for _, fuseRarityLabel in ipairs(fuseRarityOptions) do
 					if fuseRarityValueByName[fuseRarityLabel] == fuseTargetRarity then
@@ -13513,7 +13525,7 @@ end
 				return pcall(remoteInstance.InvokeServer, remoteInstance, remoteArg)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getFuseSaveData()
 				local save4 = tbl.Save
 				if type(save4) ~= "table" or type(save4.Get) ~= "function" then
@@ -13523,13 +13535,13 @@ end
 				return ok and type(result) == "table" and result or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getAssetEntry(assetCategory)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				return type(directory) == "table" and directory[tostring(assetCategory)] or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getAssetRarity(rarityCategory)
 				local assetEntry2 = getAssetEntry(rarityCategory)
 				local rarity = type(assetEntry2) == "table" and assetEntry2.Rarity or nil
@@ -13542,7 +13554,7 @@ end
 				return flag6 or math.huge
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getAssetDisplayName(displayCategory)
 				local namedAssetEntry = getAssetEntry(displayCategory)
 				return tostring(type(namedAssetEntry) == "table" and namedAssetEntry.DisplayName or displayCategory)
@@ -13575,12 +13587,12 @@ end
 				return fuseEarningRate * fuseScaleFactor * fuseMutationMultiplier
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function hasEntries(candidateTable)
 				return type(candidateTable) == "table" and next(candidateTable) ~= nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function formatFuseMoney(fuseRawAmount)
 				local fuseScaledAmount = tonumber(fuseRawAmount) or 0
 				local fuseMoneySuffixes = { "", "K", "M", "B", "T", "Qa", "Qi" }
@@ -13594,7 +13606,7 @@ end
 				return string.format(fuseSuffixIndex == 1 and "$%.0f%s" or "$%.2f%s", fuseScaledAmount, fuseMoneySuffixes[fuseSuffixIndex])
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function fusePriceFor(fuseItems)
 				local fuseKernel = tbl.FuseKernel
 				if type(fuseKernel) ~= "table" or type(fuseKernel.PriceFor) ~= "function" then
@@ -13833,7 +13845,7 @@ end
 				end
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function describeFuseStatus(statusSave)
 				if not statusSave then
 					return "Fuse status unknown"
@@ -14130,7 +14142,7 @@ end
 		local favoriteWriteCooldownUntil = 0
 		local favoriteUidCooldowns = {}
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getFavoriteSaveData()
 			local save = tbl.Save
 			if type(save) ~= "table" or type(save.Get) ~= "function" then
@@ -14140,13 +14152,13 @@ end
 			return ok and type(result) == "table" and result or nil
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getFavoriteAssetEntry(favCategory)
 			local directory2 = tbl.Assets and tbl.Assets.Directory
 			return type(directory2) == "table" and directory2[tostring(favCategory)] or nil
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getFavoriteRarity(favRarityCategory)
 			local favAssetEntry2 = getFavoriteAssetEntry(favRarityCategory)
 			local rarity = type(favAssetEntry2) == "table" and favAssetEntry2.Rarity or nil
@@ -14186,7 +14198,7 @@ end
 			return favEarningRate * favScaleFactor * favMutationMultiplier
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function buildMutationSet(mutationItem)
 			local mutationSet = {}
 
@@ -14263,7 +14275,7 @@ end
 			return passedChecks > 0
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function isUidCoolingDown(cooldownUid)
 			return (favoriteUidCooldowns[cooldownUid] or 0) > os.clock()
 		end
@@ -14636,7 +14648,7 @@ end
 		local connection = nil
 		local flag4 = false
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getLocalParts()
 			local character = localPlayer.Character
 			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
@@ -14647,7 +14659,7 @@ end
 			return nil, nil
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function stopSpeedBoost()
 			if not flag4 then
 				return
@@ -14667,7 +14679,7 @@ end
 			end)
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function clearSpeedBoost()
 			if connection then
 				connection:Disconnect()
@@ -14726,7 +14738,7 @@ end
 
 		saeApi.SpeedForced = false
 
-		--!mv:vm skid
+		--!mv:omit
 		local function updateSpeedBoost()
 			if saeApi.Toggle(createToggle, false) or saeApi.SpeedForced then
 				startSpeedBoost()
@@ -14831,7 +14843,7 @@ end
 		local infiniteJumpToggle = nil
 		local connection3 = nil
 
-		--!mv:vm skid
+		--!mv:omit
 		local function stopInfiniteJump()
 			if connection3 then
 				connection3:Disconnect()
@@ -17091,7 +17103,7 @@ end
 			end
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function buildPlayerOptions()
 			local playerList = {}
 
@@ -17132,7 +17144,7 @@ end
 			return optionLabels, labelToName
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function labelForPlayer(playerName)
 			for k, mappedName in pairs(combatUi.LabelToName) do
 				if mappedName == playerName then
@@ -17222,7 +17234,7 @@ end
 			stopChasing()
 		end)
 
-		--!mv:vm skid
+		--!mv:omit
 		local function checkExclusiveToggle(toggleWidget, toggleName)
 			if saeApi.Toggle(toggleWidget, false) and saeApi.Toggle(saeApi.InvisibilityHandle, false) then
 				saeApi.UiDefer(function()
@@ -17335,13 +17347,13 @@ end
 		local quickBarPriority = 2
 		local quickBarButton = nil
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getQuickPinStates()
 			local getState = linkhiveWindow.GetState
 			return linkhiveWindow:GetState("Quick Pinned Features"), getState(linkhiveWindow, "Quick Pin Groups")
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getQuickPaths()
 			local quickPaths = {}
 
@@ -17358,7 +17370,7 @@ end
 			return quickPaths
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function areHitsPinned()
 			local pinnedFeaturesState, pinGroupsState = getQuickPinStates()
 			if not pinnedFeaturesState or not pinGroupsState then
@@ -17383,14 +17395,14 @@ end
 			return true
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function refreshQuickBarButton()
 			if quickBarButton and type(quickBarButton.SetActionText) == "function" then
 				pcall(quickBarButton.SetActionText, quickBarButton, areHitsPinned() and "Remove" or "Add")
 			end
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function toggleHitsOnQuickBar()
 			local pinnedFeaturesSnapshot, pinGroupsSnapshot = getQuickPinStates()
 			if not pinnedFeaturesSnapshot or not pinGroupsSnapshot then
@@ -17457,7 +17469,7 @@ end
 
 	espSection = saeApi.EspSection
 
-	--!mv:vm skid
+	--!mv:omit
 	local function loadFont(fontPath, fontWeight)
 		local ok, result = pcall(Font.new, fontPath, fontWeight, Enum.FontStyle.Normal)
 		return ok and result or nil
@@ -17625,7 +17637,7 @@ do
 			end,
 		}
 
-		--!mv:vm skid
+		--!mv:omit
 		local function saveData()
 			local save = tbl.Save
 			if type(save) ~= "table" or type(save.Get) ~= "function" then
@@ -17701,7 +17713,7 @@ do
 		local trailList = nil
 		local attemptedTrailIds = {}
 
-		--!mv:vm skid
+		--!mv:omit
 		local function buildTrailList()
 			local trailsData = safeRequire(function()
 				return ReplicatedStorage.Data.Trails
@@ -17956,7 +17968,7 @@ do
 			return nil
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function setAutoLoadEnabled(autoLoadEnabled)
 			pcall(function()
 				TeleportService:SetTeleportSetting("__LinkhiveAutoLoadScriptEnabled", autoLoadEnabled)
@@ -17975,7 +17987,7 @@ do
 
 		local autoLoadToggle = nil
 
-		--!mv:vm skid
+		--!mv:omit
 		local function applyAutoLoadToggle()
 			if autoLoadToggle and saeApi.Toggle(autoLoadToggle, false) then
 				setAutoLoadEnabled(true)
@@ -17997,7 +18009,7 @@ do
 		local serverListCachedAt = 0
 		local serverListCacheTtl = 60
 
-		--!mv:vm skid
+		--!mv:omit
 		local function markJobVisited(visitedJobId)
 			teleportDeadline = 0
 			currentJobId = nil
@@ -18086,7 +18098,7 @@ do
 				serverListCachedAt = os.clock()
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function filterServersByRoom(minRoom)
 				local eligibleServers = {}
 
@@ -18212,17 +18224,17 @@ do
 		local str = ""
 		local jobIdInput = nil
 
-		--!mv:vm skid
+		--!mv:omit
 		local function isTeleportBusy()
 			return os.clock() < rejoinDeadline
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function setTeleportBusy(busy)
 			rejoinDeadline = busy and os.clock() + rejoinCooldown or 0
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function normalizeJobId(rawJobId)
 			local match = tostring(rawJobId or ""):match("^%s*(.-)%s*$")
 			return match:match("%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x") or match
@@ -18281,7 +18293,7 @@ do
 			return normalizedJobId
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function writeJobIdInput(jobIdToWrite)
 			if not jobIdInput then
 				return
@@ -18393,7 +18405,7 @@ do
 
 		local rejoinState = { Option = nil, Fired = false, TeleportingAt = 0 }
 
-		--!mv:vm skid
+		--!mv:omit
 		local function isErrorPromptVisible()
 			local robloxPromptGui = CoreGui:FindFirstChild("RobloxPromptGui")
 			robloxPromptGui = robloxPromptGui and robloxPromptGui:FindFirstChild("promptOverlay")
@@ -18570,7 +18582,7 @@ do
 		local pendingDescendants = {}
 		local connection = nil
 
-		--!mv:vm skid
+		--!mv:omit
 		local function recordPropertyChange(propertyGetter, propertySetter, propertyTarget)
 			local ok, result = pcall(propertyGetter)
 			if not ok then
@@ -18580,7 +18592,7 @@ do
 			pcall(propertySetter, propertyTarget)
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function setInstanceProperty(targetInstance, propertyName, propertyValue)
 			local instanceProps = obj[targetInstance]
 
@@ -18651,7 +18663,7 @@ do
 			end
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function disconnectOptimizer()
 			for _, optimizerConnection in ipairs(optimizerConnections) do
 				if optimizerConnection.Connected then
@@ -18670,12 +18682,12 @@ do
 			end
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function applyLowQuality()
 			local rendering = settings().Rendering
 			local terrain = workspace.Terrain
 
-			--!mv:vm skid
+			--!mv:omit
 			local function applyQualitySetting(qualityObject, qualityProperty, qualityValue)
 				recordPropertyChange(function()
 					return qualityObject[qualityProperty]
@@ -18709,7 +18721,7 @@ do
 			applyQualitySetting(terrain, "WaterTransparency", 1)
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function stripDescendants(stripRoot, stripGeneration)
 			local now = os.clock()
 
@@ -18728,7 +18740,7 @@ do
 			return true
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function drainPendingDescendants()
 			if not flag5 or #pendingDescendants == 0 then
 				return
@@ -18745,7 +18757,7 @@ do
 			end
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function restoreProperties()
 			local now = os.clock()
 
@@ -18802,7 +18814,7 @@ do
 			local generationSnapshot = optimizerGeneration
 			applyLowQuality()
 
-			--!mv:vm skid
+			--!mv:omit
 			local function watchDescendantAdded(watchedRoot)
 				optimizerConnections[#optimizerConnections + 1] = watchedRoot.DescendantAdded:Connect(function(descendant)
 					if flag5 and optimizerGeneration == generationSnapshot then
@@ -18851,7 +18863,7 @@ do
 		local pingSmoothing = 8
 		local overlayPositionState = linkhiveWindow:CreateState({ Name = "FPS and Ping Position", Default = {} })
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getOverlayPosition()
 			local savedPosition = overlayPositionState:Get()
 			if type(savedPosition) == "table" and type(savedPosition.XOffset) == "number" and type(savedPosition.YOffset) == "number" then
@@ -18860,7 +18872,7 @@ do
 			return UDim2.new(0, 16, 0, 16)
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function saveOverlayPosition(overlayPosition)
 			overlayPositionState:Set({ XScale = overlayPosition.X.Scale, XOffset = overlayPosition.X.Offset, YScale = overlayPosition.Y.Scale, YOffset = overlayPosition.Y.Offset })
 		end
@@ -18887,7 +18899,7 @@ do
 			font = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.ExtraBold, Enum.FontStyle.Normal)
 		end)
 
-		--!mv:vm skid
+		--!mv:omit
 		local function fpsColor(fpsValue)
 			if fpsValue >= 100 then
 				return color4
@@ -18899,7 +18911,7 @@ do
 			return color6
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function pingColor(pingValue)
 			if pingValue <= 90 then
 				return color4
@@ -18911,7 +18923,7 @@ do
 			return color6
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function updateOverlayScale()
 			if not uiScale then
 				return
@@ -18926,7 +18938,7 @@ do
 			uiScale.Scale = math.clamp(viewportSize.X * overlayScaleFactor / overlayBaseWidth, 0.7, 1.4) * userSizeScale
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function destroyOverlay()
 			for _, overlayConnection in ipairs(overlayConnections) do
 				pcall(function()
@@ -18952,7 +18964,7 @@ do
 			smoothedFps = 0
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function createTextLabel(parent, labelXOffset, labelWidth, textColor3)
 			local textLabel = Instance.new("TextLabel")
 			textLabel.Name = generateRandomId()
@@ -18974,7 +18986,7 @@ do
 			return textLabel
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function createOverlay()
 			destroyOverlay()
 			screenGui = Instance.new("ScreenGui")
@@ -20001,10 +20013,7 @@ do
 				RunService.Heartbeat:Wait()
 
 				if flag5 then
-					pcall(function()
-						carryRootPart.AssemblyLinearVelocity = Vector3.zero
-						carryRootPart.AssemblyAngularVelocity = Vector3.zero
-					end)
+					pcall(zeroPartVelocity, carryRootPart)
 				end
 			end
 
@@ -20261,7 +20270,7 @@ do
 	local DEV_AVATAR = "rbxasset://textures/ui/GuiImagePlaceholder.png"
 	local AFKAR_AVATAR = "rbxassetid://77873955243924"
 
-	--!mv:vm skid
+	--!mv:omit
 	local function eggDirectory()
 		local assets = tbl and tbl.Assets
 		local directory = assets and assets.Directory
@@ -20269,7 +20278,7 @@ do
 		return directory
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function countKeys(value)
 		local total = 0
 		if type(value) == "table" then
@@ -20327,7 +20336,7 @@ do
 
 	local RARE_OPTIONS, RARE_NUMBER_BY_NAME = rarityChoices()
 
-	--!mv:vm skid
+	--!mv:omit
 	local function describeEgg(assetId)
 		local rarityNumber, rarityName = 0, "Unknown"
 		local directory = eggDirectory()
@@ -20364,7 +20373,7 @@ do
 		return result.Records
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function ownedEggCount()
 		local save = tbl and tbl.Save
 		if type(save) ~= "table" or type(save.Get) ~= "function" then return nil end
@@ -20373,7 +20382,7 @@ do
 		return countKeys(data.Inventory)
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function formatClock(seconds)
 		seconds = math.max(0, math.floor(tonumber(seconds) or 0))
 		local hours = math.floor(seconds / 3600)
@@ -20383,7 +20392,7 @@ do
 		return string.format("%ds", seconds)
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function formatBreakdown(counts, limit)
 		local rows = {}
 		for label, amount in pairs(counts) do
@@ -20402,7 +20411,7 @@ do
 		return table.concat(parts, ", ")
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function greetingForHour(hour)
 		if hour < 5 then return "Still awake" end
 		if hour < 12 then return "Good morning" end
@@ -20963,7 +20972,7 @@ do
 	local webhookSuccessToggle, webhookFailureToggle, webhookRareToggle, webhookRareDropdown
 	local webhookStatusText
 
-	--!mv:vm skid
+	--!mv:omit
 	local function categoryForCarry(carryUid)
 		local safeCarry = type(saeApi) == "table" and saeApi.SafeCarry or nil
 		if type(safeCarry) == "table" and safeCarry.Category ~= nil then
@@ -21016,14 +21025,14 @@ do
 		return true, nil
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function webhookColour(kind)
 		if kind == "success" then return 0x2E7D32 end
 		if kind == "failure" then return 0xB3261E end
 		return 0xFFC700
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function webhookSetStatus(message)
 		if webhookStatusText then webhookStatusText:Set(tostring(message)) end
 	end
@@ -21197,7 +21206,7 @@ do
 
 	local UPDATES_URL = tostring(lib.LH_UI_BASE or "") .. "Linkhive_Updates.luau"
 
-	--!mv:vm skid
+	--!mv:omit
 	local function parseUpdateFeed(text)
 		if type(text) ~= "string" or #text < 8 then return nil end
 		local ls = (type(lib.resolveLoadstring) == "function" and lib.resolveLoadstring()) or loadstring
@@ -21213,7 +21222,7 @@ do
 		return nil
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function fetchUpdateFeed()
 		local remote
 		local ok, err = pcall(function() remote = game:HttpGet(UPDATES_URL) end)
@@ -21231,7 +21240,7 @@ do
 			local versionText = section:CreateText({ Name = "Version", Text = "Checking for updates..." })
 			local changesText = section:CreateText({ Name = "Changes", Text = " " })
 
-			--!mv:vm skid
+			--!mv:omit
 			local function loadFeed()
 				local data, err = fetchUpdateFeed()
 				if not data then
