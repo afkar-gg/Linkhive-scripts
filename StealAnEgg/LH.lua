@@ -11181,6 +11181,7 @@ end
 			local lastPlacedCount = nil
 			local penAltOffset = 30
 
+			--!mv:omit
 			local function invokeRemoteFn(remoteName, remoteArgs)
 				local remoteInst = networking:FindFirstChild(remoteName)
 				if not remoteInst or not remoteInst:IsA("RemoteFunction") then
@@ -12044,6 +12045,7 @@ end
 			local offBeltDelay = 1
 			local treadmillCheckInterval = 5
 
+			--!mv:omit
 			local function invokeTreadmillRemote(treadmillRemoteName)
 				local treadmillRemote = networking:FindFirstChild(treadmillRemoteName)
 				if not treadmillRemote or not treadmillRemote:IsA("RemoteFunction") then
@@ -13513,6 +13515,7 @@ end
 			local finishAidCooldownUntil = 0
 			local loadFailureTimes = {}
 
+			--!mv:omit
 			local function callRemoteFunction(remoteName, remoteArg)
 				local remoteInstance = networking:FindFirstChild(remoteName)
 				if not remoteInstance or not remoteInstance:IsA("RemoteFunction") then

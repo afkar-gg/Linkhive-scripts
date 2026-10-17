@@ -239,3 +239,42 @@ Files touched in the first pass: `1linkhive/StealAnEgg/LH.lua` only.
 Files touched in the second pass: `1linkhive/StealAnEgg/LH.lua`,
 `1linkhive/StealAnEgg/ui/Linkhive_StealPanel.luau` (+ `afkar-gg/lhui` mirror).
 
+
+### 8g. `attempt to call a nil value` in the `25ms_obf (4)` build
+
+Sibling of §8f, and the same root class: a MoonVeil upvalue/VM boundary miss, not a nil table in the
+hub source.
+
+What the build actually is: `25ms_obf (4).lua` was produced with **`options.compileType = "vm"`**, so the
+whole root chunk is virtualized. Parsing the generated literal gives **940 lifted entries — 592 VM,
+253 plaintext (the `--!mv:omit` set), 95 helpers/decoders**. The traceback's `he` frame is the MoonVeil
+**VM entry** (`he=function(d,e,c,...)` is the last field of that table, invoked as `(...):he({names})`),
+so every frame under it is VM dispatch: the nil call happens inside VM bytecode, not in plaintext hub
+code.
+
+**The mock harness cannot be used as an oracle for this class of bug.** Build `25ms_obf (3)` fails in
+`tests/run_test.js` with the identical message at the identical depth, and the mock dies inside the
+Player tab (line ~14639) before the Home block (line ~20280) is ever reached — `refreshHome` provably
+never runs there. Its nil is the mock's own missing `SafeCarry.Cap`, i.e. an environment gap.
+
+The only source delta between the last functional build and this one is commit `0776f50`
+(71 × `--!mv:vm skid` → `--!mv:omit`, directives only, zero code changes). That conversion created
+three **new plaintext → virtualized** local calls, which is the one structural hazard the pass had not
+had before:
+
+| plaintext caller (newly omitted) | virtualized callee |
+|---|---|
+| `runPlaceEgg` | `invokeRemoteFn` |
+| `tryRideTreadmill` | `invokeTreadmillRemote` |
+| `runFuseStep` | `callRemoteFunction` |
+
+**Invariant now enforced:** a `--!mv:omit` (plaintext) function must not call a local that is still
+virtualized — the callee has to be plaintext too, otherwise the caller resolves it through an upvalue
+cell that MoonVeil patches across the VM/plaintext boundary. The three callees above are now
+`--!mv:omit` (246 omit / 4 vm). They are thin `networking:FindFirstChild` + `InvokeServer` wrappers;
+the protocol knowledge stays in `find`, which is still `--!mv:vm skid`.
+
+If a future build still reports `attempt to call a nil value`, rebuild with
+**`options.compileType = "cff"`** instead of `"vm"` — with the root chunk flattened there is no
+VM/plaintext boundary left for the upvalue patcher to get wrong, and the startup cost that motivated
+the conversion pass disappears with it.
