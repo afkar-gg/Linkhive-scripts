@@ -2068,7 +2068,7 @@ do
 				end)
 			end)
 
-			local connection2 = RunService.Heartbeat:Connect(function()
+			local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
 				local now = os.clock()
 				if healState.Paused or now - lastTickTime < n then
 					return
@@ -2084,7 +2084,7 @@ do
 					disableDeathStates(localHumanoid)
 					healHumanoid(localHumanoid)
 				end
-			end)
+			end))
 
 			task.defer(function()
 				attachHumanoid(getLocalHumanoid())
@@ -2621,7 +2621,7 @@ do
 				shieldTick()
 				n = 0
 
-				connection = RunService.Heartbeat:Connect(function(deltaTime)
+				connection = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
 					n += deltaTime
 					local character = localPlayer.Character
 					local flag = shieldMethod == shieldMethods[1]
@@ -2634,7 +2634,7 @@ do
 						n = 0
 						shieldTick()
 					end
-				end)
+				end))
 
 				connection2 = localPlayer.CharacterAdded:Connect(function(character)
 					disconnectSwapLinks()
@@ -5288,6 +5288,14 @@ do
 				return true
 			end
 
+			--!mv:omit
+			local function applyTeleportPose(poseRoot, poseGoal)
+				local rotation = poseRoot.CFrame.Rotation
+				poseRoot.CFrame = CFrame.new(poseGoal) * rotation
+				poseRoot.AssemblyLinearVelocity = Vector3.zero
+				poseRoot.AssemblyAngularVelocity = Vector3.zero
+			end
+
 			startTeleport = function(teleportArg, teleportActive)
 				teleportTarget = teleportArg
 				flag3 = teleportActive == true
@@ -5296,7 +5304,7 @@ do
 				end
 				moveState = {}
 
-				connection = RunService.Heartbeat:Connect(function()
+				connection = RunService.Heartbeat:Connect(MV_OMIT(function()
 					if not teleportTarget or alwaysTrue() or isRagdolled2() or saeApi.AntiGuard.Busy then
 						return
 					end
@@ -5305,15 +5313,10 @@ do
 						return
 					end
 
-					pcall(function()
-						local rotation = teleportRoot.CFrame.Rotation
-						teleportRoot.CFrame = CFrame.new(teleportTarget) * rotation
-						teleportRoot.AssemblyLinearVelocity = Vector3.zero
-						teleportRoot.AssemblyAngularVelocity = Vector3.zero
-					end)
-				end)
+					pcall(applyTeleportPose, teleportRoot, teleportTarget)
+				end))
 
-				connection2 = RunService.PreSimulation:Connect(function(deltaTime)
+				connection2 = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
 					if not teleportTarget or not alwaysTrue() or isRagdolled2() or saeApi.AntiGuard.Busy then
 						return
 					end
@@ -5322,7 +5325,7 @@ do
 					if teleportRoot2 then
 						applyMove(teleportRoot2, teleportTarget, 400, deltaTime, moveState)
 					end
-				end)
+				end))
 			end
 		end
 
@@ -5736,7 +5739,14 @@ do
 					return stepRoot
 				end
 
-				local connection = RunService.Heartbeat:Connect(function(deltaTime)
+				--!mv:omit
+				local function applyStepPose(stepRoot, stepPos, stepCf)
+					stepRoot.CFrame = CFrame.new(stepPos) * stepCf
+					stepRoot.AssemblyLinearVelocity = Vector3.zero
+					stepRoot.AssemblyAngularVelocity = Vector3.zero
+				end
+
+				local connection = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
 					if flag3 ~= nil or allowMove() or saeApi.AntiGuard.Busy then
 						return
 					end
@@ -5771,18 +5781,14 @@ do
 					local vector = Vector3.new(toTarget.X, 0, toTarget.Z)
 					local cframe = vector.Magnitude > 0.05 and CFrame.lookAt(Vector3.zero, vector.Unit) or beatRoot.CFrame.Rotation
 
-					pcall(function()
-						beatRoot.CFrame = CFrame.new(position) * cframe
-						beatRoot.AssemblyLinearVelocity = Vector3.zero
-						beatRoot.AssemblyAngularVelocity = Vector3.zero
-					end)
+					pcall(applyStepPose, beatRoot, position, cframe)
 
 					if flag4 then
 						flag3 = true
 					end
-				end)
+				end))
 
-				local connection2 = RunService.PreSimulation:Connect(function(deltaTime)
+				local connection2 = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
 					if flag3 ~= nil or not allowMove() or saeApi.AntiGuard.Busy then
 						return
 					end
@@ -5811,7 +5817,7 @@ do
 
 					position2 = presimRoot.Position
 					position = presimRoot.Position
-				end)
+				end))
 
 				while flag3 == nil do
 					RunService.Heartbeat:Wait()
@@ -6370,7 +6376,7 @@ do
 						targetPosition = nil
 						vector = Vector3.zero
 
-						connection = RunService.PreSimulation:Connect(function(deltaTime)
+						connection = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
 							local followRoot = saeApi.Root()
 							if not followRoot or not targetPosition or saeApi.Steal.Carrying or shouldCancelSteal(chaseEgg) then
 								return
@@ -6398,7 +6404,7 @@ do
 								followRoot.AssemblyLinearVelocity = assemblyLinearVelocity
 								followRoot.AssemblyAngularVelocity = Vector3.zero
 							end)
-						end)
+						end))
 
 						chaseElapsed = 0
 						staleCount = 0
@@ -7228,22 +7234,23 @@ do
 					vector = Vector3.new(position.X + vector3.X, postRunRoot.Position.Y, position.Z + vector3.Z)
 				end
 
-				local connection = RunService.Heartbeat:Connect(function()
+				--!mv:omit
+				local function applyHoldPose(holdRoot, holdX, holdZ)
+					local diff = Vector3.new(holdX - holdRoot.Position.X, 0, holdZ - holdRoot.Position.Z)
+					if diff.Magnitude > 1.5 then
+						local rotation = holdRoot.CFrame.Rotation
+						holdRoot.CFrame = CFrame.new(holdX, holdRoot.Position.Y, holdZ) * rotation
+					end
+					holdRoot.AssemblyLinearVelocity = Vector3.new(0, math.min(holdRoot.AssemblyLinearVelocity.Y, 0), 0)
+				end
+
+				local connection = RunService.Heartbeat:Connect(MV_OMIT(function()
 					local waitRoot = saeApi.Root()
 					if not waitRoot or not vector or saeApi.Steal.Carrying or saeApi.AntiGuard.Busy then
 						return
 					end
-					local vector2 = Vector3.new(vector.X - waitRoot.Position.X, 0, vector.Z - waitRoot.Position.Z)
-
-					pcall(function()
-						if vector2.Magnitude > 1.5 then
-							local rotation = waitRoot.CFrame.Rotation
-							waitRoot.CFrame = CFrame.new(vector.X, waitRoot.Position.Y, vector.Z) * rotation
-						end
-
-						waitRoot.AssemblyLinearVelocity = Vector3.new(0, math.min(waitRoot.AssemblyLinearVelocity.Y, 0), 0)
-					end)
-				end)
+					pcall(applyHoldPose, waitRoot, vector.X, vector.Z)
+				end))
 
 				local function finishRun(result)
 					connection:Disconnect()
@@ -9160,40 +9167,61 @@ end
 
 local decoy = { Clone = nil, Connection = nil, Camera = nil, FixedCFrame = CFrame.new(Vector3.new(528.5, 70.6, -364.6)) * CFrame.Angles(0, math.rad(90), 0), OriginalSubject = nil }
 
-local function restoreCharacterVisuals()
+local visualCache = { character = nil, base = {}, tex = {}, frames = 0 }
+
+--!mv:omit
+local function rebuildVisualCache(character)
+	local base, tex = {}, {}
+	local descendants = character:GetDescendants()
+	for i = 1, #descendants do
+		local inst = descendants[i]
+		if inst:IsA("BasePart") then
+			base[#base + 1] = inst
+		elseif inst:IsA("Decal") or inst:IsA("Texture") then
+			tex[#tex + 1] = inst
+		end
+	end
+	visualCache.character = character
+	visualCache.base = base
+	visualCache.tex = tex
+	visualCache.frames = 0
+end
+
+--!mv:omit
+local function applyVisuals(hidden)
 	local character = localPlayer.Character
 	if not character then
+		visualCache.character = nil
 		return
 	end
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			pcall(function()
-				part.LocalTransparencyModifier = 0
-			end)
-		elseif part:IsA("Decal") or part:IsA("Texture") then
-			pcall(function()
-				part.Transparency = 0
-			end)
+	if visualCache.character ~= character or visualCache.frames >= 8 then
+		rebuildVisualCache(character)
+	end
+	visualCache.frames = visualCache.frames + 1
+	local base = visualCache.base
+	for i = 1, #base do
+		local part = base[i]
+		if part.LocalTransparencyModifier ~= hidden then
+			part.LocalTransparencyModifier = hidden
+		end
+	end
+	local tex = visualCache.tex
+	for i = 1, #tex do
+		local inst = tex[i]
+		if inst.Transparency ~= hidden then
+			inst.Transparency = hidden
 		end
 	end
 end
 
+--!mv:omit
+local function restoreCharacterVisuals()
+	applyVisuals(0)
+end
+
+--!mv:omit
 local function hideCharacterVisuals()
-	local character = localPlayer.Character
-	if not character then
-		return
-	end
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			pcall(function()
-				part.LocalTransparencyModifier = 1
-			end)
-		elseif part:IsA("Decal") or part:IsA("Texture") then
-			pcall(function()
-				part.Transparency = 1
-			end)
-		end
-	end
+	applyVisuals(1)
 end
 
 local function dropDecoy()
@@ -9278,14 +9306,18 @@ local function spawnDecoy()
 
 	hideCharacterVisuals()
 
-	decoy.Connection = RunService.RenderStepped:Connect(function()
-		if decoy.Clone and decoy.Clone.Parent then
-			pcall(function()
-				decoy.Clone:PivotTo(decoy.FixedCFrame)
-			end)
+	--!mv:omit
+	local function pivotDecoy(model, cf)
+		model:PivotTo(cf)
+	end
+
+	decoy.Connection = RunService.RenderStepped:Connect(MV_OMIT(function()
+		local clone = decoy.Clone
+		if clone and clone.Parent then
+			pcall(pivotDecoy, clone, decoy.FixedCFrame)
 		end
 		hideCharacterVisuals()
-	end)
+	end))
 end
 
 local function restoreAfterDecoy()
@@ -11877,7 +11909,7 @@ end
 		do
 			local hbAccum = 0
 
-			local connection2 = RunService.Heartbeat:Connect(function(deltaTime)
+			local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
 				hbAccum += deltaTime
 				if hbAccum < 0.2 then
 					return
@@ -11911,7 +11943,7 @@ end
 					steal.LastFinishedAt = os.clock()
 					scheduler.Wake()
 				end
-			end)
+			end))
 
 			addCleanup(function()
 				pcall(function()
@@ -14653,7 +14685,7 @@ end
 			end
 			saeApi.Shield("speed", true)
 
-			connection = RunService.Heartbeat:Connect(function()
+			connection = RunService.Heartbeat:Connect(MV_OMIT(function()
 				if saeApi.Steal.Active or saeApi.Flying or saeApi.Driving > 0 or saeApi.Treadmill.Riding then
 					flag4 = false
 					return
@@ -14689,7 +14721,7 @@ end
 				end)
 
 				flag4 = true
-			end)
+			end))
 		end
 
 		saeApi.SpeedForced = false
@@ -14733,7 +14765,7 @@ end
 		createToggle = movementSection.CreateToggle
 		createToggle = createToggle(movementSection, speedToggleConfig)
 
-		local connection2 = RunService.Heartbeat:Connect(function()
+		local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
 			if flag7 then
 				flag7 = false
 
@@ -14772,12 +14804,12 @@ end
 					end)
 
 					if not (ok and type(result) == "function" and pcall(result, createToggle, flag8)) then
-						continue
-					end
-					break
+					continue
 				end
+				break
 			end
-		end)
+		end
+		end))
 
 		addCleanup(function()
 			connection2:Disconnect()
@@ -15172,7 +15204,7 @@ end
 			end
 		end)
 
-		local connection2 = RunService.Heartbeat:Connect(function()
+		local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
 			local character = localPlayer.Character
 			if not character or not isInvisApplied(character) then
 				return
@@ -15200,13 +15232,13 @@ end
 				handle.AssemblyLinearVelocity = Vector3.zero
 				handle.AssemblyAngularVelocity = Vector3.zero
 			end)
-		end)
+		end))
 
 		addCleanup(function()
 			connection2:Disconnect()
 		end)
 
-		local connection3 = RunService.Heartbeat:Connect(function()
+		local connection3 = RunService.Heartbeat:Connect(MV_OMIT(function()
 			local character = localPlayer.Character
 			local handHumanoid = getHumanoid(character)
 			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
@@ -15250,7 +15282,7 @@ end
 					humanoidRootPart.CFrame = CFrame.lookAt(humanoidRootPart.Position, humanoidRootPart.Position + vector.Unit)
 				end)
 			end
-		end)
+		end))
 
 		saeApi.InvisibilityHandle = characterSection:CreateToggle({
 			Name = "Invisibility",
@@ -15776,9 +15808,9 @@ end
 				healHumanoid(humanoid)
 			end))
 
-			table.insert(healConnections, RunService.Heartbeat:Connect(function()
+			table.insert(healConnections, RunService.Heartbeat:Connect(MV_OMIT(function()
 				healHumanoid(humanoid)
-			end))
+			end)))
 
 			healHumanoid(humanoid)
 		end
@@ -17111,7 +17143,7 @@ end
 			return nil
 		end
 
-		local connection = RunService.PreSimulation:Connect(function(deltaTime)
+		local connection = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
 			local plan = combatUi.Plan
 			if not plan or not combatUi.Moving then
 				return
@@ -17121,12 +17153,12 @@ end
 			if simRootPart then
 				combat.Steer(simRootPart, plan, combatUi.Speed, math.max(combatUi.Speed, combatUi.MaxSpeed), deltaTime)
 			end
-		end)
+		end))
 
 		local uiUpdateInterval = 0.05
 		local nextUiUpdate = 0
 
-		local connection2 = RunService.Heartbeat:Connect(function()
+		local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
 			local flag4 = getSelectedTargetMode() ~= nil
 			local auraEnabled = isAuraEnabled()
 
@@ -17165,7 +17197,7 @@ end
 				combatUi.LabelToName = labelLookup
 				pcall(picker.SetOptions, picker, playerLabels, combatUi.Picked and labelForPlayer(combatUi.Picked) or playerLabels[1], false)
 			end
-		end)
+		end))
 
 		local connection3 = Players.PlayerAdded:Connect(function()
 			combatUi.NamesDirty = true
@@ -18782,11 +18814,11 @@ do
 			watchDescendantAdded(workspace)
 			watchDescendantAdded(Lighting)
 
-			connection = RunService.Heartbeat:Connect(function()
+			connection = RunService.Heartbeat:Connect(MV_OMIT(function()
 				if flag5 and optimizerGeneration == generationSnapshot then
 					drainPendingDescendants()
 				end
-			end)
+			end))
 
 			thread = task.spawn(function()
 				if stripDescendants(workspace, generationSnapshot) then
@@ -19552,20 +19584,31 @@ do
 			end
 		end
 
-		local function applyHiddenParts()
-			for _, hiddenPart in ipairs(disguise.Hidden) do
-				pcall(function()
-					hiddenPart.LocalTransparencyModifier = 1
-				end)
+		--!mv:omit
+		local function hideDisguisePart(hiddenPart)
+			if hiddenPart.LocalTransparencyModifier ~= 1 then
+				hiddenPart.LocalTransparencyModifier = 1
 			end
+		end
 
-			pcall(function()
-				if currentCamera.CameraType ~= Enum.CameraType.Scriptable then
-					currentCamera.CameraType = Enum.CameraType.Scriptable
+		--!mv:omit
+		local function applyDisguiseCamera()
+			if currentCamera.CameraType ~= Enum.CameraType.Scriptable then
+				currentCamera.CameraType = Enum.CameraType.Scriptable
+			end
+			currentCamera.CFrame = disguise.CameraCFrame
+		end
+
+		--!mv:omit
+		local function applyHiddenParts()
+			local hidden = disguise.Hidden
+			for i = 1, #hidden do
+				local hiddenPart = hidden[i]
+				if hiddenPart then
+					pcall(hideDisguisePart, hiddenPart)
 				end
-
-				currentCamera.CFrame = disguise.CameraCFrame
-			end)
+			end
+			pcall(applyDisguiseCamera)
 		end
 
 		applyHiddenParts()
@@ -20139,13 +20182,31 @@ do
 
 	local weldScanTimer = 0
 
-	guardConnections[#guardConnections + 1] = RunService.Heartbeat:Connect(function(deltaTime)
+	-- Cached guard options for the per-frame guard heartbeat. buildGuardOptions()
+	-- allocates a fresh table on every call; calling it twice per Heartbeat while
+	-- busy creates heavy GC churn and adds VM dispatch cost in the obfuscated build.
+	-- Refresh at most once per second (config UI changes do not need frame-rate latency).
+	local guardOptionsCache = nil
+	local guardOptionsCacheT = 0
+	--!mv:omit
+	local function cachedGuardOptions()
+		local now = os.clock()
+		if guardOptionsCache and now - guardOptionsCacheT < 1 then
+			return guardOptionsCache
+		end
+		guardOptionsCache = buildGuardOptions()
+		guardOptionsCacheT = now
+		return guardOptionsCache
+	end
+
+	guardConnections[#guardConnections + 1] = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
 		local busy = antiGuard.Busy or carryState.Active
 		local flag5
 
 		if busy then
 			local busySince = antiGuard.BusySince
-			flag5 = os.clock() - busySince > math.max(tonumber(buildGuardOptions().BusyLimit) or antiGuardTheme.BusyLimit, (tonumber(buildGuardOptions().ReleaseAt) or 0) + 1)
+			local opts = cachedGuardOptions()
+			flag5 = os.clock() - busySince > math.max(tonumber(opts and opts.BusyLimit) or antiGuardTheme.BusyLimit, (tonumber(opts and opts.ReleaseAt) or 0) + 1)
 		else
 			flag5 = busy
 		end
@@ -20155,9 +20216,7 @@ do
 			local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
 
 			if humanoid and humanoid.PlatformStand then
-				pcall(function()
-					humanoid.PlatformStand = false
-				end)
+				humanoid.PlatformStand = false
 			end
 
 			clearBusy()
@@ -20175,7 +20234,7 @@ do
 			carryState.WeldCarrying = weldCarrying
 			evaluateCarry()
 		end
-	end)
+	end))
 
 	addCleanup(function()
 		flag4 = false
