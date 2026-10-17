@@ -16,10 +16,10 @@ if not MV_OBFUSCATED then
 	LPH_OBFUSCATED = MV_OBFUSCATED
 	LPH_LINE = MV_LINE
 	LPH_CRASH = MV_CRASH
-	LPH_NO_VIRTUALIZE = MV_OMIT
-	LPH_ENCFUNC = MV_ENC_FUNC
-	LPH_PRECHECK = MV_PRECHECK
-	LPH_REWRITE = MV_REWRITE
+	LPH_NO_VIRTUALIZE = function(fn) return fn end
+	LPH_ENCFUNC = function(fn) return fn end
+	LPH_PRECHECK = function(fn, ...) return end
+	LPH_REWRITE = function(expr, ...) return expr end
 	LPH_ENCSTR = function(s) return s end
 	LPH_ENCNUM = function(n) return n end
 	LPH_JIT = function(fn) return fn end
