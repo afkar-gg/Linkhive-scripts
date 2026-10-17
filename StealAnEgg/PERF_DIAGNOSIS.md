@@ -175,20 +175,25 @@ loop faster — the only lever is payload size.
 | `cff.decompose` / `cff.mangleCfPercent` | — | `false` / `0` | fake branches multiply dispatch cost |
 
 With `compileType = "cff"` the payload is bounded by the virtualized functions alone. This session cut
-those from **223 functions / 4,786 lines → 75 functions / 2,598 lines (−46 %)**, so the post-change
-payload should decode in well under a second instead of ~10 s.
+those from **223 functions / 4,786 lines → 4 functions / 130 lines (−97 %)**, so the post-change
+payload is a few KB and decodes in milliseconds instead of ~10 s.
 
 ### 8c. What was virtualized and what is now plaintext
 
-Kept `--!mv:vm skid` (75): the delivery/steal engine, remote-protocol helpers (`find`, `webhookSend`,
-`webhookTick`, `httpPostJson`), egg/inventory/placement/fuse/favorite logic, hop (`serverHop`,
-`fetchServerList`, `readJobId`), heal/shield/speed-boost, optimizer, anti-guard-adjacent code.
+Only **four** functions still carry `--!mv:vm skid` (130 lines total): the remote-name resolver
+(`find`) and the webhook transport (`httpPostJson`, `webhookSend`, `webhookTick`). Those are the only
+pieces that encode protocol knowledge worth hiding.
 
-Converted to `--!mv:omit` (148): pure presentation, formatting, config/save accessors, notifications,
-overlay/dock plumbing, quick-bar, updates feed, webhook colour/status, table/string utilities.
-None of these carry game logic, and the UI modules they drive are already plaintext over HTTP.
+Everything else — the egg/inventory/place/fuse/favorite/sell/treadmill logic, hop
+(`serverHop`, `fetchServerList`, `readJobId`, `rejoinServer`), heal/shield/speed-boost, the four
+auto-workers, the optimizer, the rift bookkeeping, the formatting/config/UI layer and the delivery
+helpers — is `--!mv:omit`, i.e. plaintext, by explicit product decision (this logic is not secret).
 
-All 246 directives verified to sit **directly above `local function NAME(` / `function NAME(`**
+Note: the delivery/steal **engine** (`instantTP`, `runHome`, `grab`, the scheduler tasks) was never
+directive-marked — it lives in the root chunk, so it is virtualized only when `compileType` is `"vm"`.
+With `compileType: "cff"` it becomes flattened plaintext as well.
+
+All 247 directives verified to sit **directly above `local function NAME(` / `function NAME(`**
 (0 misplaced).
 
 ### 8d. Frame drops during auto steal

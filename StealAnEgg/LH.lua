@@ -2052,7 +2052,7 @@ do
 				end) and deathHumanoid.BreakJointsOnDeath == false and deathHumanoid.RequiresNeck == false and deathHumanoid:GetStateEnabled(Enum.HumanoidStateType.Dead) == false
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function healHumanoid(healTarget)
 				if healState.Paused or healTarget ~= currentHumanoid or not healTarget or not healTarget.Parent or flag then
 					return false
@@ -2075,7 +2075,7 @@ do
 				return ok and healTarget.Health >= maxHealth
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function attachHumanoid(attachTarget)
 				if attachTarget == currentHumanoid and attachTarget and attachTarget.Parent then
 					return true
@@ -2511,7 +2511,7 @@ do
 				return resultWalkSpeed
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function swapHumanoid()
 				local character = localPlayer.Character
 				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -2643,7 +2643,7 @@ do
 				end
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function stopShield()
 				if connection then
 					connection:Disconnect()
@@ -2664,7 +2664,7 @@ do
 				table.clear(disabledConnections)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function shieldTick()
 				if saeApi.ShieldPaused then
 					return
@@ -2677,7 +2677,7 @@ do
 				end
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function startShield()
 				shieldTick()
 				n = 0
@@ -2952,7 +2952,7 @@ do
 			local beltSavedParts = {}
 			local n = 0
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getTreadmillParts()
 				local treadmillPlot = saeApi.Plot()
 				if not treadmillPlot then
@@ -3242,7 +3242,7 @@ do
 			end
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function walkToPoint(walkTarget, walkReach, walkTimeout, walkCancel)
 			local n = tonumber(walkReach) or 6
 			local walkTimeoutLimit = tonumber(walkTimeout) or 10
@@ -3624,7 +3624,7 @@ do
 			local flag2 = false
 			local nextRiftAt = 0
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getOwnedCategories()
 				local ownedCategories = {}
 				local save2 = tbl.Save
@@ -3656,7 +3656,7 @@ do
 				return ownedCategories
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function refreshRiftNeeds()
 				local rfScrambleTradeInAskState = networking:FindFirstChild("RF/ScrambleTradeIn/AskState")
 				if not rfScrambleTradeInAskState or not rfScrambleTradeInAskState:IsA("RemoteFunction") then
@@ -3693,7 +3693,7 @@ do
 				return false
 			end)
 
-			--!mv:vm skid
+			--!mv:omit
 			local function consumeRiftNeeds()
 				local riftNeeds = saeApi.Steal.RiftNeeds
 				if not saeApi.Steal.RiftPriority or next(riftNeeds) == nil then
@@ -3776,7 +3776,7 @@ do
 				return nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function buildMissingIndex()
 				local saveData = getSaveData()
 				local directory = tbl.Areas and tbl.Areas.Directory
@@ -3844,7 +3844,7 @@ do
 				return ok and result ~= false
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function collectAssetIds(moduleTable, listPaths)
 				local collectedIds = {}
 				if type(moduleTable) ~= "table" then
@@ -11196,7 +11196,7 @@ end
 				return type(flag4) == "table" and flag4 or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function eggRarityOf(rarityLookupEgg)
 				local rarity = findEggAsset(rarityLookupEgg)
 				rarity = rarity and rarity.Rarity or nil
@@ -11212,7 +11212,7 @@ end
 				return num or 0
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function eggIncomeOf(incomeLookupEgg)
 				local incomeEntry2 = findEggAsset(incomeLookupEgg)
 				incomeEntry2 = incomeEntry2 and tonumber(incomeEntry2.EarningRate) or 0
@@ -11239,7 +11239,7 @@ end
 				return incomeEntry2 * baseIncome2 * mutationMult2
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function backpackSlots()
 				local slotMap = {}
 				local backpack = localPlayer:FindFirstChildOfClass("Backpack")
@@ -11260,7 +11260,7 @@ end
 				return slotMap
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function collectPlaceCandidates()
 				local eggState = tbl.EggState
 				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
@@ -11342,7 +11342,7 @@ end
 				return candidates
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function canPlaceNow(placedCountArg)
 				if placedCountArg == 0 then
 					return false
@@ -11369,7 +11369,7 @@ end
 				return true
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function computeCapacity()
 				local eggState = tbl.EggState
 				local flag4 = type(eggState) == "table" and type(eggState.ReadOwnerEggs) == "function"
@@ -11436,7 +11436,7 @@ end
 			local gridY = -0.5
 			local gridMin = -24
 
-			--!mv:vm skid
+			--!mv:omit
 			local function penPositions()
 				local eggState = tbl.EggState
 				local penPosList = {}
@@ -11462,7 +11462,7 @@ end
 
 			local gridRng = Random.new()
 
-			--!mv:vm skid
+			--!mv:omit
 			local function buildGridSlots(occupiedPositions)
 				local gridSlots = {}
 
@@ -11517,7 +11517,7 @@ end
 				return slotsLeft, placedCount
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function flyPath(flyTarget, cancelFn)
 				local flyRoot = saeApi.Root()
 				if not flyRoot then
@@ -11645,7 +11645,7 @@ end
 				return flyToPoint(flyDest, flyCancel, flyOwner or "rally", true)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function runPlaceEgg()
 				local eggState = tbl.EggState
 				if type(eggState) ~= "table" or type(eggState.PlantEgg) ~= "function" then
@@ -11687,7 +11687,7 @@ end
 					saeApi.ExitBelt()
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function flyToPen()
 					saeApi.HoldBelt()
 					local ok, result = pcall(flyToPoint, penAnchor, isPlaceCancelled)
@@ -11710,7 +11710,7 @@ end
 					return false
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function ensureAtPen()
 					if saeApi.DistanceTo(penAnchor) <= penFlyDist then
 						return true
@@ -12056,7 +12056,7 @@ end
 			local notGroundedCount = 0
 			local flag3 = false
 
-			--!mv:vm skid
+			--!mv:omit
 			local function handleWearResult(wearOk, wearResult, wearErr)
 				if wearOk and wearResult ~= false then
 					notGroundedCount = 0
@@ -12107,7 +12107,7 @@ end
 				return movement.PlaceWanted or movement.ScrambleWanted or movement.MutationWanted or movement.FracturedWanted or movement.Owner ~= nil and movement.Owner ~= "treadmill" or saeApi.Steal.Active or saeApi.Steal.Carrying
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function tryRideTreadmill()
 				local rideGen = treadmillGen
 				if isMovementBusy() or not saeApi.ClaimMovement("treadmill") then
@@ -12309,7 +12309,7 @@ end
 				return pcall(hatchRemote.InvokeServer, hatchRemote, hatchRemoteArgs)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function passesHatchFilter(filterEgg)
 				local flag4 = hatchConfig.MinRarity > 0
 
@@ -12338,7 +12338,7 @@ end
 				return true
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function listReadyEggs()
 				local eggState = tbl.EggState
 				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
@@ -12430,7 +12430,7 @@ end
 				return false
 			end)
 
-			--!mv:vm skid
+			--!mv:omit
 			local function hatch()
 				hatchGen += 1
 				table.clear(hatchFailTimes)
@@ -12584,7 +12584,7 @@ end
 			local cachedCapacity = nil
 			local capCachedAt = -math.huge
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getEquipCapacity(saveData)
 				local equipBasesModule = safeRequire(function()
 					return ReplicatedStorage.Data.Bases
@@ -12626,7 +12626,7 @@ end
 				return capOut
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function equipEggIncome(equipIncomeEgg)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				local flag5 = type(directory) == "table" and directory[tostring(equipIncomeEgg.Category)] or nil
@@ -12655,7 +12655,7 @@ end
 				return earnRate * equipBaseIncome * equipMutationMult
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function collectInventory()
 				local save3 = tbl.Save
 				local result
@@ -12701,7 +12701,7 @@ end
 				return invItems, invEquippedSet, #invEquippedList, result
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function selectEquipUids(equipItems, equipCapacity)
 				local equipUidList = {}
 				local flag5 = false
@@ -12956,7 +12956,7 @@ end
 				return flag7 or math.huge
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function computeIncome(itemData)
 				local directory2 = tbl.Assets and tbl.Assets.Directory
 				local flag6 = type(directory2) == "table" and directory2[tostring(itemData.Category)] or nil
@@ -12996,7 +12996,7 @@ end
 				return ok and type(result) == "table" and result or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function collectPetSellMatches()
 				local saveData = getSaveData()
 				local matchedUids = {}
@@ -13055,7 +13055,7 @@ end
 				return matchedUids, totalValue
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function collectEggSellMatches()
 				local eggMatchUids = {}
 				local eggState = tbl.EggState
@@ -13560,7 +13560,7 @@ end
 				return tostring(type(namedAssetEntry) == "table" and namedAssetEntry.DisplayName or displayCategory)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function computeFuseIncome(fuseItem)
 				local fuseAssetEntry2 = getAssetEntry(fuseItem.Category)
 				local fuseEarningRate = type(fuseAssetEntry2) == "table" and tonumber(fuseAssetEntry2.EarningRate) or 0
@@ -13616,7 +13616,7 @@ end
 				return ok and tonumber(result) or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function canFusePet(petUid, petItem, equippedSet)
 				local flag6 = type(petItem) == "table" and petItem.IsFavorite ~= true and not equippedSet[petUid] and getAssetRarity(petItem.Category) <= fuseMaxRarity and (next(fuseSpeciesFilter) == nil or fuseSpeciesFilter[tostring(petItem.Category)] == true)
 				local flag7
@@ -13634,7 +13634,7 @@ end
 				return flag7
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function planFuse(fuseSave)
 				local inventory = type(fuseSave.Inventory) == "table" and fuseSave.Inventory or {}
 				local fuseEquippedSet = {}
@@ -13667,7 +13667,7 @@ end
 					end
 				end
 
-				--!mv:vm skid
+				--!mv:omit
 				local function sortFuseCandidates(candidateList)
 					table.sort(candidateList, function(leftCandidate, rightCandidate)
 						if leftCandidate.Income ~= rightCandidate.Income then
@@ -13784,7 +13784,7 @@ end
 				return chosenPlan
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function runFuseStep(fuseRunGeneration)
 				local fuseRunSave = getFuseSaveData()
 				if not fuseRunSave then
@@ -14171,7 +14171,7 @@ end
 			return flag3 or 0
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function computeFavoriteIncome(favItem)
 			local favAssetEntry3 = getFavoriteAssetEntry(favItem.Category)
 			local favEarningRate = type(favAssetEntry3) == "table" and tonumber(favAssetEntry3.EarningRate) or 0
@@ -14219,7 +14219,7 @@ end
 			return mutationSet
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function matchesFavoriteRules(ruleItem)
 			if alwaysFavoriteSpeciesSet[tostring(ruleItem.Category)] then
 				return true
@@ -14280,7 +14280,7 @@ end
 			return (favoriteUidCooldowns[cooldownUid] or 0) > os.clock()
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function collectFavoriteTargets(favoriteSave)
 			local favoriteUidList = {}
 			local favIterator, favIterState, favIterControl = pairs(favoriteSave.Inventory or {})
@@ -14299,7 +14299,7 @@ end
 			return favoriteUidList, favoriteMatchCount
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function collectEquippedTargets(equippedSave, favoriteMode, unfavoriteMode)
 			local equippedUidList = {}
 			local inventory = equippedSave.Inventory or {}
@@ -14513,7 +14513,7 @@ end
 		local favoriteCurrentValue = 0
 		local str2 = "M/s"
 
-		--!mv:vm skid
+		--!mv:omit
 		local function applyFavoriteValue(favRawValue, favUnitLabel)
 			if favRawValue ~= nil then
 				favoriteCurrentValue = math.max(0, math.floor(tonumber(favRawValue) or favoriteCurrentValue))
@@ -14690,7 +14690,7 @@ end
 			saeApi.Shield("speed", false)
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function startSpeedBoost()
 			if connection then
 				return
@@ -15785,7 +15785,7 @@ end
 		local flag4 = false
 		local healConnections = {}
 
-		--!mv:vm skid
+		--!mv:omit
 		local function disconnectHealConnections()
 			for _, healConnection in ipairs(healConnections) do
 				pcall(function()
@@ -15796,7 +15796,7 @@ end
 			table.clear(healConnections)
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function healHumanoid(humanoid7)
 			if flag4 and humanoid7.Parent and humanoid7.Health > 0 and humanoid7.Health < humanoid7.MaxHealth then
 				pcall(function()
@@ -15805,7 +15805,7 @@ end
 			end
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function watchHealCharacter(character6)
 			disconnectHealConnections()
 			if not flag4 or not character6 then
@@ -17738,7 +17738,7 @@ do
 			return trailRecords
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function autoBuyTrailWorker(backoffArg)
 			if not espModule.ReadToggle(autoBuyTrailToggle, false) then
 				return false
@@ -17779,7 +17779,7 @@ do
 		progressApi.AddWorker(autoBuyTrailWorker)
 		local autoUpgradeBaseToggle = nil
 
-		--!mv:vm skid
+		--!mv:omit
 		local function autoUpgradeBaseWorker()
 			if not espModule.ReadToggle(autoUpgradeBaseToggle, false) then
 				return false
@@ -17831,7 +17831,7 @@ do
 		progressApi.AddWorker(autoUpgradeBaseWorker)
 		local autoUpgradeTreadmillToggle = nil
 
-		--!mv:vm skid
+		--!mv:omit
 		local function autoUpgradeTreadmillWorker()
 			if not espModule.ReadToggle(autoUpgradeTreadmillToggle, false) then
 				return false
@@ -17879,7 +17879,7 @@ do
 		local claimElapsed = 15
 		local now = os.clock()
 
-		--!mv:vm skid
+		--!mv:omit
 		local function autoClaimWorker()
 			if not espModule.ReadToggle(autoClaimToggle, false) then
 				return false
@@ -17948,7 +17948,7 @@ do
 	local GuiService2 = game:GetService("GuiService")
 
 	do
-		--!mv:vm skid
+		--!mv:omit
 		local function getQueueOnTeleport()
 			if false then
 				return queue_on_teleport
@@ -18033,7 +18033,7 @@ do
 			end)
 		end)
 
-		--!mv:vm skid
+		--!mv:omit
 		local function fetchServerList(sortMode)
 			local str3 = tostring(game.JobId or "")
 			local serverList = {}
@@ -18081,7 +18081,7 @@ do
 			return serverList, true
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function serverHop(hopMode)
 			local hopServers
 
@@ -18240,7 +18240,7 @@ do
 			return match:match("%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x") or match
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function readJobId()
 			local inputValue = str
 			local result = str
@@ -18310,7 +18310,7 @@ do
 			str = normalizeJobId(jobIdToWrite)
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function rejoinServer(rejoinFailTitle)
 			setTeleportBusy(true)
 			pcall(AutoLoadBeforeTeleport)
@@ -18430,7 +18430,7 @@ do
 
 		rejoinState.Option = serverSection:CreateToggle({ Name = "Auto Rejoin When Disconnect", Default = true })
 
-		--!mv:vm skid
+		--!mv:omit
 		local function handleDisconnectRejoin(disconnectMessage)
 			if rejoinState.Fired or rejoinState.Option == nil or not saeApi.Toggle(rejoinState.Option, false) or isTeleportBusy() then
 				return
@@ -18617,7 +18617,7 @@ do
 			end)
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function stripEffects(effectInstance)
 			if not flag5 or not effectInstance.Parent then
 				return
@@ -18779,7 +18779,7 @@ do
 			end
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function disableOptimizer()
 			if not flag5 then
 				return
@@ -18804,7 +18804,7 @@ do
 			table.clear(revertRecords)
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function enableOptimizer()
 			if flag5 then
 				return
@@ -20287,7 +20287,7 @@ do
 		return total
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function rarityChoices()
 		local numbers, names = {}, {}
 		local directory = eggDirectory()
@@ -20360,7 +20360,7 @@ do
 		return tostring(assetId or "Unknown egg"), rarityNumber, rarityName
 	end
 
-	--!mv:vm skid
+	--!mv:omit
 	local function fieldRecords()
 		local eggState = tbl and tbl.EggState
 		if type(eggState) ~= "table" or type(eggState.ReadFieldEggs) ~= "function" then
@@ -20435,7 +20435,7 @@ do
 
 			local lastRefresh = 0
 
-			--!mv:vm skid
+			--!mv:omit
 			local function refreshHome(force)
 				local now = os.clock()
 				if force ~= true and now - lastRefresh < 2 then return end
@@ -20544,25 +20544,25 @@ do
 			end)
 			local selectedShopTarget = eventOffers[1] or "MutationToken"
 
-			--!mv:vm skid
+			--!mv:omit
 			local function racePhase()
 				local track = workspace:FindFirstChild("RaceTrack")
 				return track and track:GetAttribute("RacePhase") or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function raceLive()
 				if localPlayer:GetAttribute("RaceId") ~= nil then return true end
 				if racePhase() ~= nil then return true end
 				return workspace:GetAttribute("RaceRallyRunning") == true
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function raceJoined()
 				return localPlayer:GetAttribute("RaceId") ~= nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function raceStage()
 				local phase = racePhase()
 				if raceJoined() then return "Racing" end
