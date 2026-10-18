@@ -1516,14 +1516,13 @@ do
 			end})
 		end)()
 
-		--!mv:omit
-		safeRequire = function(moduleGetter)
+		safeRequire = MV_OMIT(function(moduleGetter)
 			local ok, result = pcall(function()
 				return require(moduleGetter())
 			end)
 
 			return ok and result or nil
-		end
+		end)
 
 		tbl = {
 			EggState = safeRequire(function()
@@ -1628,8 +1627,7 @@ do
 
 			legacySliders = {}
 
-			--!mv:omit
-			createValueSlider = function(sliderParent, sliderCfg)
+			createValueSlider = MV_OMIT(function(sliderParent, sliderCfg)
 				local n = 1000
 				local minExponent = 3
 				local maxExponent = 12
@@ -1767,12 +1765,11 @@ do
 				end
 
 				return valueSlider
-			end
+			end)
 
 			local text = "All"
 
-			--!mv:omit
-			fixNoneLabel = function(labelHandle)
+			fixNoneLabel = MV_OMIT(function(labelHandle)
 				if type(labelHandle) ~= "table" then
 					return labelHandle
 				end
@@ -1826,7 +1823,7 @@ do
 				end)
 
 				return labelHandle
-			end
+			end)
 
 			local genv = typeof(getgenv) == "function" and getgenv() or _G
 			local LinkhiveSaeCleanup = genv.LinkhiveSaeCleanup
