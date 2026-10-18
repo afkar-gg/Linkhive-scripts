@@ -59,13 +59,14 @@ end
 -- Constants
 -- ============================================================================
 local HUB_NAME = "Linkhive"
-local HUB_VERSION = "1.0.0"
+local HUB_VERSION = "1.0.0" -- agents, do not change 
 local CONFIG_DIR = "Linkhive/ClimbForAnimals/"
 local CONFIG_FILE = CONFIG_DIR .. "Config.json"
 
 local AIRFLOW_URL = "https://raw.githubusercontent.com/PookiePepelsss/Airflow-UI/refs/heads/main/Source.luau"
 local AIRFLOW_CACHE = "Linkhive_Airflow_CFA.luau"
 local AIRFLOW_ICON = "rbxassetid://95796400321273"
+local AFKAR_AVATAR = "rbxassetid://77873955243924"
 
 local LH_UI_BASE = "https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/"
 local LH_UI_CACHE_PREFIX = "Linkhive_CFA_"
@@ -161,6 +162,34 @@ local function formatNumber(n)
 	if idx == 1 then return tostring(math.floor(n)) end
 	return string.format("%.2f%s", n, units[idx - 1])
 end
+
+local function countKeys(t)
+	local n = 0
+	if type(t) == "table" then
+		for _ in pairs(t) do n += 1 end
+	end
+	return n
+end
+
+local function formatClock(secs)
+	secs = math.floor(secs or 0)
+	local h = math.floor(secs / 3600)
+	local m = math.floor((secs % 3600) / 60)
+	local s = secs % 60
+	if h > 0 then return string.format("%d:%02d:%02d", h, m, s) end
+	return string.format("%02d:%02d", m, s)
+end
+
+local function greetingForHour(hour)
+	if hour < 12 then return "Good morning" end
+	if hour < 18 then return "Good afternoon" end
+	return "Good evening"
+end
+
+local currentFps = 60
+RunService.RenderStepped:Connect(function(dt)
+	currentFps = math.floor(1 / math.max(dt, 0.001))
+end)
 
 -- ============================================================================
 -- Config store
@@ -601,39 +630,69 @@ local function logError(where, err)
 	Stats.lastError = where .. ": " .. tostring(err)
 end
 
--- Fire the steal prompt while glued to the egg so the character cannot fall
--- out of the 8 stud activation radius before the engine replicates the trigger.
+local function smoothMove(destPos, stepDist)
+	local c = character()
+	local rp = c and c:FindFirstChild("HumanoidRootPart")
+	if not c or not rp then return false end
+	local start = rp.Position
+	local dist = (destPos - start).Magnitude
+	local stepSize = stepDist or 25
+	local steps = math.clamp(math.ceil(dist / stepSize), 1, 35)
+	for i = 1, steps do
+		local target = start:Lerp(destPos, i / steps)
+		pcall(function()
+			c:PivotTo(CFrame.new(target))
+			rp.AssemblyLinearVelocity = Vector3.zero
+		end)
+		task.wait(0.03)
+	end
+	pcall(function()
+		c:PivotTo(CFrame.new(destPos))
+		rp.AssemblyLinearVelocity = Vector3.zero
+	end)
+	return true
+end
+
 --!mv:omit
 local function grabEgg(egg)
 	local prompt = egg.prompt
 	if not prompt or not prompt.Parent then return false, "prompt gone" end
 
 	local anchor = egg.anchor
-	local target = CFrame.new(anchor.WorldPosition + Vector3.new(0, 3, 0))
+	local targetPos = anchor.WorldPosition + Vector3.new(0, 1.2, 0)
 
-	teleport(target)
+	local tc = G.ctrl("TreadmillController")
+	if tc and tc.OnTreadmill then
+		pcall(function() tc:DeactivateTreadmill() end)
+		tc.OnTreadmill = false
+	end
+	if tc then tc.DisableActivation = true end
 
-	local glued = true
-	local conn = RunService.Heartbeat:Connect(function()
-		if glued then
-			local c = character()
-			if c then pcall(function() c:PivotTo(target) end) end
-		end
-	end)
-
-	pcall(function() prompt:InputHoldBegin() end)
-	task.wait(0.62)
-	pcall(function() prompt:InputHoldEnd() end)
-
-	if not carrying() then
-		pcall(function() fireproximityprompt(prompt) end)
+	local h = humanoid()
+	if h then
+		pcall(function()
+			h:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
+			h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+		end)
 	end
 
-	local t0 = now()
-	while now() - t0 < 1.4 and not carrying() do task.wait(0.05) end
+	smoothMove(targetPos, 28)
+	task.wait(0.12)
 
-	glued = false
-	pcall(function() conn:Disconnect() end)
+	pcall(function() fireproximityprompt(prompt) end)
+
+	local t0 = now()
+	while now() - t0 < 1.6 and not carrying() do
+		task.wait(0.05)
+	end
+
+	if h then
+		pcall(function()
+			h:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
+			h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
+		end)
+	end
+	if tc then tc.DisableActivation = false end
 
 	if carrying() then
 		Stats.steals += 1
@@ -647,25 +706,37 @@ end
 local function goToLobby()
 	local start = G.startCFrame
 	local base = start and start.Position or Vector3.new(2212.15, 73.3, -749.58)
-	return teleportTo(base + Vector3.new(0, 5, 0))
+	local lobbyPos = base + Vector3.new(0, 3, 0)
+	local cur = position()
+	if cur and (lobbyPos - cur).Magnitude > 30 then
+		smoothMove(lobbyPos, 35)
+	else
+		teleportTo(lobbyPos)
+	end
+	return true
 end
 
 --!mv:omit
 local function claimCarried()
 	if not carrying() then return false, "not carrying" end
 	goToLobby()
-	task.wait(0.2)
+	task.wait(0.25)
+
+	if not carrying() then
+		Stats.claims += 1
+		return true, { Status = true }
+	end
 
 	local ok, res = G.remote("EggSpawnService", "ClaimEgg")
 	if not ok then
 		local ok2, res2 = G.invoke("EggSpawnService", "ClaimEgg")
 		ok, res = ok2, res2
 	end
-	if not ok then return false, tostring(res) end
-	if type(res) == "table" and res.Status then
+	if not carrying() or (type(res) == "table" and res.Status) then
 		Stats.claims += 1
-		return true, res
+		return true, res or { Status = true }
 	end
+	if not ok then return false, tostring(res) end
 	return false, (type(res) == "table" and tostring(res.Reason)) or "rejected"
 end
 
@@ -1222,21 +1293,28 @@ local tabs = {}
 
 -- Declared at file scope so the live status loop can reach them after the
 -- `if win then ... end` block has closed.
-local statusLabel, diagLabel, petLabel, statsLabel
+local helloLabel, accountLabel, sessionLabel, statsHomeLabel, petLabel, statsLabel
 
 if win then
 	-- ---------------------------------------------------------------- Home --
 	local home = win:CreateTab({ Name = "Home" })
 	tabs.Home = home
 
-	tSection(home, "Account")
-	statusLabel = tLabel(home, { Name = "Status", Text = "Reading game data..." })
-	tLabel(home, { Name = "Place", Text = "Climb For Animals Eggs  |  " .. tostring(PLACE_ID) })
+	tSection(home, "Welcome")
+	helloLabel = tLabel(home, { Name = "Hello", Text = "Loading your profile..." })
+	accountLabel = tLabel(home, { Name = "Account", Text = "Reading account data..." })
+	sessionLabel = tLabel(home, { Name = "Session", Text = "Reading session data..." })
+
+	tSection(home, "Live Stats")
+	statsHomeLabel = tLabel(home, { Name = "Stats", Text = "Reading live state..." })
+	addButton(home, "Refresh stats", "Update stats snapshot", nil, function()
+		if statsHomeLabel then
+			setText(statsHomeLabel, ("steals %d | claims %d | equips %d | hatches %d"):format(Stats.steals, Stats.claims, Stats.equips, Stats.hatches))
+		end
+		notify("Stats", "Refreshed live stats", 2)
+	end)
 
 	tSection(home, "Quick actions")
-	addButton(home, "Claim everything", "Index, daily, group chest and offline cash", "Primary", function()
-		claimAll()
-	end)
 	addButton(home, "Teleport to base", "Jump to your plot", nil, function()
 		local base = ownBase()
 		local home_ = base and base:FindFirstChild("Home")
@@ -1248,21 +1326,6 @@ if win then
 	addButton(home, "Reset character", "Respawn if you get stuck", nil, function()
 		local h = humanoid()
 		if h then h.Health = 0 end
-	end)
-
-	tSection(home, "Diagnostics")
-	diagLabel = tLabel(home, { Name = "Diag", Text = "waiting" })
-	addButton(home, "Run self-check", "Verify the remote layer answers", nil, function()
-		local lines = {}
-		local okTread = G.remote("TreadmillService", "GetActiveTreadmills")
-		table.insert(lines, "treadmill rf: " .. (okTread and "ok" or "no reply"))
-		local okCash = G.remote("CashService", "GetCash")
-		table.insert(lines, "cash rf: " .. (okCash and "ok" or "no reply"))
-		local eggs = scanEggs()
-		table.insert(lines, "eggs visible: " .. #eggs)
-		table.insert(lines, "carrying: " .. tostring(carrying() ~= nil))
-		setText(diagLabel, table.concat(lines, "   "))
-		notify("Self-check", table.concat(lines, " | "), 6)
 	end)
 
 	-- ---------------------------------------------------------------- Farm --
@@ -1310,29 +1373,6 @@ if win then
 	addButton(farm, "Hatch once", "Single pass over your inventory", nil, function() hatchOwned() end)
 	addButton(farm, "Place once", "Single pass over your inventory", nil, function() placeEggs() end)
 
-	-- ----------------------------------------------------------- Treadmill --
-	local treadmill = win:CreateTab({ Name = "Treadmill" })
-	tabs.Treadmill = treadmill
-
-	tSection(treadmill, "Treadmill")
-	addToggle(treadmill, "Treadmill", "Auto treadmill", "Re-arm the treadmill session on your plot", false, function(on)
-		if on then
-			worker("treadmill", 12, treadmillTick)
-		else
-			stopWorker("treadmill")
-			G.remote("TreadmillService", "DeactivateTreadmill")
-		end
-	end)
-	addButton(treadmill, "Activate now", "One treadmill session", nil, function()
-		local ok = treadmillTick()
-		notify("Treadmill", ok and "Session started" or "No reply from server", 3)
-	end)
-	addButton(treadmill, "Upgrade treadmill", "Request the next treadmill level", nil, function()
-		local ok = G.remote("TreadmillService", "RequestToUpgrade")
-		if not ok then ok = select(1, G.invoke("TreadmillService", "RequestToUpgrade")) end
-		notify("Treadmill", ok and "Upgrade requested" or "Upgrade rejected", 3)
-	end)
-
 	-- ---------------------------------------------------------------- Pets --
 	local pets = win:CreateTab({ Name = "Pets" })
 	tabs.Pets = pets
@@ -1341,25 +1381,9 @@ if win then
 	addToggle(pets, "Loadout", "Auto equip best", "Fill every animal slot with your highest earners", false, function(on)
 		if on then worker("pets", 4, equipBest) else stopWorker("pets") end
 	end)
-	addButton(pets, "Equip best now", "Sort by cash per second x variant x scale", "Primary", function()
-		local ok, n = equipBest()
-		if not ok then notify("Pets", tostring(n), 3) end
-	end)
-	addButton(pets, "Sell duplicates", "Sell extra copies of animals you already own", nil, function()
-		local n = sellDuplicates()
-		if n == 0 then notify("Pets", "Nothing to sell", 3) end
-	end)
 
 	tSection(pets, "Inventory")
 	petLabel = tLabel(pets, { Name = "Pets", Text = "..." })
-	addButton(pets, "Refresh list", "Read the current inventory", nil, function()
-		local list = inventoryAnimals()
-		local parts = {}
-		for i = 1, math.min(#list, 5) do
-			table.insert(parts, ("%s (%s)"):format(list[i].name, formatNumber(list[i].score)))
-		end
-		setText(petLabel, table.concat(parts, ", "))
-	end)
 
 	-- -------------------------------------------------------------- Player --
 	local player = win:CreateTab({ Name = "Player" })
@@ -1393,22 +1417,38 @@ if win then
 		if on then worker("rebirth", 15, autoRebirth) else stopWorker("rebirth") end
 	end)
 
-	-- ------------------------------------------------------------ Progress --
-	local progress = win:CreateTab({ Name = "Progress" })
-	tabs.Progress = progress
+	-- --------------------------------------------------------- Progression --
+	local progression = win:CreateTab({ Name = "Progression" })
+	tabs.Progression = progression
 
-	tSection(progress, "Free rewards")
-	addToggle(progress, "Free rewards", "Auto claim", "Poll index, daily, group chest and offline cash", false, function(on)
+	tSection(progression, "Treadmill")
+	addToggle(progression, "Treadmill", "Auto treadmill", "Re-arm the treadmill session on your plot", false, function(on)
+		if on then
+			worker("treadmill", 12, treadmillTick)
+		else
+			stopWorker("treadmill")
+			G.remote("TreadmillService", "DeactivateTreadmill")
+		end
+	end)
+	addToggle(progression, "Treadmill", "Auto upgrade treadmill", "Automatically buy treadmill upgrades when affordable", false, function(on)
+		if on then
+			worker("upgradeTreadmill", 5, function()
+				local ok = G.remote("TreadmillService", "RequestToUpgrade")
+				if not ok then G.invoke("TreadmillService", "RequestToUpgrade") end
+			end)
+		else
+			stopWorker("upgradeTreadmill")
+		end
+	end)
+
+	tSection(progression, "Free rewards")
+	addToggle(progression, "Free rewards", "Auto claim", "Poll index, daily, group chest and offline cash", false, function(on)
 		if on then worker("claims", 30, claimAll) else stopWorker("claims") end
 	end)
-	addButton(progress, "Claim all now", "One pass over every claimable", "Primary", function()
-		local ok = claimAll()
-		if not ok then notify("Claims", "Nothing to claim", 3) end
-	end)
 
-	tSection(progress, "Stats")
-	statsLabel = tLabel(progress, { Name = "Stats", Text = "..." })
-	addButton(progress, "Refresh stats", "Snapshot the session counters", nil, function()
+	tSection(progression, "Stats")
+	statsLabel = tLabel(progression, { Name = "Stats", Text = "..." })
+	addButton(progression, "Refresh stats", "Snapshot the session counters", nil, function()
 		local text = ("steals %d | claims %d | equips %d | hatches %d"):format(Stats.steals, Stats.claims, Stats.equips, Stats.hatches)
 		setText(statsLabel, text)
 	end)
@@ -1480,10 +1520,29 @@ if win then
 	local developer = win:CreateTab({ Name = "Developer" })
 	tabs.Developer = developer
 
-	tSection(developer, "Credits")
-	tParagraph(developer, { Name = "Linkhive", Content = "Interface, theme and overlay stack.\nAirflow-UI shell by PookiePepelsss." })
-	tParagraph(developer, { Name = "Game research", Content = "Knit service surface, stamina model, treadmill sessions and egg pipeline mapped from the live client." })
-	tParagraph(developer, { Name = "Build", Content = ("Linkhive %s\nPlace %d"):format(HUB_VERSION, PLACE_ID) })
+	tSection(developer, "Team")
+	tParagraph(developer, { Name = "Who builds Linkhive", Content = "The developers behind Linkhive and its Climb For Animals Eggs automation suite." })
+	tButton(developer, {
+		Name = "Linkhive.lol",
+		Description = "Lead Developer",
+		Icon = AIRFLOW_ICON,
+		IconSize = 32,
+		UntintIcon = true,
+		Callback = function()
+			notify("Linkhive.lol", "Lead Developer", 4)
+		end,
+	})
+	tButton(developer, {
+		Name = "afkar.lol",
+		Description = "Developer",
+		Icon = AFKAR_AVATAR,
+		IconSize = 32,
+		UntintIcon = true,
+		Callback = function()
+			notify("afkar.lol", "Developer", 4)
+		end,
+	})
+	tParagraph(developer, { Name = "Credits", Content = "Interface built on Airflow-UI by PookiePepelsss." })
 	addButton(developer, "Copy Discord", "discord.gg/Linkhive", nil, function()
 		pcall(function() setclipboard("discord.gg/Linkhive") end)
 		notify("Developer", "Copied", 2)
@@ -1591,22 +1650,44 @@ task.spawn(function()
 	task.spawn(function()
 		while true do
 			local dc = G.ctrl("DataController")
-			local sc = G.ctrl("StaminaController")
-			if dc and statusLabel then
-				local text = ("%s  |  $%s  |  speed %s  |  stamina %s/%s  |  zone %s"):format(
-					LocalPlayer.Name,
+			local rawName = LocalPlayer and (LocalPlayer.DisplayName or LocalPlayer.Name) or "friend"
+			local hour = tonumber(os.date("%H")) or 12
+
+			if helloLabel then
+				setText(helloLabel, string.format("%s, %s. Welcome back to Linkhive.", greetingForHour(hour), rawName))
+			end
+
+			if accountLabel and dc then
+				local list = inventoryAnimals()
+				local placed = dc:GetValue("PlacedEggs")
+				local placedCount = (type(placed) == "table" and countKeys(placed)) or 0
+				setText(accountLabel, string.format("Cash: $%s   |   Speed: %s   |   Animals owned: %d   |   Placed eggs: %d",
 					formatNumber(dc:GetValue("Cash")),
 					formatNumber(dc:GetValue("Speed")),
-					sc and formatNumber(sc.Stamina) or "?",
-					sc and formatNumber(sc.GetMaxStamina and sc:GetMaxStamina() or 0) or "?",
-					tostring((G.ctrl("ZoneController") or {}).Zone or "?")
-				)
-				setText(statusLabel, text)
+					#list,
+					placedCount
+				))
 			end
+
+			if sessionLabel then
+				setText(sessionLabel, string.format("Players in this server: %d   |   Frame rate: %d fps   |   Server uptime: %s",
+					#Players:GetPlayers(),
+					currentFps,
+					formatClock(workspace.DistributedGameTime)
+				))
+			end
+
+			if statsHomeLabel then
+				setText(statsHomeLabel, string.format("Steals: %d   |   Claims: %d   |   Equips: %d   |   Hatches: %d",
+					Stats.steals, Stats.claims, Stats.equips, Stats.hatches
+				))
+			end
+
 			if petLabel then
 				local list = inventoryAnimals()
 				setText(petLabel, ("%d animal(s) owned"):format(#list))
 			end
+
 			if pillLabel then
 				pcall(function()
 					pillLabel.Text = ("steals %d  claims %d  equips %d"):format(Stats.steals, Stats.claims, Stats.equips)
