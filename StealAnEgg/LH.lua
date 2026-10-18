@@ -424,6 +424,7 @@ do
 	local UI_BUILD_DELAY = 0.01
 	local UI_BUILD_BUDGET = 0.014
 	local uiBuildFrame = os.clock()
+	--!mv:omit
 	local function uiBuildYield()
 		if os.clock() - uiBuildFrame < UI_BUILD_BUDGET then return end
 		task.wait()
@@ -490,6 +491,7 @@ do
 		return nil
 	end)
 
+	--!mv:omit
 	function Section:CreateToggle(cfg)
 		local key = pathKey(self, cfg.Name)
 		local value = cfg.Default == true
@@ -522,7 +524,7 @@ do
 			end)
 		end
 
-		queueAf(self, function()
+		queueAf(self, MV_OMIT(function()
 			if not self.afTab then return end
 			local af = self.afTab:CreateToggle({
 				Name = cfg.Name,
@@ -542,7 +544,7 @@ do
 			h._af = af
 			pcall(function() af:Set(value, true) end)
 			if h._applyVis then h._applyVis() end
-		end)
+		end))
 
 		h.Set = function(_, v, fire)
 			v = v == true
@@ -564,9 +566,10 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateButton(cfg)
 		local h = {Name = cfg.Name, Kind = "Button"}
-		queueAf(self, function()
+		queueAf(self, MV_OMIT(function()
 			if not self.afTab then return end
 			local af = self.afTab:CreateButton({
 				Name = cfg.Name,
@@ -631,7 +634,7 @@ do
 			end
 			if h._btnText then pcall(function() af:SetText(tostring(h._btnText)) end) end
 			if h._applyVis then h._applyVis() end
-		end)
+		end))
 		function h.SetText(_, t)
 			h._btnText = t
 			if h._af then pcall(function() h._af:SetText(tostring(t)) end) end
@@ -641,28 +644,30 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateText(cfg)
 		local text = tostring(cfg.Text or "")
 		local h = {Name = cfg.Name, Kind = "Text"}
-		queueAf(self, function()
+		queueAf(self, MV_OMIT(function()
 			if not self.afTab then return end
 			local af = self.afTab:CreateParagraph({ Title = tostring(cfg.Name or ""), Content = text })
 			h._af = af
 			pcall(function() af:Set(text) end)
 			if h._applyVis then h._applyVis() end
-		end)
+		end))
 		function h.Set(_, t) text = tostring(t); if h._af then pcall(function() h._af:Set(text) end) end end
 		function h.Get() return text end
 		register(self, cfg, h, "Text")
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateLabel(cfg)
 		if cfg.Update == nil then
 			return self:CreateText({Name = cfg.Name, Text = cfg.Text})
 		end
 		local h = {Name = cfg.Name, Kind = "Text"}
-		queueAf(self, function()
+		queueAf(self, MV_OMIT(function()
 			if not self.afTab then return end
 			local af = self.afTab:CreateLabel({
 				Text = tostring(cfg.Text or ""),
@@ -671,13 +676,14 @@ do
 			})
 			h._af = af
 			if h._applyVis then h._applyVis() end
-		end)
+		end))
 		function h.Set(_, t) if h._af then pcall(function() h._af:Set(tostring(t)) end) end end
 		function h.Get() return cfg.Text end
 		register(self, cfg, h, "Text")
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateSlider(cfg)
 		local key = pathKey(self, cfg.Name)
 		local minV, maxV = tonumber(cfg.Min) or 0, tonumber(cfg.Max) or 100
@@ -688,7 +694,7 @@ do
 		local subs = newSignalList()
 		local h = {Name = cfg.Name, Kind = "Slider"}
 
-		queueAf(self, function()
+		queueAf(self, MV_OMIT(function()
 			if not self.afTab then return end
 			local af = self.afTab:CreateSlider({
 				Name = cfg.Name, Desc = afNote(cfg),
@@ -706,7 +712,7 @@ do
 			h._af = af
 			pcall(function() af:Set(value, true) end)
 			if h._applyVis then h._applyVis() end
-		end)
+		end))
 
 		h.Set = function(_, v, fire)
 			v = tonumber(v) or value
@@ -727,6 +733,7 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateDropdown(cfg)
 		local key = pathKey(self, cfg.Name)
 		local options = cfg.Options or {}
@@ -736,7 +743,7 @@ do
 		local subs = newSignalList()
 		local h = {Name = cfg.Name, Kind = "Dropdown"}
 
-		queueAf(self, function()
+		queueAf(self, MV_OMIT(function()
 			if not self.afTab then return end
 			local af = self.afTab:CreateDropdown({
 				Name = cfg.Name, Desc = afNote(cfg), Options = options,
@@ -751,7 +758,7 @@ do
 			h._af = af
 			if value ~= nil then pcall(function() af:Set(value, true) end) end
 			if h._applyVis then h._applyVis() end
-		end)
+		end))
 
 		h.Set = function(_, v, fire)
 			if v == nil or v == value then return end
@@ -777,6 +784,7 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateMultiDropdown(cfg)
 		local key = pathKey(self, cfg.Name)
 		local options = cfg.Options or {}
@@ -799,7 +807,7 @@ do
 		--!mv:omit
 		local function asList(t) local l = {}; for k in pairs(t or {}) do l[#l + 1] = k end; return l end
 
-		queueAf(self, function()
+		queueAf(self, MV_OMIT(function()
 			if not self.afTab then return end
 			local af = self.afTab:CreateDropdown({
 				Name = cfg.Name, Desc = afNote(cfg), Options = options,
@@ -817,7 +825,7 @@ do
 			local init = asList(selected)
 			if #init > 0 then pcall(function() af:Set(init, true) end) end
 			if h._applyVis then h._applyVis() end
-		end)
+		end))
 
 		function h.Get() return copy() end
 		function h.GetValue() return copy() end
@@ -840,13 +848,14 @@ do
 		return h
 	end
 
+	--!mv:omit
 	function Section:CreateInput(cfg)
 		local key = pathKey(self, cfg.Name)
 		local value = cfg.Default and tostring(cfg.Default) or ""
 		if type(store[key]) == "string" then value = store[key] end
 		local h = {Name = cfg.Name, Kind = "Input"}
 
-		queueAf(self, function()
+		queueAf(self, MV_OMIT(function()
 			if not self.afTab then return end
 			local af = self.afTab:CreateInput({
 				Name = cfg.Name, Desc = afNote(cfg),
@@ -858,7 +867,7 @@ do
 			h._af = af
 			pcall(function() af:Set(value, true) end)
 			if h._applyVis then h._applyVis() end
-		end)
+		end))
 
 		function h.Get() return value end
 		function h.GetValue() return value end
@@ -878,6 +887,7 @@ do
 		if FORCE_SECTIONS_OPEN then return true end
 		return cfg.Expanded ~= false
 	end
+	--!mv:omit
 	function Section:_afSetOpen(open)
 		self._afOpen = open ~= false
 		for _, el in ipairs(self._afElements or {}) do
@@ -888,6 +898,7 @@ do
 			pcall(function() self._afHeading:Set(mark .. tostring(self.name)) end)
 		end
 	end
+	--!mv:omit
 	function Section:_afBuild(onStep)
 		if self._afBuilt then return end
 		self._afBuilt = true
@@ -913,6 +924,7 @@ do
 	end
 	local Tab = {}
 	Tab.__index = Tab
+	--!mv:omit
 	function Tab:CreateSection(cfg)
 		local target = self
 		local sec = setmetatable({
@@ -1189,8 +1201,11 @@ do
 
 	local Win = {}
 	Win.__index = Win
+	--!mv:omit
 	function Win:GetDefaultTab() return self.defaultTab end
+	--!mv:omit
 	function Win:CreateTab(cfg) return self.main:AddTab(cfg.Name) end
+	--!mv:omit
 	function Win:CreateState(cfg)
 		local key = "State>" .. tostring(cfg.Name)
 		local value = cfg.Default == true
@@ -1207,9 +1222,12 @@ do
 		lib.states[cfg.Name] = st
 		return st
 	end
+	--!mv:omit
 	function Win:GetState(name) return lib.states[name] end
+	--!mv:omit
 	function Win:CreateExclusiveGroup(cfg) return {members = {}, max = cfg.MaxActive or 1, Name = cfg.Name} end
 
+	--!mv:omit
 	function lib:CreateWindow(cfg)
 		local main = makeMainWindow({name = "main", w = 640, h = 480})
 		lib.mainWindow = main
@@ -1314,6 +1332,7 @@ do
 		end)
 	end
 
+	--!mv:omit
 	function lib:Finalize(cfg)
 		local main = lib.mainWindow
 		buildConfigTab()
@@ -1342,6 +1361,7 @@ do
 			end
 		end
 
+		--!mv:omit
 		local function stepYield()
 			uiBuildYield()
 		end
@@ -1496,6 +1516,7 @@ do
 			end})
 		end)()
 
+		--!mv:omit
 		safeRequire = function(moduleGetter)
 			local ok, result = pcall(function()
 				return require(moduleGetter())
@@ -1607,6 +1628,7 @@ do
 
 			legacySliders = {}
 
+			--!mv:omit
 			createValueSlider = function(sliderParent, sliderCfg)
 				local n = 1000
 				local minExponent = 3
@@ -1749,6 +1771,7 @@ do
 
 			local text = "All"
 
+			--!mv:omit
 			fixNoneLabel = function(labelHandle)
 				if type(labelHandle) ~= "table" then
 					return labelHandle
@@ -15405,6 +15428,7 @@ end
 			ragdollHumanoidConnections[#ragdollHumanoidConnections + 1] = connection3
 		end
 
+		--!mv:omit
 		local function clampRagdollVelocity()
 			if not ragdollCharacter or not humanoid then
 				return
@@ -15436,6 +15460,7 @@ end
 			end
 		end
 
+		--!mv:omit
 		local function clearClientRagdoll()
 			if type(ragdollModule) ~= "table" then
 				return
@@ -15450,6 +15475,7 @@ end
 			end
 		end
 
+		--!mv:omit
 		local function destroyRagdollJoints()
 			if not ragdollCharacter or not ragdollCharacter.Parent then
 				return
@@ -15464,6 +15490,7 @@ end
 			end
 		end
 
+		--!mv:omit
 		local function reenableJoints()
 			if not ragdollCharacter or not ragdollCharacter.Parent then
 				return
@@ -15482,6 +15509,7 @@ end
 			end
 		end
 
+		--!mv:omit
 		local function reenableControls()
 			local controls = getPlayerControls()
 
@@ -15492,6 +15520,7 @@ end
 			end
 		end
 
+		--!mv:omit
 		local function restoreCameraSubject()
 			local currentCamera = workspace.CurrentCamera
 
@@ -15502,6 +15531,7 @@ end
 			end
 		end
 
+		--!mv:omit
 		local function restoreHumanoidState()
 			if not humanoid or not humanoid.Parent or humanoid.Health <= 0 then
 				return
@@ -15518,6 +15548,7 @@ end
 			end
 		end
 
+		--!mv:omit
 		local function isRagdolled()
 			if type(ragdollModule) == "table" and type(ragdollModule.IsRagdolled) == "function" then
 				local ok, result = pcall(ragdollModule.IsRagdolled, ragdollCharacter)
@@ -15532,6 +15563,7 @@ end
 
 		local ragdollGraceWindow = 21
 
+		--!mv:omit
 		local function isAntiGuardActive()
 			if saeApi.AntiGuard.Busy == true then
 				return true
@@ -15543,6 +15575,7 @@ end
 			return os.clock() - (tonumber(saeApi.AntiGuard.HitArmedAt) or 0) <= ragdollGraceWindow
 		end
 
+		--!mv:omit
 		local function isHumanoidRagdolled()
 			if not humanoid or not humanoid.Parent then
 				return false
@@ -15554,6 +15587,7 @@ end
 			return ragdollStates[humanoid:GetState()] == true
 		end
 
+		--!mv:omit
 		local function hasRagdollJoints()
 			if not ragdollCharacter or not ragdollCharacter.Parent then
 				return false
@@ -15576,6 +15610,7 @@ end
 			return false
 		end
 
+		--!mv:omit
 		local function runRagdollFixes()
 			clampRagdollVelocity()
 			clearClientRagdoll()
@@ -15586,6 +15621,7 @@ end
 			restoreCameraSubject()
 		end
 
+		--!mv:omit
 		local function markRagdollPending()
 			if not flag4 or isAntiGuardActive() then
 				return
@@ -15593,6 +15629,7 @@ end
 			ragdollSuppressUntil = os.clock() + antiRagdollGrace
 		end
 
+		--!mv:omit
 		local function syncRagdollCharacter()
 			local character = localPlayer.Character
 
@@ -15618,6 +15655,7 @@ end
 			end
 		end
 
+		--!mv:omit
 		local function ragdollHeartbeat()
 			if not flag4 then
 				return
@@ -19634,9 +19672,8 @@ do
 		end) then
 			disguise.BindName = nil
 			disguise.Link = RunService.RenderStepped:Connect(applyHiddenParts)
+			disguise.Beat = RunService.Heartbeat:Connect(applyHiddenParts)
 		end
-
-		disguise.Beat = RunService.Heartbeat:Connect(applyHiddenParts)
 
 		for _, copiedModel in ipairs(disguiseModels) do
 			local ok2, result2 = pcall(cloneModel, copiedModel, currentCamera)
