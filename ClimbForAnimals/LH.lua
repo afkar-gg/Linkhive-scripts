@@ -12,8 +12,8 @@
 	  EggHatchService      Hatch / CompleteHatch
 	  EggPlacementService  RequestToPlace
 	  TreadmillService     ActivateTreadmill / DeactivateTreadmill / RequestToUpgrade
-	  AnimalService        EquipAnimal / UnEquipAnimal
-	  AnimalSellService    Request
+	  AnimalLoadoutService Request("EquipBest")
+	  AnimalSellService    Request("SellList", keys)
 	  IndexService         ClaimAll
 	  DailyRewardsService  Claim
 	  GroupRewardService   ClaimReward
@@ -378,32 +378,19 @@ do
 		return knitPkg and knitPkg:FindFirstChild("knit")
 	end)()
 
-	G.eggConfig = (function()
-		local cfg = srcFolder and srcFolder:FindFirstChild("GameConfiguration")
-		local gameplay = cfg and cfg:FindFirstChild("Gameplay")
-		local mod = gameplay and gameplay:FindFirstChild("eggConfig")
-		if not mod then return nil end
-		local ok, t = pcall(require, mod)
+	local function requireAt(...)
+		local node = srcFolder
+		for _, name in ipairs({ ... }) do node = node and node:FindFirstChild(name) end
+		if not node then return nil end
+		local ok, t = pcall(require, node)
 		return ok and t or nil
-	end)()
+	end
 
-	G.animalConfig = (function()
-		local cfg = srcFolder and srcFolder:FindFirstChild("GameConfiguration")
-		local gameplay = cfg and cfg:FindFirstChild("Gameplay")
-		local mod = gameplay and gameplay:FindFirstChild("animalConfig")
-		if not mod then return nil end
-		local ok, t = pcall(require, mod)
-		return ok and t or nil
-	end)()
-
-	G.zoneConfig = (function()
-		local cfg = srcFolder and srcFolder:FindFirstChild("GameConfiguration")
-		local gameplay = cfg and cfg:FindFirstChild("Gameplay")
-		local mod = gameplay and gameplay:FindFirstChild("zoneConfig")
-		if not mod then return nil end
-		local ok, t = pcall(require, mod)
-		return ok and t or nil
-	end)()
+	G.eggConfig = requireAt("GameConfiguration", "Gameplay", "eggConfig")
+	G.animalConfig = requireAt("GameConfiguration", "Gameplay", "animalConfig")
+	G.zoneConfig = requireAt("GameConfiguration", "Gameplay", "zoneConfig")
+	G.sellConfig = requireAt("GameConfiguration", "Economy", "animalSellConfig")
+	G.earning = requireAt("utility", "earningCurve")
 
 	G.startCFrame = (function()
 		local assets = ReplicatedStorage:FindFirstChild("Assets")
@@ -523,6 +510,11 @@ local function carrying()
 	return LocalPlayer:GetAttribute("CarryingEgg")
 end
 
+local carryStartedAt = 0
+LocalPlayer:GetAttributeChangedSignal("CarryingEgg"):Connect(function()
+	if carrying() then carryStartedAt = now() end
+end)
+
 -- ============================================================================
 -- Static game data
 -- ============================================================================
@@ -533,7 +525,10 @@ local RARITY_ORDER = {
 
 local RARITY_NAMES = { "Any", "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Divine", "Eternal", "Celestial", "Radiant", "Royal", "Astral", "Eclipse" }
 
-local VARIANT_MULT = { Normal = 1, Golden = 1.15, Diamond = 1.25, Ruby = 1.3, Rainbow = 1.5 }
+local PICK_RARITIES = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Divine", "Eternal", "Celestial", "Radiant", "Royal", "Astral", "Eclipse" }
+local PET_RARITIES = { "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Divine", "Eternal", "Celestial", "Radiant", "Royal", "Astral", "Eclipse", "Exclusive" }
+local VARIANTS = { "Normal", "Golden", "Diamond", "Ruby", "Rainbow" }
+local MUTATIONS = { "None", "Lava", "Hacked", "Candy", "Festive" }
 
 local function rarityRank(name)
 	return RARITY_ORDER[tostring(name or "")] or 0
@@ -541,6 +536,77 @@ end
 
 local function minRarityRank()
 	return rarityRank(store["Dropdown>Farm>Steal>Min rarity"] or "Any")
+end
+
+-- A multi dropdown with nothing ticked means "no restriction".
+local function selection(key)
+	local picked = store[key]
+	if type(picked) ~= "table" or #picked == 0 then return nil end
+	local set = {}
+	for _, value in ipairs(picked) do set[value] = true end
+	return set
+end
+
+local function passes(set, value)
+	return set == nil or set[value] == true
+end
+
+-- "5K", "2.5m", "1e6" and plain numbers.
+local function parseAmount(text)
+	local raw = tostring(text or ""):gsub(",", "")
+	local number, suffix = raw:match("^%s*([%d%.eE%+%-]+)%s*(%a?)")
+	local value = tonumber(number)
+	if not value then return nil end
+	local scale = ({ K = 1e3, M = 1e6, B = 1e9, T = 1e12 })[suffix:upper()]
+	return value * (scale or 1)
+end
+
+local function eggDefs()
+	return G.eggConfig and G.eggConfig.Eggs or {}
+end
+
+local function sortedBiomes()
+	local seen, list = {}, {}
+	for _, def in pairs(eggDefs()) do
+		if def.Biome and not seen[def.Biome] then
+			seen[def.Biome] = true
+			table.insert(list, def.Biome)
+		end
+	end
+	local zones = G.zoneConfig or {}
+	table.sort(list, function(a, b)
+		local ha = zones[a] and zones[a].Height or math.huge
+		local hb = zones[b] and zones[b].Height or math.huge
+		if ha ~= hb then return ha < hb end
+		return a < b
+	end)
+	return list
+end
+
+local function sortedKeys(t)
+	local list = {}
+	for name in pairs(t or {}) do table.insert(list, name) end
+	table.sort(list)
+	return list
+end
+
+-- Rarity and biome of a pet come from the egg that hatches it.
+local petOrigin = {}
+for eggName, def in pairs(eggDefs()) do
+	local animal = def.Animal or eggName
+	if not petOrigin[animal] then petOrigin[animal] = def end
+end
+
+local function petRarity(name)
+	local origin = petOrigin[name]
+	local cfg = G.animalConfig and G.animalConfig[name]
+	return (origin and origin.Rarity) or (cfg and cfg.Rarity) or "Common"
+end
+
+local function incomeOf(animal, scale, variant, mutation)
+	if not G.earning then return 0 end
+	local ok, cps = pcall(G.earning.GetCashPerSecond, animal, scale, variant, mutation)
+	return ok and tonumber(cps) or 0
 end
 
 -- ============================================================================
@@ -574,8 +640,9 @@ local function scanEggs()
 							name = tostring(egg:GetAttribute("EggName") or egg.Name),
 							rarity = tostring(egg:GetAttribute("Rarity") or "Common"),
 							variant = tostring(egg:GetAttribute("Variant") or "Normal"),
-							mutation = egg:GetAttribute("Mutation"),
+							mutation = tostring(egg:GetAttribute("Mutation") or "None"),
 							weight = tonumber(egg:GetAttribute("WeightKg")) or 0,
+							scale = tonumber(egg:GetAttribute("AssetScale")) or 1,
 							position = pos,
 						})
 					end
@@ -587,26 +654,44 @@ local function scanEggs()
 end
 
 --!mv:omit
+local function eggIncome(egg)
+	if egg.income == nil then
+		local def = eggDefs()[egg.name]
+		egg.income = incomeOf(def and def.Animal or egg.name, egg.scale, egg.variant, egg.mutation ~= "None" and egg.mutation or nil)
+	end
+	return egg.income
+end
+
+--!mv:omit
 local function pickEgg(list)
 	local mode = store["Dropdown>Farm>Steal>Priority"] or "Rarity"
-	local biomeFilter = store["Dropdown>Farm>Steal>Biome"] or "All"
 	local needRank = minRarityRank()
+	local biomes = selection("Dropdown>Farm>Steal>Biomes")
+	local rarities = selection("Dropdown>Farm>Steal>Rarities")
+	local types = selection("Dropdown>Farm>Steal>Egg types")
+	local variants = selection("Dropdown>Farm>Steal>Variants")
+	local mutations = selection("Dropdown>Farm>Steal>Mutations")
+	local minWeight = parseAmount(store["Input>Farm>Steal>Min weight"]) or 0
+	local minIncome = parseAmount(store["Input>Farm>Steal>Min income/s"]) or 0
 	local here = position()
 
 	local best, bestScore = nil, -math.huge
 	for _, egg in ipairs(list) do
-		if biomeFilter == "All" or egg.biome == biomeFilter then
-			if rarityRank(egg.rarity) >= needRank then
-				local score
-				if mode == "Nearest" then
-					score = -(here and (egg.position - here).Magnitude or 0)
-				elseif mode == "Weight" then
-					score = egg.weight
-				else
-					score = rarityRank(egg.rarity) * 1e9 + egg.weight
-				end
-				if score > bestScore then best, bestScore = egg, score end
+		if passes(biomes, egg.biome) and passes(rarities, egg.rarity) and passes(types, egg.name)
+			and passes(variants, egg.variant) and passes(mutations, egg.mutation)
+			and rarityRank(egg.rarity) >= needRank and egg.weight >= minWeight
+			and (minIncome <= 0 or eggIncome(egg) >= minIncome) then
+			local score
+			if mode == "Nearest" then
+				score = -(here and (egg.position - here).Magnitude or 0)
+			elseif mode == "Weight" then
+				score = egg.weight
+			elseif mode == "Income" then
+				score = eggIncome(egg)
+			else
+				score = rarityRank(egg.rarity) * 1e9 + egg.weight
 			end
+			if score > bestScore then best, bestScore = egg, score end
 		end
 	end
 	return best
@@ -630,26 +715,34 @@ local function logError(where, err)
 	Stats.lastError = where .. ": " .. tostring(err)
 end
 
-local function smoothMove(destPos, stepDist)
+local MIN_CARRY_SECONDS = 1.1
+local DESCENT_SPEED = 250
+local failStreak = 0
+local claimBusy = false
+local climbScale = 1
+
+local function climbSpeed()
+	return math.clamp((tonumber(store["Slider>Farm>Steal>Climb speed"]) or 65) * climbScale, 20, 100)
+end
+
+--!mv:omit
+local function travel(dest, speed)
 	local c = character()
 	local rp = c and c:FindFirstChild("HumanoidRootPart")
-	if not c or not rp then return false end
-	local start = rp.Position
-	local dist = (destPos - start).Magnitude
-	local stepSize = stepDist or 25
-	local steps = math.clamp(math.ceil(dist / stepSize), 1, 35)
-	for i = 1, steps do
-		local target = start:Lerp(destPos, i / steps)
+	if not rp then return false end
+	local from = rp.Position
+	local distance = math.max((dest - from).Magnitude, 1)
+	local t0 = now()
+	local alpha = 0
+	while alpha < 1 do
+		alpha = math.min((now() - t0) * speed / distance, 1)
+		if not c.Parent then return false end
 		pcall(function()
-			c:PivotTo(CFrame.new(target))
+			c:PivotTo(CFrame.new(from:Lerp(dest, alpha)))
 			rp.AssemblyLinearVelocity = Vector3.zero
 		end)
-		task.wait(0.03)
+		RunService.Heartbeat:Wait()
 	end
-	pcall(function()
-		c:PivotTo(CFrame.new(destPos))
-		rp.AssemblyLinearVelocity = Vector3.zero
-	end)
 	return true
 end
 
@@ -658,9 +751,6 @@ local function grabEgg(egg)
 	local prompt = egg.prompt
 	if not prompt or not prompt.Parent then return false, "prompt gone" end
 
-	local anchor = egg.anchor
-	local targetPos = anchor.WorldPosition + Vector3.new(0, 1.2, 0)
-
 	local tc = G.ctrl("TreadmillController")
 	if tc and tc.OnTreadmill then
 		pcall(function() tc:DeactivateTreadmill() end)
@@ -668,111 +758,140 @@ local function grabEgg(egg)
 	end
 	if tc then tc.DisableActivation = true end
 
-	local h = humanoid()
-	if h then
-		pcall(function()
-			h:SetStateEnabled(Enum.HumanoidStateType.Freefall, false)
-			h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
-		end)
+	local grabbed, reason = false, "server did not register the grab"
+	if not travel(egg.anchor.WorldPosition + Vector3.new(0, 1.2, 0.5), climbSpeed()) then
+		reason = "no character"
+	else
+		task.wait(0.5)
+		if not prompt.Parent or not prompt.Enabled then
+			reason = "egg taken"
+		else
+			if typeof(fireproximityprompt) == "function" then
+				pcall(fireproximityprompt, prompt)
+			else
+				pcall(function()
+					prompt:InputHoldBegin()
+					task.wait(prompt.HoldDuration + 0.1)
+					prompt:InputHoldEnd()
+				end)
+			end
+			local t0 = now()
+			while now() - t0 < 1.5 and not carrying() do task.wait(0.03) end
+			grabbed = carrying() ~= nil
+		end
 	end
 
-	smoothMove(targetPos, 28)
-	task.wait(0.12)
-
-	pcall(function() fireproximityprompt(prompt) end)
-
-	local t0 = now()
-	while now() - t0 < 1.6 and not carrying() do
-		task.wait(0.05)
-	end
-
-	if h then
-		pcall(function()
-			h:SetStateEnabled(Enum.HumanoidStateType.Freefall, true)
-			h:SetStateEnabled(Enum.HumanoidStateType.FallingDown, true)
-		end)
-	end
 	if tc then tc.DisableActivation = false end
+	if not grabbed then return false, reason end
 
-	if carrying() then
-		Stats.steals += 1
-		Stats.lastStealAt = now()
-		return true, carrying()
-	end
-	return false, "server did not register the grab"
+	Stats.steals += 1
+	Stats.lastStealAt = now()
+	return true
 end
 
 --!mv:omit
 local function goToLobby()
 	local start = G.startCFrame
 	local base = start and start.Position or Vector3.new(2212.15, 73.3, -749.58)
-	local lobbyPos = base + Vector3.new(0, 3, 0)
-	local cur = position()
-	if cur and (lobbyPos - cur).Magnitude > 30 then
-		smoothMove(lobbyPos, 35)
-	else
-		teleportTo(lobbyPos)
-	end
-	return true
+	return travel(base + Vector3.new(0, 3, 0), DESCENT_SPEED)
 end
 
 --!mv:omit
 local function claimCarried()
+	if claimBusy then return false, "busy" end
 	if not carrying() then return false, "not carrying" end
-	goToLobby()
-	task.wait(0.25)
+	claimBusy = true
 
-	if not carrying() then
-		Stats.claims += 1
-		return true, { Status = true }
-	end
+	-- The game's own controller claims the instant the zone flips to Lobby, which is
+	-- too early for the server; hold it back until the carry has lasted long enough.
+	local controller = G.ctrl("EggCarryController")
+	if controller then controller.Claiming = true end
 
-	local ok, res = G.remote("EggSpawnService", "ClaimEgg")
-	if not ok then
-		local ok2, res2 = G.invoke("EggSpawnService", "ClaimEgg")
-		ok, res = ok2, res2
+	local claimed, res = false, nil
+	local ok, err = pcall(function()
+		goToLobby()
+		local spare = MIN_CARRY_SECONDS - (now() - carryStartedAt)
+		if spare > 0 then task.wait(spare) end
+		if not carrying() then
+			res = "egg dropped on the way"
+			return
+		end
+
+		local callOk, value = G.remote("EggSpawnService", "ClaimEgg")
+		if not callOk then callOk, value = G.invoke("EggSpawnService", "ClaimEgg") end
+		if callOk and type(value) == "table" and value.Status then
+			claimed, res = true, value
+		else
+			res = type(value) == "table" and tostring(value.Reason) or tostring(value)
+		end
+	end)
+	if controller then controller.Claiming = false end
+	claimBusy = false
+
+	if not ok then return false, err end
+	if claimed then Stats.claims += 1 end
+	return claimed, res
+end
+
+--!mv:omit
+local function respawn()
+	local h = humanoid()
+	if not h then return end
+	h.Health = 0
+	task.wait(1)
+	local t0 = now()
+	while now() - t0 < 12 do
+		local fresh = humanoid()
+		if fresh and fresh.Health > 0 and rootPart() then break end
+		task.wait(0.25)
 	end
-	if not carrying() or (type(res) == "table" and res.Status) then
-		Stats.claims += 1
-		return true, res or { Status = true }
-	end
-	if not ok then return false, tostring(res) end
-	return false, (type(res) == "table" and tostring(res.Reason)) or "rejected"
+	task.wait(1.5)
+end
+
+--!mv:omit
+local function reportClaim(res)
+	local name = type(res) == "table" and tostring(res.EggName or "egg") or "egg"
+	notify("Egg claimed", name, 3)
+	sendWebhook(("Claimed **%s**"):format(name))
 end
 
 --!mv:omit
 local function stealCycle()
+	if not rootPart() then return end
+
 	if carrying() then
 		local ok, res = claimCarried()
-		if ok then
-			local name = type(res) == "table" and tostring(res.EggName or "egg") or "egg"
-			notify("Egg claimed", name, 3)
-			sendWebhook(("Claimed **%s**"):format(name))
+		if ok then reportClaim(res) elseif res ~= "busy" then logError("claim", res) end
+		return
+	end
+
+	local egg = pickEgg(scanEggs())
+	if not egg then return end
+
+	local grabbed, reason = grabEgg(egg)
+	if not grabbed then
+		logError("steal", reason)
+		if reason ~= "server did not register the grab" then return end
+
+		-- The server silently refuses every grab after climbing too fast, until the next respawn.
+		failStreak += 1
+		if failStreak >= 3 and store["Toggle>Farm>Steal>Auto recover"] ~= false then
+			climbScale = math.max(climbScale * 0.75, 0.3)
+			notify("Steal", ("Grabs refused, respawning and slowing the climb to %d st/s"):format(climbSpeed()), 4)
+			failStreak = 0
+			respawn()
 		else
-			logError("claim", res)
+			task.wait(2)
 		end
 		return
 	end
-
-	local list = scanEggs()
-	if #list == 0 then return end
-
-	local egg = pickEgg(list)
-	if not egg then return end
-
-	local ok, res = grabEgg(egg)
-	if not ok then
-		logError("steal", res)
-		return
-	end
+	failStreak = 0
 
 	notify("Egg grabbed", egg.rarity .. " " .. egg.name, 2.5)
 	sendWebhook(("Grabbed **%s %s** (%s)"):format(egg.rarity, egg.name, egg.biome))
 
-	local claimed = claimCarried()
-	if claimed then
-		notify("Egg claimed", egg.name, 3)
-	end
+	local ok, res = claimCarried()
+	if ok then reportClaim(res) elseif res ~= "busy" then logError("claim", res) end
 end
 
 -- ============================================================================
@@ -862,91 +981,122 @@ end
 -- Feature: pets
 -- ============================================================================
 --!mv:omit
-local function petScore(name, data)
-	local cfg = G.animalConfig and G.animalConfig[name]
-	local cps = (type(cfg) == "table" and tonumber(cfg.CashPerSecond)) or 0
-	local variant = VARIANT_MULT[tostring(data.Variant or "Normal")] or 1
-	local scale = tonumber(data.AssetScale) or 1
-	return cps * variant * math.max(scale, 0.1)
-end
-
---!mv:omit
 local function inventoryAnimals()
 	local dc = G.ctrl("DataController")
-	if not dc then return {}, {} end
+	if not dc then return {} end
 	local inv = dc:GetValue("Inventory") or {}
 	local equipped = dc:GetValue("EquippedAnimals") or {}
 	local list = {}
 	for key, item in pairs(inv) do
 		if type(item) == "table" and item.Handler == "Animal" then
 			local data = item.CustomData or {}
+			local name = tostring(item.Name or key)
+			local variant = tostring(data.Variant or "Normal")
+			local mutation = data.Mutation and tostring(data.Mutation) or nil
+			local origin = petOrigin[name]
 			table.insert(list, {
 				key = key,
-				name = tostring(item.Name or key),
-				data = data,
-				score = petScore(tostring(item.Name or ""), data),
+				item = item,
+				name = name,
+				rarity = petRarity(name),
+				biome = origin and origin.Biome or "Unknown",
+				variant = variant,
+				mutation = mutation or "None",
+				gender = tostring(data.Gender or "Unknown"),
+				income = incomeOf(name, data.AssetScale, variant, mutation),
 				equipped = equipped[key] ~= nil,
 			})
 		end
 	end
-	table.sort(list, function(a, b) return a.score > b.score end)
-	return list, equipped
+	table.sort(list, function(a, b) return a.income > b.income end)
+	return list
 end
 
 --!mv:omit
 local function equipBest()
-	local dc = G.ctrl("DataController")
-	if not dc then return false, "no DataController" end
-	local maxAnimals = tonumber(dc:GetValue("MaxAnimals")) or 0
-	local list, equipped = inventoryAnimals()
-
-	local equippedCount = 0
-	for _ in pairs(equipped) do equippedCount += 1 end
-	if equippedCount >= maxAnimals then return false, "already full" end
-
-	local base = ownBase()
-	local home = base and base:FindFirstChild("Home")
-	local origin = home and home.Position or position() or Vector3.zero
-
-	local placed = 0
-	for _, entry in ipairs(list) do
-		if equippedCount + placed >= maxAnimals then break end
-		if not entry.equipped then
-			local offset = Vector3.new((placed % 4) * 4 - 6, 1, math.floor(placed / 4) * 4 - 4)
-			local ok = G.remote("AnimalService", "EquipAnimal", entry.key, CFrame.new(origin + offset))
-			if not ok then
-				ok = select(1, G.invoke("AnimalService", "EquipAnimal", entry.key, CFrame.new(origin + offset)))
-			end
-			if ok then
-				placed += 1
-				Stats.equips += 1
-			end
-			task.wait(0.2)
-		end
+	local ok, res = G.remote("AnimalLoadoutService", "Request", "EquipBest")
+	if not ok then ok, res = G.invoke("AnimalLoadoutService", "Request", "EquipBest") end
+	if ok and type(res) == "table" and res.Status then
+		Stats.equips += 1
+		return true
 	end
-	if placed > 0 then notify("Pets", ("Equipped %d animal(s)"):format(placed), 3) end
-	return placed > 0, placed
+	return false, type(res) == "table" and res.Reason or res
 end
 
 --!mv:omit
-local function sellDuplicates()
-	local list = inventoryAnimals()
-	local seen = {}
-	local sold = 0
-	for _, entry in ipairs(list) do
-		local baseName = entry.name
-		if not entry.equipped then
-			if seen[baseName] then
-				local ok = G.remote("AnimalSellService", "Request", entry.key)
-				if not ok then ok = select(1, G.invoke("AnimalSellService", "Request", entry.key)) end
-				if ok then sold += 1 end
-				task.wait(0.2)
-			else
-				seen[baseName] = true
-			end
+local function sellFilters()
+	return {
+		rarities = selection("Dropdown>Pets>Auto sell>Rarities"),
+		types = selection("Dropdown>Pets>Auto sell>Pet types"),
+		variants = selection("Dropdown>Pets>Auto sell>Variants"),
+		mutations = selection("Dropdown>Pets>Auto sell>Mutations"),
+		genders = selection("Dropdown>Pets>Auto sell>Genders"),
+		biomes = selection("Dropdown>Pets>Auto sell>Origin biomes"),
+		maxIncome = parseAmount(store["Input>Pets>Auto sell>Max income/s"]),
+		keep = math.max(math.floor(tonumber(store["Slider>Pets>Auto sell>Keep best per type"]) or 1), 0),
+	}
+end
+
+--!mv:omit
+local function sellable(item)
+	if not G.sellConfig then return true end
+	local ok, quote = pcall(G.sellConfig.GetQuote, item, LocalPlayer)
+	return ok and quote ~= nil
+end
+
+--!mv:omit
+local function sellCandidates()
+	local f = sellFilters()
+	if not (f.rarities or f.types or f.variants or f.mutations or f.genders or f.biomes or f.maxIncome) then
+		return {}, "pick at least one filter"
+	end
+
+	local candidates, seen = {}, {}
+	for _, pet in ipairs(inventoryAnimals()) do
+		seen[pet.name] = (seen[pet.name] or 0) + 1
+		if not pet.equipped and seen[pet.name] > f.keep
+			and passes(f.rarities, pet.rarity) and passes(f.types, pet.name)
+			and passes(f.variants, pet.variant) and passes(f.mutations, pet.mutation)
+			and passes(f.genders, pet.gender) and passes(f.biomes, pet.biome)
+			and (not f.maxIncome or pet.income < f.maxIncome)
+			and sellable(pet.item) then
+			table.insert(candidates, pet)
 		end
 	end
-	if sold > 0 then notify("Pets", ("Sold %d duplicate(s)"):format(sold), 3) end
+	return candidates
+end
+
+--!mv:omit
+local function sellMatching(dryRun)
+	local candidates, problem = sellCandidates()
+	if problem then
+		if dryRun then notify("Auto sell", problem, 3) end
+		return 0
+	end
+	if dryRun then
+		notify("Auto sell", ("%d pet(s) match your filters"):format(#candidates), 4)
+		return #candidates
+	end
+
+	local batchSize = G.sellConfig and G.sellConfig.MaxSellList or 200
+	local sold = 0
+	for first = 1, #candidates, batchSize do
+		local keys = {}
+		for i = first, math.min(first + batchSize - 1, #candidates) do
+			table.insert(keys, candidates[i].key)
+		end
+		local ok, res = G.remote("AnimalSellService", "Request", "SellList", keys)
+		if ok and type(res) == "table" and res.Status then
+			sold += #keys
+		else
+			logError("sell", type(res) == "table" and res.Reason or res)
+		end
+		task.wait(0.3)
+	end
+	if sold > 0 then
+		notify("Auto sell", ("Sold %d pet(s)"):format(sold), 3)
+		sendWebhook(("Sold %d pet(s)"):format(sold))
+	end
 	return sold
 end
 
@@ -1234,7 +1384,7 @@ local function addSlider(tab, sectionName, name, desc, min, max, step, default, 
 end
 
 --!mv:omit
-local function addDropdown(tab, sectionName, name, desc, options, default, callback)
+local function addDropdown(tab, sectionName, name, desc, options, default, callback, multi)
 	if not tab then return end
 	local key = "Dropdown>" .. tab.Name .. ">" .. sectionName .. ">" .. name
 	local value = store[key]
@@ -1243,6 +1393,8 @@ local function addDropdown(tab, sectionName, name, desc, options, default, callb
 		Name = name,
 		Desc = desc,
 		Options = options,
+		Multi = multi == true,
+		Placeholder = multi and "Any" or nil,
 		Default = value,
 		Callback = function(v)
 			store[key] = v
@@ -1321,7 +1473,7 @@ if win then
 		if home_ then teleportTo(home_.Position + Vector3.new(0, 5, 6)) end
 	end)
 	addButton(home, "Teleport to lobby", "Back to the climb start", nil, function()
-		goToLobby()
+		task.spawn(goToLobby)
 	end)
 	addButton(home, "Reset character", "Respawn if you get stuck", nil, function()
 		local h = humanoid()
@@ -1349,19 +1501,25 @@ if win then
 			stopWorker("claim")
 		end
 	end)
-	addDropdown(farm, "Steal", "Priority", "How the next egg is chosen", { "Rarity", "Weight", "Nearest" }, "Rarity")
+	addDropdown(farm, "Steal", "Priority", "How the next egg is chosen", { "Rarity", "Weight", "Income", "Nearest" }, "Rarity")
+	addToggle(farm, "Steal", "Auto recover", "Respawn and climb slower when the server keeps refusing grabs", true)
+	addSlider(farm, "Steal", "Climb speed", "Studs per second going up to the egg. Long climbs faster than ~80 make the server silently refuse grabs until you respawn", 30, 100, 5, 65, " st/s")
+
+	tSection(farm, "Steal filters")
 	addDropdown(farm, "Steal", "Min rarity", "Ignore eggs below this tier", RARITY_NAMES, "Any")
-	addDropdown(farm, "Steal", "Biome", "Restrict to a single biome", (function()
-		local list = { "All" }
+	addDropdown(farm, "Steal", "Rarities", "Only these rarities (none ticked = any)", PICK_RARITIES, {}, nil, true)
+	addDropdown(farm, "Steal", "Biomes", "Only eggs from these areas, lowest first", (function()
+		local list = sortedBiomes()
+		if #list > 0 then return list end
 		local root = spawnedEggsRoot()
-		if root then
-			for _, b in ipairs(root:GetChildren()) do
-				if #b:GetChildren() > 0 then table.insert(list, b.Name) end
-			end
-		end
-		table.sort(list)
+		for _, b in ipairs(root and root:GetChildren() or {}) do table.insert(list, b.Name) end
 		return list
-	end)(), "All")
+	end)(), {}, nil, true)
+	addDropdown(farm, "Steal", "Egg types", "Only these eggs (type to search)", sortedKeys(eggDefs()), {}, nil, true)
+	addDropdown(farm, "Steal", "Variants", "Only these variants", VARIANTS, {}, nil, true)
+	addDropdown(farm, "Steal", "Mutations", "Only these mutations (None = unmutated)", MUTATIONS, {}, nil, true)
+	addInput(farm, "Steal", "Min weight", "Skip eggs lighter than this many kg", "e.g. 50", "")
+	addInput(farm, "Steal", "Min income/s", "Skip eggs whose pet would earn less than this per second (5K, 2M ...)", "e.g. 5K", "")
 
 	tSection(farm, "Eggs")
 	addToggle(farm, "Eggs", "Auto hatch", "Hatch every egg in your inventory", false, function(on)
@@ -1379,8 +1537,24 @@ if win then
 
 	tSection(pets, "Loadout")
 	addToggle(pets, "Loadout", "Auto equip best", "Fill every animal slot with your highest earners", false, function(on)
-		if on then worker("pets", 4, equipBest) else stopWorker("pets") end
+		if on then worker("pets", 20, equipBest) else stopWorker("pets") end
 	end)
+	addButton(pets, "Equip best now", "Single pass", nil, function() task.spawn(equipBest) end)
+
+	tSection(pets, "Auto sell")
+	addToggle(pets, "Auto sell", "Auto sell pets", "Sell unequipped pets that match every filter below. Needs at least one filter", false, function(on)
+		if on then worker("sell", 8, sellMatching) else stopWorker("sell") end
+	end)
+	addDropdown(pets, "Auto sell", "Rarities", "Only these rarities (none ticked = any)", PET_RARITIES, {}, nil, true)
+	addDropdown(pets, "Auto sell", "Pet types", "Only these pets (type to search)", sortedKeys(G.animalConfig), {}, nil, true)
+	addDropdown(pets, "Auto sell", "Variants", "Only these variants", VARIANTS, {}, nil, true)
+	addDropdown(pets, "Auto sell", "Mutations", "Only these mutations (None = unmutated)", MUTATIONS, {}, nil, true)
+	addDropdown(pets, "Auto sell", "Genders", "Only these genders", { "Male", "Female" }, {}, nil, true)
+	addDropdown(pets, "Auto sell", "Origin biomes", "Only pets that hatch from these areas", sortedBiomes(), {}, nil, true)
+	addInput(pets, "Auto sell", "Max income/s", "Only pets earning less than this per second (5K, 2M ...)", "e.g. 5K", "")
+	addSlider(pets, "Auto sell", "Keep best per type", "Never sell the top N copies of each pet, equipped ones included", 0, 5, 1, 1, "")
+	addButton(pets, "Preview sell", "Count the pets that match right now", nil, function() task.spawn(sellMatching, true) end)
+	addButton(pets, "Sell matching now", "One pass with the filters above", "Danger", function() task.spawn(sellMatching) end)
 
 	tSection(pets, "Inventory")
 	petLabel = tLabel(pets, { Name = "Pets", Text = "..." })
@@ -1558,7 +1732,7 @@ if win then
 	tabs.Updates = updates
 
 	tSection(updates, "Changelog")
-	tParagraph(updates, { Name = "1.0.0", Content = "Initial release.\n- Auto steal / claim pipeline\n- Auto treadmill sessions\n- Auto equip best pets\n- Infinite stamina and walk speed\n- Auto hatch / place\n- Free reward claiming\n- Config, webhook and diagnostics" })
+	tParagraph(updates, { Name = "1.0.0", Content = "Initial release.\n- Auto steal / claim pipeline with rarity, area, egg type, variant, mutation, weight and income filters\n- Auto treadmill sessions\n- Auto equip best pets\n- Auto sell pets by rarity, type, variant, mutation, gender, origin and income\n- Infinite stamina and walk speed\n- Auto hatch / place\n- Free reward claiming\n- Config, webhook and diagnostics" })
 end
 
 -- ============================================================================
