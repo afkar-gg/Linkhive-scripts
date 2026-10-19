@@ -3446,6 +3446,7 @@ do
 				rarityNumberByName[rarityNames[sortedRarityNum]] = sortedRarityNum
 			end
 
+			saeApi.MinRarityOptions, saeApi.RarityNumberByName = minRarityOptions, rarityNumberByName
 			stealPriorityOptions = { "Best Rarity", "Biggest Weight", "Best Mutation", "Highest Value", "Lowest Value" }
 			enabledAreas = {}
 			n = 0
@@ -3600,6 +3601,8 @@ do
 				optionCategory[str] = eggRecordItem.Category
 			end
 
+			saeApi.EggOptions, saeApi.EggOptionCategory = eggOptions, optionCategory
+
 			fixNoneLabel(autoStealSection:CreateMultiDropdown({
 				Name = "Target Specific Eggs",
 				Note = "Only steal these eggs (empty = all)",
@@ -3629,139 +3632,6 @@ do
 					targetCategories = selectedCategories
 				end,
 			}))
-		end
-
-		do
-			local riftCooldown = 30
-			local riftToggle = nil
-			local flag2 = false
-			local nextRiftAt = 0
-
-			--!mv:vm skid
-			local function getOwnedCategories()
-				local ownedCategories = {}
-				local save2 = tbl.Save
-
-				if type(save2) == "table" and type(save2.Get) == "function" then
-					local ok, result = pcall(save2.Get)
-
-					if ok and type(result) == "table" then
-						local pairs = pairs
-						local inventory = result.Inventory or {}
-
-						for _, invItem in pairs(inventory) do
-							if type(invItem) == "table" and invItem.Category ~= nil then
-								ownedCategories[tostring(invItem.Category)] = true
-							end
-						end
-
-						local invPairs = pairs
-						local eggInventory = result.EggInventory or {}
-
-						for _, eggInvItem in invPairs(eggInventory) do
-							if type(eggInvItem) == "table" and eggInvItem.AssetCategory ~= nil then
-								ownedCategories[tostring(eggInvItem.AssetCategory)] = true
-							end
-						end
-					end
-				end
-
-				return ownedCategories
-			end
-
-			--!mv:vm skid
-			local function refreshRiftNeeds()
-				local rfScrambleTradeInAskState = networking:FindFirstChild("RF/ScrambleTradeIn/AskState")
-				if not rfScrambleTradeInAskState or not rfScrambleTradeInAskState:IsA("RemoteFunction") then
-					return
-				end
-				local ok, result = pcall(rfScrambleTradeInAskState.InvokeServer, rfScrambleTradeInAskState)
-				if not ok or type(result) ~= "table" or type(result.Requirements) ~= "table" then
-					return
-				end
-				local ownedSet = getOwnedCategories()
-				local riftNeeds = {}
-
-				for _, requirement in pairs(result.Requirements) do
-					if not ownedSet[tostring(requirement)] then
-						riftNeeds[tostring(requirement)] = true
-					end
-				end
-
-				saeApi.Steal.RiftNeeds = riftNeeds
-			end
-
-			scheduler.Add(function()
-				if not saeApi.Steal.RiftPriority or flag2 or os.clock() < nextRiftAt then
-					return false
-				end
-				flag2 = true
-				nextRiftAt = os.clock() + riftCooldown
-
-				task.spawn(function()
-					pcall(refreshRiftNeeds)
-					flag2 = false
-				end)
-
-				return false
-			end)
-
-			local function consumeRiftNeeds()
-				local riftNeeds = saeApi.Steal.RiftNeeds
-				if not saeApi.Steal.RiftPriority or next(riftNeeds) == nil then
-					return
-				end
-				local ownedSet2 = getOwnedCategories()
-				local flag3 = false
-
-				for k in pairs(riftNeeds) do
-					if ownedSet2[k] then
-						riftNeeds[k] = nil
-						flag3 = true
-					end
-				end
-
-				if flag3 then
-					scheduler.Wake()
-				end
-			end
-
-			local save2 = tbl.Save
-
-			if type(save2) == "table" and type(save2.FieldSignal) == "function" then
-				for _, saveFieldName in ipairs({ "EggInventory", "Inventory" }) do
-					local ok, result = pcall(save2.FieldSignal, saveFieldName)
-
-					if ok and type(result) == "table" and type(result.Connect) == "function" then
-						local ok2, result2 = pcall(result.Connect, result, function()
-							task.defer(consumeRiftNeeds)
-						end)
-
-						if ok2 and result2 then
-							addCleanup(function()
-								pcall(function()
-									result2:Disconnect()
-								end)
-							end)
-						end
-					end
-				end
-			end
-
-			riftToggle = autoStealSection:CreateToggle({
-				Name = "Steal Missing Lab Eggs",
-				Default = false,
-				Callback = function()
-					saeApi.Steal.RiftPriority = saeApi.Toggle(riftToggle, false) == true
-					nextRiftAt = 0
-
-					if not saeApi.Steal.RiftPriority then
-						saeApi.Steal.RiftNeeds = {}
-					end
-
-					scheduler.Wake()
-				end,
-			})
 		end
 
 		do
@@ -22389,8 +22259,12 @@ do
 					S.SpeedPct = 110
 					S.Hitbox = 3
 					S.Standoff = 6
-					S.Sort = "Price"
+					S.Priority = "Highest Value"
 					S.MinPrice = 0
+					S.MinRarity = 0
+					S.TargetRarities = {}
+					S.TargetCategories = {}
+					S.GoMethod = "Fly"
 					S.Monster = "Nearest"
 					S.PortalFallback = true
 					S.FlyHeight = 30
@@ -22585,6 +22459,13 @@ do
 						return ok
 					end
 					K.flyPath = flyPath
+					local function approach(pos, reach, alive)
+						if S.GoMethod == "Run" and env.walkTo then
+							local ok = env.walkTo(pos, reach, 45, function() return not alive() end)
+							if ok or not alive() then return ok end
+						end
+						return flyPath(pos, reach, alive)
+					end
 
 					--!mv:vm skid
 					local function portalPart(model)
@@ -22783,20 +22664,43 @@ do
 						return carryFlag
 					end
 					--!mv:vm skid
-					local function eggValue(record)
+					local function eggInfo(record)
 						local dir = type(data.Assets) == "table" and data.Assets.Directory
 						local info = type(dir) == "table" and dir[tostring(record.AssetCategory)] or nil
 						local rate = type(info) == "table" and tonumber(info.EarningRate) or nil
-						if not rate then return nil, tostring(record.AssetCategory) end
+						if not rate then return nil end
+						local rarity = type(info.Rarity) == "table" and info.Rarity or {}
 						local scale = tonumber(record.AssetScale) or 1
 						local factor = scale > 5 and (scale / 5) ^ 1.2 * 19.637875755794113 or scale ^ 1.85
-						local mut = 1
+						local mut, weight = 1, 0
 						if type(data.Mutations) == "table" and type(data.Mutations.EarningsFor) == "function" then
 							local ok, v = pcall(data.Mutations.EarningsFor, type(record.Mutations) == "table" and record.Mutations or {})
 							if ok and type(v) == "number" then mut = v end
 						end
-						return rate * factor * mut, tostring(info.DisplayName or record.AssetCategory)
+						if type(data.EggRecords) == "table" and type(data.EggRecords.WeightKgForScale) == "function" then
+							local ok, v = pcall(data.EggRecords.WeightKgForScale, record.AssetCategory, scale)
+							if ok and type(v) == "number" then weight = v end
+						end
+						return {
+							value = rate * factor * mut,
+							name = tostring(info.DisplayName or record.AssetCategory),
+							category = tostring(record.AssetCategory),
+							rarity = tonumber(rarity.RarityNumber or rarity.Rank) or 0,
+							rarityName = tostring(rarity.DisplayName or rarity._id or rarity.Name or "Unknown"),
+							mutation = mut,
+							weight = weight,
+						}
 					end
+					local function eggWanted(entry)
+						local picky = next(S.TargetRarities) ~= nil or next(S.TargetCategories) ~= nil or (tonumber(S.MinRarity) or 0) > 0
+						if entry.value == nil then return not picky end
+						if entry.value < (tonumber(S.MinPrice) or 0) then return false end
+						if entry.rarity < (tonumber(S.MinRarity) or 0) then return false end
+						if next(S.TargetRarities) ~= nil and not S.TargetRarities[entry.rarityName] then return false end
+						if next(S.TargetCategories) ~= nil and not S.TargetCategories[entry.category] then return false end
+						return true
+					end
+					local PRIORITY_KEY = { ["Best Rarity"] = "rarity", ["Biggest Weight"] = "weight", ["Best Mutation"] = "mutation", ["Highest Value"] = "value" }
 					local promptCache, promptAt = {}, -10
 					local function stealPrompts()
 						if os.clock() - promptAt < 2 then
@@ -22816,11 +22720,10 @@ do
 						promptCache, promptAt = out, os.clock()
 						return out
 					end
-					local listAt, listKey = -10, nil
+					local listAt = -10
 					function K.eggList(force)
-						local key = tostring(S.Sort) .. tostring(S.MinPrice)
-						if not force and key == listKey and os.clock() - listAt < 0.6 then return K.Eggs end
-						listAt, listKey = os.clock(), key
+						if not force and not K.listDirty and os.clock() - listAt < 0.6 then return K.Eggs end
+						listAt, K.listDirty = os.clock(), false
 						local records = {}
 						if type(data.EggState) == "table" and type(data.EggState.ReadFieldEggs) == "function" then
 							local ok, res = pcall(data.EggState.ReadFieldEggs)
@@ -22841,18 +22744,24 @@ do
 									local d = (rec.BottomCFrame.Position - pos).Magnitude
 									if d < 14 and (not bd or d < bd) then best, bd = rec, d end
 								end
-								if best then
-									local v, nm = eggValue(best)
-									entry.value, entry.name, entry.uid = v, nm or entry.name, best.Uid
+								local info = best and eggInfo(best)
+								if info then
+									for k, v in pairs(info) do entry[k] = v end
+									entry.uid = best.Uid
 								end
-								if entry.value == nil or entry.value >= (tonumber(S.MinPrice) or 0) then list[#list + 1] = entry end
+								if eggWanted(entry) then list[#list + 1] = entry end
 							end
 						end
+						local key = PRIORITY_KEY[S.Priority]
 						table.sort(list, function(a, b)
-							if S.Sort == "Price" then
-								local av, bv = a.value or -1, b.value or -1
+							if S.Priority == "Lowest Value" then
+								local av, bv = a.value or math.huge, b.value or math.huge
+								if av ~= bv then return av < bv end
+							elseif key then
+								local av, bv = a[key] or -1, b[key] or -1
 								if av ~= bv then return av > bv end
 							end
+							if (a.rarity or -1) ~= (b.rarity or -1) then return (a.rarity or -1) > (b.rarity or -1) end
 							return a.dist < b.dist
 						end)
 						K.Eggs = list
@@ -23094,7 +23003,7 @@ do
 						return flyPath(pos + Vector3.new(0, 2, 0), 8, function() return K.alive end)
 					end
 
-					local gen = { kill = 0, steal = 0, pilot = 0, echo = 0, clicks = 0, star = 0, pumpkin = 0, round = 0, openEgg = 0, board = 0, boardP = 0, ticket = 0, full = 0 }
+					local gen = { kill = 0, steal = 0, pilot = 0, echo = 0, clicks = 0, star = 0, pumpkin = 0, round = 0, openEgg = 0, board = 0, boardP = 0, ticket = 0, full = 0, pumpkinReturn = 0 }
 					local actQ = {}
 					function K.inFishScene()
 						return lp:GetAttribute("InGhostFishScene") == true or shownDeep(chain(PG, "GhostDogQuestUI", "Chase"))
@@ -23127,7 +23036,7 @@ do
 								if not inDim() or K.Fleeing then
 									if not inDim() then say("Auto Kill: enter the dimension first") end
 									task.wait(0.8)
-								else
+								else K.act(function() return not (K.alive and g == gen.kill) end, function()
 									local m = nearest(monsterList(S.Monster))
 									local bat = findBat()
 									if not bat then
@@ -23162,7 +23071,7 @@ do
 										say("Auto Kill: no monster found")
 										task.wait(1)
 									end
-								end
+								end) end
 							end
 							restoreHitboxes()
 							restoreControl()
@@ -23211,7 +23120,7 @@ do
 										say("Going for " .. target.name .. (target.value and (" (" .. fmt(target.value) .. ")") or ""))
 										local pr = target.prompt
 										local reach = math.max(3, math.min(pr.MaxActivationDistance or 10, 10) - 2)
-										if flyPath(target.pos, reach, function() return not cancel() and inDim() and pr.Parent ~= nil and not K.Fleeing end) then
+										if approach(target.pos, reach, function() return not cancel() and inDim() and pr.Parent ~= nil and not K.Fleeing end) then
 											for _ = 1, 3 do
 												if cancel() or carrying() then break end
 												if typeof(fireproximityprompt) == "function" then pcall(fireproximityprompt, pr) end
@@ -23480,27 +23389,21 @@ do
 					end
 					function K.setTicket(on) K.setEcho(on); clickLoop("ticket", TICKET_BUTTONS, on) end
 					local QUEST_FARMS = {
-						["Phantom Ticket (Echo)"] = function(on) K.setTicket(on) end,
 						["Phantom Board"] = function(on) K.setBoard(on) end,
 						["Shooting Star"] = function(on) K.setStar(on) end,
 						["Quest Helpers"] = function(on) K.setHelpers(on) end,
 					}
-					K.QUEST_FARMS = { "Phantom Ticket (Echo)", "Phantom Board", "Shooting Star", "Quest Helpers" }
+					K.QUEST_FARMS = { "Phantom Board", "Shooting Star", "Quest Helpers" }
 					function K.setQuest(on, picked)
-						local any = false
-						if type(picked) == "table" then
-							for name in pairs(QUEST_FARMS) do if picked[name] == true then any = true end end
-						end
+						on = on == true
+						K.setTicket(on)
+						local names = { "Echo quest" }
 						for name, farm in pairs(QUEST_FARMS) do
-							farm(on == true and (not any or picked[name] == true))
+							local run = on and type(picked) == "table" and picked[name] == true
+							farm(run)
+							if run then names[#names + 1] = name end
 						end
-						if on == true then
-							local names = {}
-							for _, name in ipairs(K.QUEST_FARMS) do
-								if not any or picked[name] == true then names[#names + 1] = name end
-							end
-							say("Auto Quest: " .. table.concat(names, ", "))
-						end
+						if on then say("Auto Echo Quest: " .. table.concat(names, ", ")) end
 					end
 					function K.setFull(on)
 						gen.full += 1
@@ -23718,6 +23621,91 @@ do
 											.. (shownDeep(chain(PG, "ReturnPumpkinsHUDTimer")) and " - the Return Pumpkins event is on screen" or ""))
 									end
 								end
+							end
+						end)
+					end
+
+					local function pumpkinEventOn()
+						if workspace:GetAttribute("HalloweenWorldEvent") ~= "PumpkinMoon" then return false end
+						local ends = tonumber(workspace:GetAttribute("HalloweenWorldEventEndsAt"))
+						return ends == nil or ends > workspace:GetServerTimeNow()
+					end
+					local function pumpkinCarried() return lp:GetAttribute("HalloweenPumpkinCarrying") == true end
+					local function nearestRunaway()
+						local folder = chain(workspace, "HalloweenDimension", "RunawayPumpkins")
+						local r = root()
+						if not folder or not r then return nil end
+						local best, bestDist
+						for _, d in ipairs(folder:GetDescendants()) do
+							if d:IsA("ProximityPrompt") and d.Enabled then
+								local pos = posOf(d.Parent)
+								local dist = pos and (pos - r.Position).Magnitude
+								if dist and (not bestDist or dist < bestDist) then best, bestDist = d, dist end
+							end
+						end
+						return best
+					end
+					function K.setPumpkinReturn(on)
+						gen.pumpkinReturn += 1
+						if on ~= true then return end
+						local g = gen.pumpkinReturn
+						local function stopped() return not (K.alive and g == gen.pumpkinReturn) end
+						local function chase(pr)
+							local function alive() return not stopped() and inDim() and pr.Parent ~= nil and pr.Enabled and not K.Fleeing and not pumpkinCarried() end
+							local reach = math.max(3, math.min(tonumber(pr.MaxActivationDistance) or 10, 12) - 2)
+							local t0, fireAt = os.clock(), nil
+							while alive() and os.clock() - t0 < 25 do
+								local r, pos = root(), posOf(pr.Parent)
+								if not r or not pos then break end
+								if steerTo(r, pos + Vector3.new(0, 1.5, 0), 10) <= reach then
+									fireAt = fireAt or os.clock() + math.clamp(tonumber(pr.HoldDuration) or 0, 0, 3) * (1.05 + math.random() * 0.1) + 0.15 + math.random() * 0.3
+									if os.clock() >= fireAt then
+										pcall(fireproximityprompt, pr)
+										task.wait(0.6)
+										if pumpkinCarried() then break end
+										fireAt = nil
+									end
+								else
+									fireAt = nil
+								end
+								RunService.Heartbeat:Wait()
+							end
+							restoreControl()
+							return pumpkinCarried()
+						end
+						task.spawn(function()
+							while not stopped() do
+								task.wait(0.4)
+								if K.Fleeing or not pumpkinEventOn() or typeof(fireproximityprompt) ~= "function" then
+									task.wait(1)
+								elseif not inDim() then
+									if not carrying() then
+										say("Auto Return Pumpkin: the event is on, entering the dimension")
+										K.act(stopped, function() K.enter(stopped) end)
+									end
+									task.wait(2)
+								else K.act(stopped, function()
+									if pumpkinCarried() then
+										local dep = chain(workspace, "HalloweenDimension", "Altar", "PumpkinDeposit")
+										if not dep or not dep:IsA("BasePart") then say("Auto Return Pumpkin: deposit area not found") task.wait(2) return end
+										say("Auto Return Pumpkin: carrying a pumpkin to the deposit area")
+										flyPath(dep.Position, 4, function() return not stopped() and inDim() and pumpkinCarried() and not K.Fleeing end)
+										local t0 = os.clock()
+										while not stopped() and pumpkinCarried() and os.clock() - t0 < 6 do task.wait(0.2) end
+										if pumpkinCarried() then
+											say("Auto Return Pumpkin: the deposit did not register")
+										else
+											K.Returned = (K.Returned or 0) + 1
+											say("Auto Return Pumpkin: returned " .. K.Returned)
+										end
+										restoreControl()
+										return
+									end
+									local pr = nearestRunaway()
+									if not pr then say("Auto Return Pumpkin: waiting for a walking pumpkin") task.wait(0.8) return end
+									say("Auto Return Pumpkin: chasing a pumpkin")
+									chase(pr)
+								end) end
 							end
 						end)
 					end
@@ -24242,7 +24230,7 @@ do
 					end)
 
 					K.Active = {}
-					for _, name in ipairs({ "setKill", "setSteal", "setClicks", "setBoard", "setTicket", "setStar", "setPumpkin", "setRound", "setOpenEgg", "setPilot", "setEcho", "setFull" }) do
+					for _, name in ipairs({ "setKill", "setSteal", "setClicks", "setBoard", "setTicket", "setStar", "setPumpkin", "setPumpkinReturn", "setRound", "setOpenEgg", "setPilot", "setEcho", "setFull" }) do
 						local fn = K[name]
 						if fn then
 							K[name] = function(on, ...)
@@ -24282,7 +24270,7 @@ do
 						if not K.alive then return end
 						K.alive = false
 						pcall(function() if getgenv().YslemHubReport == hubReport then getgenv().YslemHubReport = nil end end)
-						gen.kill += 1; gen.steal += 1; gen.pilot += 1; gen.echo += 1; gen.clicks += 1; gen.star += 1; gen.pumpkin += 1; gen.round += 1; gen.openEgg += 1; gen.board += 1; gen.ticket += 1; gen.full += 1
+						gen.kill += 1; gen.steal += 1; gen.pilot += 1; gen.echo += 1; gen.clicks += 1; gen.star += 1; gen.pumpkin += 1; gen.round += 1; gen.openEgg += 1; gen.board += 1; gen.ticket += 1; gen.full += 1; gen.pumpkinReturn += 1
 						restoreHitboxes()
 						restoreControl()
 						for _, c in ipairs(listen.Conns) do pcall(c.Disconnect, c) end
@@ -24313,7 +24301,8 @@ do
 					notify = function(title, t) LinkhiveLib.Banner(title .. ": " .. t, 6) end,
 					copy = function(t) local fn = setclipboard or toclipboard if fn then fn(t) return true end return false end,
 					onCleanup = function(fn) addCleanup(fn) end,
-					data = { EggState = tbl.EggState, Assets = tbl.Assets, Mutations = tbl.Mutations },
+					data = { EggState = tbl.EggState, Assets = tbl.Assets, Mutations = tbl.Mutations, EggRecords = tbl.EggRecords },
+					walkTo = function(pos, reach, timeout, cancel) return saeApi.WalkTo(pos, reach, timeout, cancel) end,
 				})
 				local S = K.S
 				local sec = halloweenTab:CreateSection({ Name = "Halloween", Expanded = true })
@@ -24322,17 +24311,83 @@ do
 					statusRow:Set(K.StatusLine .. "\n" .. (K.Status or ""))
 				end
 
+				local function nameSet(selected)
+					local out = {}
+					if type(selected) == "table" then
+						for k, v in pairs(selected) do
+							if v == true and type(k) == "string" then out[k] = true
+							elseif type(v) == "string" then out[v] = true end
+						end
+					end
+					return out
+				end
+				local function refilter() K.listDirty = true end
 				sec:CreateToggle({ Name = "Auto Collect Halloween Egg", Default = false, NoRestore = true,
-					Note = "steals the eggs of the Corrupted Realm (most expensive first), leaves the dimension and delivers with your delivery method",
+					Note = "steals the eggs of the Corrupted Realm in your priority order, leaves the dimension and delivers with your delivery method",
 					Callback = function(on) K.setSteal(on == true) end })
+				sec:CreateDropdown({ Name = "Halloween Steal Priority", Options = stealPriorityOptions, Default = S.Priority,
+					Callback = function(v)
+						if table.find(stealPriorityOptions, v) then S.Priority = v; refilter() end
+					end })
+				local minRarityOptions, rarityNumberByName = saeApi.MinRarityOptions or { "Any" }, saeApi.RarityNumberByName or { Any = 0 }
+				local rarityPick = {}
+				for i = 2, #minRarityOptions do rarityPick[#rarityPick + 1] = minRarityOptions[i] end
+				fixNoneLabel(sec:CreateMultiDropdown({ Name = "Halloween Target Rarity", Default = {}, Options = rarityPick,
+					Note = "Only steal eggs of the chosen rarities (empty = all)",
+					Callback = function(v) S.TargetRarities = nameSet(v); refilter() end }))
+				sec:CreateDropdown({ Name = "Halloween Min Rarity", Options = minRarityOptions, Default = minRarityOptions[1],
+					Note = "Steal eggs of the chosen rarity and every rarity above it",
+					Callback = function(v) S.MinRarity = rarityNumberByName[v] or 0; refilter() end })
+				createValueSlider(sec, { Name = "Halloween Min Steal Value",
+					Note = "Skip eggs worth less than this. Drag or type 250k, 50m, 1.5b",
+					OnRaw = function(raw) S.MinPrice = tonumber(raw) or 0; refilter() end })
+				if saeApi.EggOptions then
+					fixNoneLabel(sec:CreateMultiDropdown({ Name = "Halloween Target Eggs", Default = {}, Options = saeApi.EggOptions,
+						Note = "Only steal these eggs (empty = all)",
+						Callback = function(v)
+							local cats = {}
+							for label in pairs(nameSet(v)) do
+								local cat = saeApi.EggOptionCategory[label]
+								if cat then cats[cat] = true end
+							end
+							S.TargetCategories = cats; refilter()
+						end }))
+				end
+				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Fly", "Run" }, Default = S.GoMethod,
+					Note = "How you reach the egg inside the dimension: Fly (above the ground) or Run (on the ground)",
+					Callback = function(v) if v == "Fly" or v == "Run" then S.GoMethod = v end end })
+				if saeApi.Method then
+					local deliveryHandle
+					deliveryHandle = sec:CreateDropdown({ Name = "Halloween Delivery Method", Options = saeApi.Method.Names, Default = saeApi.Method.Current(),
+						Note = "Same setting as the Delivery Method of the Farm tab: how the stolen egg gets home once you are out of the dimension",
+						Callback = function(v)
+							if saeApi.MethodReady and table.find(saeApi.Method.Names, v) and saeApi.Method.Current() ~= v then saeApi.Method.Apply(v) end
+						end })
+					local baseApply = saeApi.Method.Apply
+					saeApi.Method.Apply = function(name)
+						baseApply(name)
+						if type(deliveryHandle) == "table" and type(deliveryHandle.Set) == "function" then
+							pcall(deliveryHandle.Set, deliveryHandle, saeApi.Method.Current(), false)
+						end
+					end
+					addCleanup(function() saeApi.Method.Apply = baseApply end)
+				end
+				sec:CreateToggle({ Name = "Auto Hit Mobs", Default = false, NoRestore = true,
+					Note = "flies to the monsters of the dimension and swings the best bat of your backpack at them",
+					Callback = function(on) K.setKill(on == true) end })
+				sec:CreateDropdown({ Name = "Mob To Hit", Options = K.MONSTERS, Default = S.Monster,
+					Callback = function(v) if table.find(K.MONSTERS, v) then S.Monster = v end end })
+				sec:CreateToggle({ Name = "Auto Return Pumpkin Event", Default = false, NoRestore = true,
+					Note = "Pumpkin Moon only: catches the walking pumpkins and carries them to the pumpkin deposit area, enters the dimension when the event starts",
+					Callback = function(on) K.setPumpkinReturn(on == true) end })
 				sec:CreateToggle({ Name = "Auto Farm Halloween Egg", Default = false, NoRestore = true,
 					Note = "opens the Halloween egg at your base every few seconds; can run together with Collect",
 					Callback = function(on) K.setOpenEgg(on == true) end })
 				local questOn, questPick = false, {}
-				sec:CreateToggle({ Name = "Auto Quest", Default = false, NoRestore = true,
-					Note = "runs the sub-categories selected below (none selected = all of them); off = all of them stop",
+				sec:CreateToggle({ Name = "Auto Echo Quest", Default = false, NoRestore = true,
+					Note = "plays through Echo the ghostly dog's quest (talk, memories, fishing spot, Phantom Express ticket); the extras selected below run along with it",
 					Callback = function(on) questOn = on == true; K.setQuest(questOn, questPick) end })
-				sec:CreateMultiDropdown({ Name = "Quest Sub-category", Default = {}, Options = K.QUEST_FARMS,
+				sec:CreateMultiDropdown({ Name = "Echo Quest Extras", Default = {}, Options = K.QUEST_FARMS,
 					Callback = function(picked) questPick = picked; if questOn then K.setQuest(true, picked) end end })
 				sec:CreateToggle({ Name = "Auto Pumpkin Boom", Default = false, NoRestore = true,
 					Note = "pumpkin boss: flies over the drops the server announces, then hands them in at the altar",
