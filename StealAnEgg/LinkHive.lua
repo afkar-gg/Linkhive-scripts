@@ -16828,8 +16828,12 @@ end
 			restoreCameraSubject()
 		end
 
+		local function inGhostChase()
+			return localPlayer:GetAttribute("GhostDogChase") ~= nil or workspace:FindFirstChild("GhostDogChaseScene") ~= nil
+		end
+
 		local function markRagdollPending()
-			if not flag4 or isAntiGuardActive() then
+			if not flag4 or isAntiGuardActive() or inGhostChase() then
 				return
 			end
 			ragdollSuppressUntil = os.clock() + antiRagdollGrace
@@ -16862,6 +16866,10 @@ end
 
 		local function ragdollHeartbeat()
 			if not flag4 then
+				return
+			end
+			if inGhostChase() then
+				ragdollSuppressUntil = 0
 				return
 			end
 			syncRagdollCharacter()
@@ -22255,7 +22263,10 @@ do
 						amp = amp or base * 0.15
 						return math.max(0, base + (math.random() - 0.5) * 2 * amp)
 					end
-					local task = setmetatable({ wait = function(t) return realTask.wait((env.jitter or jit)(t, t * 0.15)) end }, { __index = realTask })
+					local task = setmetatable({ wait = function(t)
+						if type(t) ~= "number" then return realTask.wait() end
+						return realTask.wait((env.jitter or jit)(t, t * 0.15))
+					end }, { __index = realTask })
 					S.SpeedPct = 110
 					S.Hitbox = 3
 					S.Standoff = 6
@@ -22409,7 +22420,17 @@ do
 						end
 					end
 					--!mv:vm skid
+					local forceFly = false
+					local function walking()
+						return S.GoMethod == "Run" and not forceFly and type(env.walkTo) == "function"
+					end
 					local function steerTo(r, pos, gain, scale)
+						if walking() then
+							local flat = Vector3.new(pos.X - r.Position.X, 0, pos.Z - r.Position.Z).Magnitude
+							local h = hum()
+							if h then pcall(h.MoveTo, h, K.backingOff() and r.Position or pos) end
+							return flat
+						end
 						local d = pos - r.Position
 						local dist = d.Magnitude
 						if dist < 0.4 or K.backingOff() then
@@ -22424,6 +22445,15 @@ do
 					local function flyTo(pos, reach, alive, timeout)
 						local t0 = os.clock()
 						local ok = false
+						if walking() then
+							while K.alive and alive() and os.clock() - t0 < (timeout or 60) do
+								local r = root()
+								if not r then break end
+								if steerTo(r, pos) <= reach then ok = true break end
+								RunService.Heartbeat:Wait()
+							end
+							return ok
+						end
 						while K.alive and alive() and os.clock() - t0 < (timeout or 60) do
 							local r = root()
 							if not r then break end
@@ -22441,7 +22471,7 @@ do
 						return ok
 					end
 					--!mv:vm skid
-					local function flyPath(pos, reach, alive, timeout)
+					local function flyPathRaw(pos, reach, alive, timeout)
 						alive = alive or function() return true end
 						local r = root()
 						if not r then return false end
@@ -22458,14 +22488,27 @@ do
 						restoreControl()
 						return ok
 					end
-					K.flyPath = flyPath
-					local function approach(pos, reach, alive)
-						if S.GoMethod == "Run" and env.walkTo then
-							local ok = env.walkTo(pos, reach, 45, function() return not alive() end)
-							if ok or not alive() then return ok end
+					local function flyPath(pos, reach, alive, timeout)
+						alive = alive or function() return true end
+						if not walking() then return flyPathRaw(pos, reach, alive, timeout) end
+						local t0 = os.clock()
+						while alive() and os.clock() - t0 < (timeout or 90) do
+							local r = root()
+							if not r then return false end
+							local before = (pos - r.Position).Magnitude
+							if env.walkTo(pos, reach + 3, 10, function() return not alive() end) then return true end
+							r = root()
+							if not r then return false end
+							if (pos - r.Position).Magnitude > before - 8 then break end
 						end
-						return flyPath(pos, reach, alive)
+						if not alive() then return false end
+						forceFly = true
+						local ran, res = pcall(flyPathRaw, pos, reach, alive, timeout)
+						forceFly = false
+						return ran and res
 					end
+					K.flyPath = flyPath
+					local function approach(pos, reach, alive) return flyPath(pos, reach, alive) end
 
 					--!mv:vm skid
 					local function portalPart(model)
@@ -23003,7 +23046,7 @@ do
 						return flyPath(pos + Vector3.new(0, 2, 0), 8, function() return K.alive end)
 					end
 
-					local gen = { kill = 0, steal = 0, pilot = 0, echo = 0, clicks = 0, star = 0, pumpkin = 0, round = 0, openEgg = 0, board = 0, boardP = 0, ticket = 0, full = 0, pumpkinReturn = 0 }
+					local gen = { kill = 0, steal = 0, pilot = 0, echo = 0, fish = 0, clicks = 0, star = 0, pumpkin = 0, round = 0, openEgg = 0, board = 0, boardP = 0, ticket = 0, full = 0, pumpkinReturn = 0 }
 					local actQ = {}
 					function K.inFishScene()
 						return lp:GetAttribute("InGhostFishScene") == true or shownDeep(chain(PG, "GhostDogQuestUI", "Chase"))
@@ -23838,6 +23881,14 @@ do
 					end
 					K.echoArtifacts = echoArtifacts
 
+					local function echoStage()
+						local ok, stage = pcall(function()
+							local data = require(ReplicatedStorage.Shared.Save).Peek()
+							return data and data.GhostDogQuest and data.GhostDogQuest.Stage
+						end)
+						return ok and tonumber(stage) or nil
+					end
+
 					local function chasing()
 						return lp:GetAttribute("GhostDogChase") ~= nil or workspace:FindFirstChild("GhostDogChaseScene") ~= nil
 					end
@@ -23918,7 +23969,7 @@ do
 						if not ok then say("Echo: chase steering failed - " .. tostring(err), true) end
 					end
 
-					function K.castAtSpot(live, shift)
+					function K.castAtSpot(live, shift, perfect)
 						local UIS = game:GetService("UserInputService")
 						local okMods, Fishing, Flags = pcall(function()
 							return require(ReplicatedStorage.Shared.Util.Fishing), require(ReplicatedStorage.Shared.Flags.FishingFlags)
@@ -23929,9 +23980,17 @@ do
 						if not (target and r and cam and rod) then return false end
 						local flat = Vector3.new(target.X - r.Position.X, 0, target.Z - r.Position.Z).Magnitude
 						local minD, maxD = Flags.MinCastDistance:Get(), Flags.MaxCastDistance:Get()
-						local want = flat + (shift or 0)
-						if want > maxD + 10 then say("Echo: too far from the water to cast (" .. math.floor(flat) .. " studs)") return false end
-						local charge = math.clamp((want - minD) / math.max(maxD - minD, 1), 0, 1)
+						local charge
+						if perfect then
+							charge = (Flags.PerfectMin:Get() + Flags.PerfectMax:Get()) / 2
+						else
+							charge = math.clamp((flat + (shift or 0) - minD) / math.max(maxD - minD, 1), 0, 1)
+						end
+						local want = minD + (maxD - minD) * charge
+						if math.abs(want - flat) > Flags.QuestRadius:Get() - 2 then
+							say("Cast: the ripples are " .. math.floor(flat) .. " studs away, too far or too close for this cast")
+							return false
+						end
 						local holdFor = Flags.ChargeSeconds:Get() * charge ^ (1 / 1.4)
 						local mouse = UIS:GetMouseLocation()
 						local dcam = cam.CFrame:VectorToObjectSpace(cam:ViewportPointToRay(mouse.X, mouse.Y).Direction)
@@ -23943,14 +24002,95 @@ do
 						RunService:BindToRenderStep("LHEchoCast", Enum.RenderPriority.Camera.Value + 2, function()
 							cam.CFrame = CFrame.new(eye) * rot
 						end)
-						say(string.format("Echo: casting at the ripples (%.0f studs, hold %.2fs)", want, holdFor))
-						pcall(rod.Activate, rod)
-						realTask.wait(holdFor)
-						pcall(rod.Deactivate, rod)
-						realTask.wait(0.4)
+						say(string.format("Cast: %.0f studs, hold %.2fs%s", want, holdFor, perfect and " (perfect)" or ""))
+						local started = false
+						pcall(function()
+							pcall(rod.Activate, rod)
+							realTask.wait(0.2)
+							started = shownDeep(chain(PG, "FishingUI", "Charge")) == true
+							realTask.wait(math.max(holdFor - 0.2, 0))
+							pcall(rod.Deactivate, rod)
+							realTask.wait(0.4)
+						end)
 						RunService:UnbindFromRenderStep("LHEchoCast")
 						cam.CameraType = savedType
-						return true
+						return started
+					end
+
+					function K.setFish(on)
+						gen.fish += 1
+						if on ~= true then return end
+						local g = gen.fish
+						task.spawn(function()
+							local function live() return K.alive and g == gen.fish end
+							local okMods, Fishing = pcall(function() return require(ReplicatedStorage.Shared.Util.Fishing) end)
+							local lastEnter, lastWarn = -100, -100
+							local function reeling() return shownDeep(chain(PG, "FishingUI", "Reel")) end
+							local function cycle()
+								local rod = okMods and Fishing.EquippedRod(lp.Character)
+								if not rod then
+									local h = hum()
+									for _, t in ipairs(lp.Backpack:GetChildren()) do
+										if okMods and Fishing.IsRod(t) then rod = t break end
+									end
+									if not rod then
+										if os.clock() - lastWarn > 30 then
+											lastWarn = os.clock()
+											say("Auto Fish: no Haunted Rod in the backpack - finish Echo's quest first (Auto Echo Quest)", true)
+										end
+										sleepFor(3, live)
+										return
+									end
+									if h then pcall(h.EquipTool, h, rod) end
+									sleepFor(0.6, live)
+									return
+								end
+								local spot = Fishing.QuestPoint("CastSpot")
+								local r = root()
+								if not (spot and r) then say("Auto Fish: the fishing spot is not loaded yet") sleepFor(2, live) return end
+								if Vector3.new(spot.X - r.Position.X, 0, spot.Z - r.Position.Z).Magnitude > 6 then
+									say("Auto Fish: going to the fishing spot")
+									flyPath(spot + Vector3.new(0, 3, 0), 3, live)
+									sleepFor(0.5, live)
+									return
+								end
+								if not K.castAtSpot(live, 0, true) then sleepFor(2.5, live) return end
+								local t0 = os.clock()
+								while live() and os.clock() - t0 < 30 do
+									if chasing() then K.dodgeChase(live) return end
+									if reeling() then
+										say("Auto Fish: reeling")
+										while live() and reeling() do
+											pcall(rod.Activate, rod)
+											realTask.wait(0.07 + math.random() * 0.05)
+										end
+										sleepFor(1.5, live)
+										return
+									end
+									task.wait(0.15)
+								end
+							end
+							while live() do
+								task.wait(0.6)
+								if K.Fleeing then
+									task.wait(1)
+								elseif chasing() then
+									K.dodgeChase(live)
+								elseif K.inFishScene() then
+									task.wait(1)
+								elseif not inDim() then
+									if os.clock() - lastEnter > 25 then
+										lastEnter = os.clock()
+										say("Auto Fish: fishing only works inside the Corrupted Realm - entering")
+										K.act(function() return not live() end, function() K.enter(function() return not live() end) end)
+									end
+									task.wait(1)
+								else
+									K.act(function() return not live() end, cycle)
+									sleepFor(0.8 + math.random() * 1.6, live)
+								end
+							end
+						end)
 					end
 
 					function K.setEcho(on)
@@ -24001,7 +24141,8 @@ do
 									task.wait(1)
 								else K.act(function() return not live() end, function()
 									local objective = questState()
-									local active = objective ~= nil
+									local stage = echoStage()
+									local active = objective ~= nil or stage == 3
 									if closeEchoDialog() then sleepFor(0.5, live) end
 									local count = textOf({ "GhostDogQuestUI", "Memories", "Header", "Count" })
 									local objLow = objective and string.lower(objective) or ""
@@ -24099,7 +24240,12 @@ do
 										say("Echo: not in the world here yet: " .. table.concat(miss, "; ") .. " - they appear on the GhostDogPillar once Echo has given the quest (talk to him)")
 									end
 									local lowObj = objLow
-									if not did and active and (allFound or string.find(lowObj, "fish", 1, true) or string.find(lowObj, "cast", 1, true) or string.find(lowObj, "ripple", 1, true)) then
+									if not did and stage == 2 and os.clock() - lastTalk > 15 then
+										lastTalk = os.clock()
+										K.goPrompt(function() return chain(workspace, "GhostFisherman", "HumanoidRootPart", "PromptPoint", "ProximityPrompt") end, "the Ghost Fisherman", false, 4000, function() return not live() end)
+										did = true
+									end
+									if not did and active and stage ~= 2 and (allFound or stage == 3 or string.find(lowObj, "fish", 1, true) or string.find(lowObj, "cast", 1, true) or string.find(lowObj, "ripple", 1, true)) then
 										local spot = workspace:FindFirstChild("GhostDogCastSpot")
 										local fh = spot and spot:FindFirstChild("FishHere", true)
 										local spos = fh and posOf(fh)
@@ -24397,7 +24543,7 @@ do
 						if not K.alive then return end
 						K.alive = false
 						pcall(function() if getgenv().YslemHubReport == hubReport then getgenv().YslemHubReport = nil end end)
-						gen.kill += 1; gen.steal += 1; gen.pilot += 1; gen.echo += 1; gen.clicks += 1; gen.star += 1; gen.pumpkin += 1; gen.round += 1; gen.openEgg += 1; gen.board += 1; gen.ticket += 1; gen.full += 1; gen.pumpkinReturn += 1
+						gen.kill += 1; gen.steal += 1; gen.pilot += 1; gen.echo += 1; gen.fish += 1; gen.clicks += 1; gen.star += 1; gen.pumpkin += 1; gen.round += 1; gen.openEgg += 1; gen.board += 1; gen.ticket += 1; gen.full += 1; gen.pumpkinReturn += 1
 						restoreHitboxes()
 						restoreControl()
 						for _, c in ipairs(listen.Conns) do pcall(c.Disconnect, c) end
@@ -24449,7 +24595,7 @@ do
 					return out
 				end
 				local function refilter() K.listDirty = true end
-				sec:CreateToggle({ Name = "Auto Collect Halloween Egg", Default = false, NoRestore = true,
+				sec:CreateToggle({ Name = "Auto Steal Halloween Egg", Default = false, NoRestore = true,
 					Note = "steals the eggs of the Corrupted Realm in your priority order, leaves the dimension and delivers with your delivery method",
 					Callback = function(on) K.setSteal(on == true) end })
 				sec:CreateDropdown({ Name = "Halloween Steal Priority", Options = stealPriorityOptions, Default = S.Priority,
@@ -24481,7 +24627,7 @@ do
 						end }))
 				end
 				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Fly", "Run" }, Default = S.GoMethod,
-					Note = "How you reach the egg inside the dimension: Fly (above the ground) or Run (on the ground)",
+					Note = "How every Halloween feature moves you (steal, hit mobs, quest, star, pumpkins): Fly (above the ground) or Run (on the ground)",
 					Callback = function(v) if v == "Fly" or v == "Run" then S.GoMethod = v end end })
 				if saeApi.Method then
 					local deliveryHandle
@@ -24508,8 +24654,11 @@ do
 					Note = "Pumpkin Moon only: catches the walking pumpkins and carries them to the pumpkin deposit area, enters the dimension when the event starts",
 					Callback = function(on) K.setPumpkinReturn(on == true) end })
 				sec:CreateToggle({ Name = "Auto Farm Halloween Egg", Default = false, NoRestore = true,
-					Note = "opens the Halloween egg at your base every few seconds; can run together with Collect",
+					Note = "opens the Halloween egg at your base every few seconds; can run together with Auto Steal Halloween Egg",
 					Callback = function(on) K.setOpenEgg(on == true) end })
+				sec:CreateToggle({ Name = "Auto Fish", Default = false, NoRestore = true,
+					Note = "needs the Haunted Rod (finish Auto Echo Quest first): casts with a perfect charge at the Ghost Fisherman's ripples, clicks through the reel and dodges the ghost fish chase",
+					Callback = function(on) K.setFish(on == true) end })
 				local questOn, questPick = false, {}
 				sec:CreateToggle({ Name = "Auto Echo Quest", Default = false, NoRestore = true,
 					Note = "plays through Echo the ghostly dog's quest (talk, memories, fishing spot, Phantom Express ticket); the extras selected below run along with it",
