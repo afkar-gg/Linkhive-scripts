@@ -1,0 +1,24853 @@
+if not MV_OBFUSCATED then
+	MV_OBFUSCATED = false
+	MV_LINE = 0
+	MV_CRASH = function() error("MV_CRASH called") end
+	MV_OMIT = function(fn) return fn end
+	MV_VM = function(fn) return fn end
+	MV_CFF = function(fn) return fn end
+	MV_INLINE = function(fn) return fn end
+	MV_ENC_STR = function(s) return s end
+	MV_ENC_FUNC = function(fn) return fn end
+	MV_INDEX_TO_NUM = function(t) return t end
+	MV_COMPRESS = function(s) return s end
+	MV_PRECHECK = function(fn, ...) return end
+	MV_REWRITE = function(expr, ...) return expr end
+
+	LPH_OBFUSCATED = MV_OBFUSCATED
+	LPH_LINE = MV_LINE
+	LPH_CRASH = MV_CRASH
+	LPH_NO_VIRTUALIZE = function(fn) return fn end
+	LPH_ENCFUNC = function(fn) return fn end
+	LPH_PRECHECK = function(fn, ...) return end
+	LPH_REWRITE = function(expr, ...) return expr end
+	LPH_ENCSTR = function(s) return s end
+	LPH_ENCNUM = function(n) return n end
+	LPH_JIT = function(fn) return fn end
+	LPH_NO_UPVALUES = function(fn) return fn end
+end
+
+local AIRFLOW_ICON = "rbxassetid://95796400321273"
+local AIRFLOW_ICON_ID = "95796400321273"
+local AFKAR_AVATAR = "rbxassetid://77873955243924"
+
+local LinkhiveAD = {}
+do
+	local _h  = string.format("%x", math.random(0x100000, 0xFFFFFF))
+	local _t  = tostring(tick()):gsub("%.", ""):sub(-8)
+	local _jf = tostring(game.JobId):gsub("-",""):sub(1,6)
+	local _ck = tostring(math.floor(os.clock()*1e5 % 0xFFFFF))
+	LinkhiveAD.NS = _h .. _t .. _jf .. _ck
+	LinkhiveAD.cr = (typeof(cloneref) == "function") and cloneref or function(x) return x end
+	LinkhiveAD.ncc = (typeof(newcclosure) == "function") and newcclosure or function(f) return f end
+	local names = {"Handle","Weld","Attachment","Joint","Motor","Bone","RootConstraint","BasePart","HRP","RootPart"}
+	function LinkhiveAD.partName()
+		return names[math.random(1, #names)] .. string.format("%04x", math.random(0, 0xFFFF))
+	end
+	function LinkhiveAD.jitter(base, amp)
+		amp = amp or base * 0.18
+		return math.max(0, base + (math.random() - 0.5) * 2 * amp)
+	end
+	pcall(function()
+		local scr = getfenv and getfenv(0) and getfenv(0).script or nil
+		if not scr then return end
+		if typeof(setscriptable) == "function" then
+			pcall(function() setscriptable(scr, "Source", true) end)
+			pcall(function() scr.Source = "" end)
+		end
+	end)
+end
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+do
+	local lp = game:GetService("Players").LocalPlayer
+	if lp and not lp.Character then lp.CharacterAdded:Wait() end
+	pcall(function() local o = game:GetService("CoreGui"):FindFirstChild("LinkhiveGui"); if o then o:Destroy() end end)
+	pcall(function() local o = lp.PlayerGui:FindFirstChild("LinkhiveGui"); if o then o:Destroy() end end)
+	pcall(function()
+		if typeof(gethui) == "function" then local o = gethui():FindFirstChild("LinkhiveGui"); if o then o:Destroy() end end
+	end)
+end
+
+local getconnections, queue_on_teleport, queueonteleport, WebSocket, syn, fluxus = nil, nil, nil, nil, nil, nil
+
+local lib = {
+	handles = {},
+	states = {},
+	ThemeHooks = {},
+	mainWindow = nil,
+	eventsWindow = nil,
+	homeTab = nil,
+	eventsTab = nil,
+	earlyTabs = { "Home", "Developer", "Updates" },
+	tabHandles = {},
+	pendingTabs = {},
+	newWindow = nil,
+	_finalized = false,
+	LoadFailed = false,
+	Fps = nil,
+	RefFps = nil,
+	PeakFps = nil,
+	T0 = nil,
+	OnRefFps = nil,
+}
+
+do
+	local UIS = game:GetService("UserInputService")
+	local TweenService = game:GetService("TweenService")
+	local HttpService = game:GetService("HttpService")
+	local RunService = game:GetService("RunService")
+	local Players = game:GetService("Players")
+
+	local c3 = Color3.fromRGB
+
+	local CONFIG_FILE = "Linkhive/StealAnEgg/Linkhive_Config.json"
+	local store = {}
+	pcall(function()
+		if isfile and isfile(CONFIG_FILE) then
+			local d = HttpService:JSONDecode(readfile(CONFIG_FILE))
+			if type(d) == "table" then store = d end
+		end
+	end)
+	local saving = false
+	--!mv:omit
+	local function saveSoon()
+		if saving then return end
+		saving = true
+		task.delay(0.6, function()
+			saving = false
+			pcall(function() if writefile then writefile(CONFIG_FILE, HttpService:JSONEncode(store)) end end)
+		end)
+	end
+	--!mv:omit
+	local function setStored(key, v) store[key] = v; saveSoon() end
+
+	--!mv:omit
+	local function newSignalList()
+		local list = {}
+		return {
+			Connect = function(fn)
+				local c = {fn = fn}
+				table.insert(list, c)
+				return {Disconnect = function() c.fn = nil end}
+			end,
+			Fire = function(...)
+				for _, c in ipairs(list) do if c.fn then task.spawn(c.fn, ...) end end
+			end,
+		}
+	end
+
+	--!mv:omit
+	local function guiParent()
+		if typeof(gethui) == "function" then
+			local ok, r = pcall(gethui)
+			if ok and typeof(r) == "Instance" then return r end
+		end
+		return game:GetService("CoreGui")
+	end
+
+	local HUB_NAME = "Linkhive"
+
+	pcall(function()
+		local roots = {guiParent(), game:GetService("CoreGui"), Players.LocalPlayer:FindFirstChild("PlayerGui")}
+		for _, root in ipairs(roots) do
+			if typeof(root) == "Instance" then
+				for _, name in ipairs({HUB_NAME, "LinkhiveGui", "LinkhiveOverlay", "LinkhiveSteal"}) do
+					local old = root:FindFirstChild(name)
+					if old then pcall(old.Destroy, old) end
+				end
+			end
+		end
+	end)
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "LinkhiveGui"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.IgnoreGuiInset = true
+	pcall(function() gui.Parent = guiParent() end)
+	if not gui.Parent then gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui") end
+	lib.Gui = gui
+
+
+	local AIRFLOW_URL = "https://raw.githubusercontent.com/PookiePepelsss/Airflow-UI/refs/heads/main/Source.luau"
+	local AIRFLOW_CACHE = "Linkhive_Airflow_v2.luau"
+	local AIRFLOW_ICON = "rbxassetid://95796400321273"
+	local AIRFLOW_ICON_ID = AIRFLOW_ICON:match("(%d+)") or AIRFLOW_ICON
+
+	local resolveLoadstring = MV_OMIT(function()
+		local fn = loadstring
+		if typeof(fn) ~= "function" and type(getgenv) == "function" then fn = getgenv().loadstring end
+		if typeof(fn) ~= "function" and type(getfenv) == "function" then
+			local env = getfenv(0)
+			if env then fn = env.loadstring end
+		end
+		return fn
+	end)
+
+	local LH_UI_BASE = "https://raw.githubusercontent.com/afkar-gg/lhui/refs/heads/main/ui/"
+	local LH_UI_FILES = {
+		UI         = "Linkhive_UI.luau",
+		Overlays   = "Linkhive_Overlays.luau",
+		Dock       = "Linkhive_Dock.luau",
+		StealPanel = "Linkhive_StealPanel.luau",
+		AntiGuard  = "Linkhive_AntiGuard.luau",
+		ESP        = "Linkhive_ESP.luau",
+	}
+	local LH_UI_CACHE_PREFIX = "Linkhive_UI_"
+
+	local prefetched = {}
+	local prefetchPending = 0
+	local function prefetchStart(url)
+		if type(url) ~= "string" or prefetched[url] ~= nil then return end
+		prefetched[url] = false
+		prefetchPending += 1
+		task.spawn(function()
+			local text
+			pcall(function() text = game:HttpGet(url) end)
+			if type(text) == "string" and #text > 0 then prefetched[url] = text end
+			prefetchPending -= 1
+		end)
+	end
+	local function prefetchWait()
+		while prefetchPending > 0 do task.wait() end
+	end
+	prefetchStart(AIRFLOW_URL)
+	for _, uiFileName in pairs(LH_UI_FILES) do
+		prefetchStart(LH_UI_BASE .. uiFileName)
+	end
+
+	local fetchRemoteSource = MV_OMIT(function(url, cacheName, minLength, validate)
+		local cached
+		pcall(function()
+			if type(isfile) == "function" and isfile(cacheName) then
+				local text = readfile(cacheName)
+				if type(text) == "string" and #text >= minLength then cached = text end
+			end
+		end)
+
+		local remote = prefetched[url]
+		if type(remote) ~= "string" then
+			remote = nil
+			pcall(function() remote = game:HttpGet(url) end)
+		end
+		if type(remote) == "string" and #remote >= minLength and (validate == nil or validate(remote)) then
+			if remote ~= cached then
+				pcall(function() if type(writefile) == "function" then writefile(cacheName, remote) end end)
+			end
+			return remote
+		end
+		return cached
+	end)
+
+	local Airflow
+	do
+		prefetchWait()
+		local ls = resolveLoadstring()
+		local src = fetchRemoteSource(AIRFLOW_URL, AIRFLOW_CACHE, 2000)
+
+		if type(src) == "string" and typeof(ls) == "function" then
+			src = src:gsub('c%(I,%s*{Name%s*=%s*"Body"', 'c("Frame",{Name="Body",ClipsDescendants=true')
+			src = src:gsub("l%.GroupTransparency%s*=%s*1", "pcall(function() l.GroupTransparency=1 end)")
+			src = src:gsub("for%s+a,b%s+in%s+pairs%(f%)%s*do%s*e%[a%]%s*=%s*b%s+end", "for a,b in pairs(f) do pcall(function() e[a]=b end) end")
+			src = src:gsub("for%s+b,c%s+in%s+pairs%(b%)%s*do%s*if%s+b~=\"Parent\"%s*then%s*a%[b%]%s*=%s*c%s+end%s+end", 'for b,c in pairs(b) do if b~="Parent" then pcall(function() a[b]=c end) end end')
+			src = src:gsub("local%s+h%s*=%s*aa:Create%(e,%s*d,%s*f%)%s*h:Play%(%)%s*return%s+h", "local ok,h=pcall(aa.Create,aa,e,d,f) if ok and h then pcall(h.Play,h) return h end return nil")
+			src = src:gsub('local Q=c%("ImageLabel",{Position=UDim2.fromOffset%(22,27%),Size=UDim2.fromOffset%(30,28%),BackgroundTransparency=1,Image="",ImageColor3=a.Accent', 'local Q=c("ImageLabel",{Position=UDim2.fromOffset(22,27),Size=UDim2.fromOffset(30,28),BackgroundTransparency=1,Image="",ImageColor3=Color3.fromRGB(255,255,255)')
+			src = src:gsub('local n=c%("ImageLabel",{AnchorPoint=Vector2.new%(%.5,%.5%),Position=UDim2.fromScale%(%.5,%.5%),Size=UDim2.fromScale%(%.5,%.5%),Rotation=-14,BackgroundTransparency=1,ImageColor3=a.Accent', 'local n=c("ImageLabel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(.5,.5),Rotation=-14,BackgroundTransparency=1,ImageColor3=Color3.fromRGB(255,255,255)')
+			local ok, res = MV_OMIT(function()
+				return pcall(function() return ls(src)() end)
+			end)()
+			if ok and type(res) == "table" then Airflow = res end
+		end
+		if not Airflow then
+			lib.LoadFailed = true
+			warn("[Linkhive] Airflow-UI could not be loaded (no HttpGet / no loadstring). The window will stay empty.")
+		end
+	end
+
+	if Airflow then
+		pcall(function()
+			Airflow:AddTheme("Linkhive", {
+				Base = "Default",
+				Accent = Color3.fromHex("#5C4200"),
+				AccentDark = Color3.fromHex("#FFE9A8"),
+				Background = Color3.fromHex("#FFC700"),
+				Surface = Color3.fromHex("#FFF6DC"),
+				Surface2 = Color3.fromHex("#FFF0C4"),
+				Surface3 = Color3.fromHex("#F2B900"),
+				Stroke = Color3.fromHex("#C79400"),
+				StrokeHover = Color3.fromHex("#5C4200"),
+				Text = Color3.fromHex("#2B1F00"),
+				Muted = Color3.fromHex("#7A5F00"),
+				Glow = Color3.fromHex("#FFC700"),
+				Success = c3(30, 122, 60),
+				Warning = Color3.fromHex("#8A5A00"),
+				Error = c3(179, 38, 30),
+			})
+			Airflow:SetTheme("Linkhive")
+		end)
+	end
+
+	lib.ThemeNames = {"Linkhive"}
+	lib.ThemeName = "Linkhive"
+	lib.SetTheme = function() end
+	lib.RunThemeHooksFrom = function() end
+
+	local uiModules, uiFailed = {}, {}
+
+	local fetchRemoteModule = MV_OMIT(function(fileName)
+		local ls = resolveLoadstring()
+		if typeof(ls) ~= "function" then return nil end
+
+		local src = fetchRemoteSource(LH_UI_BASE .. fileName, LH_UI_CACHE_PREFIX .. fileName, 64)
+		if type(src) ~= "string" then return nil end
+
+		local ok, chunk = pcall(ls, src)
+		if not ok or typeof(chunk) ~= "function" then return nil end
+		local ok2, res = pcall(chunk)
+		return ok2 and res or nil
+	end)
+
+	local loadUI = MV_OMIT(function(name, ctx)
+		if uiModules[name] then return uiModules[name] end
+		if uiFailed[name] then return nil end
+		local fileName = LH_UI_FILES[name]
+		if not fileName then return nil end
+		local mod = fetchRemoteModule(fileName)
+		if type(mod) ~= "function" and type(mod) ~= "table" then
+			uiFailed[name] = true
+			warn("[Linkhive] UI module '" .. tostring(name) .. "' unavailable (" .. LH_UI_BASE .. fileName .. ")")
+			return nil
+		end
+		local ok, api = pcall(function()
+			if type(mod) == "function" then return mod(ctx or {}) end
+			return mod
+		end)
+		if not ok or type(api) ~= "table" then
+			uiFailed[name] = true
+			warn("[Linkhive] UI module '" .. tostring(name) .. "' failed to build")
+			return nil
+		end
+		uiModules[name] = api
+		return api
+	end)
+
+	lib.LH_UI_BASE = LH_UI_BASE
+	lib.LH_UI_FILES = LH_UI_FILES
+	lib.LoadUI = loadUI
+	lib.resolveLoadstring = resolveLoadstring
+	lib.UIModules = uiModules
+	lib.stealPanelCtx = false
+
+	local uiCtx = {
+		lib = lib,
+		gui = gui,
+		guiParent = guiParent,
+		services = {
+			TweenService = TweenService, UserInputService = UIS, HttpService = HttpService,
+			Players = Players, CoreGui = CoreGui, RunService = RunService,
+		},
+	}
+
+	local UIKit = loadUI("UI", uiCtx)
+	if not UIKit or not UIKit.C then
+		UIKit = { C = {}, Tween = TweenService, Shimmer = function() end }
+	end
+	lib.UI = UIKit
+	uiCtx.ui = UIKit
+	lib.uiCtx = uiCtx
+	local C = UIKit.C
+
+	lib.NoAnim = false
+	lib.SoundOn = true
+	lib.ParticlesOn = false
+	lib.AnimUser = true
+	lib.AnimAuto = true
+	lib.SetNoAnim = function(on) lib.NoAnim = on == true; lib.AnimUser = not lib.NoAnim end
+
+	local sounds = {}
+	lib.Sound = function(kind)
+		if lib.SoundOn == false or not lib.ParticlesOn then return end
+		pcall(function()
+			local snd = sounds[kind]
+			if not snd or not snd.Parent then
+				snd = Instance.new("Sound")
+				snd.Volume = kind == "click" and 0.25 or 0.35
+				snd.SoundId = kind == "click" and "rbxasset://sounds/switch.wav" or "rbxasset://sounds/electronicpingshort.wav"
+				snd.PlaybackSpeed = kind == "close" and 0.8 or (kind == "open" and 1.15 or 1)
+				snd.Parent = gui
+				sounds[kind] = snd
+			end
+			snd:Play()
+		end)
+	end
+
+	local Overlays = loadUI("Overlays", {
+		ui = UIKit, gui = gui, lib = lib, airflow = Airflow, services = uiCtx.services,
+	}) or {}
+	lib.Notify = Overlays.Notify or function() end
+	lib.Banner = Overlays.Banner or function() end
+	lib.RiskBadge = Overlays.RiskBadge or function() end
+	lib.Splash = Overlays.Splash or function() end
+
+
+	lib.GuideSeen = function() return store["GuideSeen"] == true end
+	lib.MarkGuideSeen = function() setStored("GuideSeen", true) end
+
+	do
+		local acc, frames = 0, 0
+		local onFpsFrame = MV_OMIT(function(dt)
+			acc = acc + dt; frames = frames + 1
+			if acc < 0.5 then return end
+			local fps = math.floor(frames / acc + 0.5)
+			acc = 0; frames = 0
+			lib.Fps = fps
+			lib.T0 = lib.T0 or os.clock()
+			if os.clock() - lib.T0 > 6 then lib.PeakFps = math.max(lib.PeakFps or 0, fps) end
+			local ref = lib.RefFps or 60
+			if lib.PeakFps then
+				for _, candidate in ipairs({30, 60, 90, 120, 144, 165, 240}) do
+					ref = candidate
+					if candidate >= lib.PeakFps * 0.92 then break end
+				end
+			end
+			if lib.RefFps ~= ref then
+				lib.RefFps = ref
+				if lib.OnRefFps then pcall(lib.OnRefFps, ref) end
+			end
+		end)
+		do
+			local g0 = typeof(getgenv) == "function" and getgenv() or _G
+			if g0.LinkhiveFpsConn then pcall(function() g0.LinkhiveFpsConn:Disconnect() end) end
+			g0.LinkhiveFpsConn = RunService.RenderStepped:Connect(onFpsFrame)
+		end
+	end
+
+	local fireSelectionsAtFinalize = {}
+	local fireTogglesAtFinalize = {}
+
+	local UI_BUILD_DELAY = 0.01
+	local UI_BUILD_BUDGET = 0.014
+	local uiBuildFrame = os.clock()
+	local function uiBuildYield()
+		if os.clock() - uiBuildFrame < UI_BUILD_BUDGET then return end
+		task.wait()
+		uiBuildFrame = os.clock()
+	end
+
+	local airflowSections = {}
+
+	--!mv:omit
+	local function pathKey(section, name)
+		return tostring(section.tab.name) .. ">" .. tostring(section.name) .. ">" .. tostring(name)
+	end
+	lib.UIConfig = { store = store, setStored = setStored, pathKey = pathKey }
+	--!mv:omit
+	local function queueAf(section, fn)
+		if section._afBuilt or lib._finalized then
+			pcall(fn)
+		else
+			section._afQueue = section._afQueue or {}
+			table.insert(section._afQueue, fn)
+		end
+	end
+	--!mv:omit
+	local function register(section, cfg, h, kind)
+		h.Name = cfg.Name
+		h.Kind = kind
+		if h._holder == nil and h._af == nil then h._holder = section._lastHolder end
+		h._wantVisible = h._wantVisible ~= false
+		h._sectionOpen = section._afOpen
+		h._applyVis = function()
+			local vis = h._sectionOpen ~= false and h._wantVisible ~= false
+			if h._af then pcall(function() h._af:SetVisible(vis) end)
+			elseif h._holder then h._holder.Visible = vis end
+		end
+		h._applyVisible = function(vis)
+			h._wantVisible = vis ~= false
+			if h._applyVis then h._applyVis() end
+		end
+		h._setSectionOpen = function(open)
+			h._sectionOpen = open ~= false
+			if h._applyVis then h._applyVis() end
+		end
+		if section._afElements then table.insert(section._afElements, h) end
+		if cfg.SubOf and type(cfg.SubOf._addSub) == "function" then cfg.SubOf:_addSub(h) end
+		lib.handles[pathKey(section, cfg.Name)] = h
+		h._applyVis()
+	end
+	--!mv:omit
+	local function applyExclusive(h, groupRef, value)
+		if not (value and groupRef) then return end
+		local on = {}
+		for _, m in ipairs(groupRef.members) do
+			if m ~= h and m:Get() then on[#on + 1] = m end
+		end
+		local extra = #on + 1 - (groupRef.max or 1)
+		for i = 1, extra do if on[i] then on[i]:Set(false, true) end end
+	end
+
+	local Section = {}
+	Section.__index = Section
+
+	local afNote = MV_OMIT(function(cfg)
+		if cfg.Note and cfg.Note ~= "" then return tostring(cfg.Note) end
+		return nil
+	end)
+
+	function Section:CreateToggle(cfg)
+		local key = pathKey(self, cfg.Name)
+		local value = cfg.Default == true
+		local restored = false
+		if store[key] ~= nil and not cfg.NoRestore then value = store[key] == true; restored = value ~= (cfg.Default == true) end
+		local subs = newSignalList()
+		local h = {Name = cfg.Name, Kind = "Toggle", NoRestore = cfg.NoRestore == true}
+		h._controller = {GetValue = function() return value end}
+		local groupRef
+		local subRows = {}
+		h._subs = subRows
+		h._addSub = function(_, child)
+			table.insert(subRows, child)
+			if child._applyVisible then child._applyVisible(value == true) end
+		end
+		h._refreshSubs = function()
+			local reveal = value == true
+			if not reveal then
+				for _, c in ipairs(subRows) do
+					if c._applyVisible then c._applyVisible(false) end
+				end
+				return
+			end
+			task.spawn(function()
+				for _, c in ipairs(subRows) do
+					if value ~= true then return end
+					if c._applyVisible then c._applyVisible(true) end
+					if UI_BUILD_DELAY > 0 then task.wait(UI_BUILD_DELAY) end
+				end
+			end)
+		end
+
+		queueAf(self, function()
+			if not self.afTab then return end
+			local af = self.afTab:CreateToggle({
+				Name = cfg.Name,
+				Desc = afNote(cfg),
+				CurrentValue = false,
+				Callback = function(v)
+					v = v == true
+					if v == value then return end
+					value = v
+					setStored(key, v)
+					applyExclusive(h, groupRef, v)
+					h._refreshSubs()
+					if cfg.Callback then task.spawn(cfg.Callback, v) end
+					subs.Fire(v)
+				end,
+			})
+			h._af = af
+			pcall(function() af:Set(value, true) end)
+			if h._applyVis then h._applyVis() end
+		end)
+
+		h.Set = function(_, v, fire)
+			v = v == true
+			if v == value then return end
+			value = v
+			if h._af then pcall(function() h._af:Set(v, true) end) end
+			setStored(key, v)
+			applyExclusive(h, groupRef, v)
+			h._refreshSubs()
+			if fire ~= false and cfg.Callback then task.spawn(cfg.Callback, v) end
+			subs.Fire(v)
+		end
+		function h.Get() return value end
+		function h.GetValue() return value end
+		function h.Subscribe(_, fn) return subs.Connect(fn) end
+		function h.JoinExclusiveGroup(_, g) groupRef = g; table.insert(g.members, h) end
+		register(self, cfg, h, "Toggle")
+		if cfg.Callback and (value or restored) then table.insert(fireTogglesAtFinalize, function() cfg.Callback(value) end) end
+		return h
+	end
+
+	function Section:CreateButton(cfg)
+		local h = {Name = cfg.Name, Kind = "Button"}
+		queueAf(self, function()
+			if not self.afTab then return end
+			local af = self.afTab:CreateButton({
+				Name = cfg.Name,
+				Desc = afNote(cfg),
+				Icon = cfg.Icon,
+				Style = cfg.Style,
+				Callback = function() if cfg.Callback then task.spawn(cfg.Callback) end end,
+			})
+			h._af = af
+			if cfg.Icon and af and af._frame then
+				pcall(function()
+					local iconImg = nil
+					local iconFrame = nil
+					for _, d in ipairs(af._frame:GetDescendants()) do
+						if d:IsA("ImageLabel") and d.Name ~= "Shadow" then
+							local p = d.Parent
+							if p and p:IsA("Frame") and p.Position.X.Offset < 60 and p.Position.X.Scale == 0 then
+								iconImg = d
+								iconFrame = p
+								break
+							end
+						end
+					end
+
+					local newSz = tonumber(cfg.IconSize) or 16
+					if not iconImg then
+						iconFrame = Instance.new("Frame")
+						iconFrame.Name = "CustomIconFrame"
+						iconFrame.BackgroundTransparency = 1
+						iconFrame.AnchorPoint = Vector2.new(0, 0.5)
+						iconFrame.Position = UDim2.new(0, 14, 0.5, 0)
+						iconFrame.Size = UDim2.fromOffset(newSz, newSz)
+						iconFrame.Parent = af._frame
+
+						iconImg = Instance.new("ImageLabel")
+						iconImg.Name = "CustomIconImage"
+						iconImg.BackgroundTransparency = 1
+						iconImg.Size = UDim2.fromScale(1, 1)
+						iconImg.ScaleType = Enum.ScaleType.Fit
+						iconImg.Parent = iconFrame
+					end
+
+					if iconFrame and newSz > 16 then
+						local delta = newSz - 16
+						iconFrame.Size = UDim2.fromOffset(newSz, newSz)
+						for _, child in ipairs(af._frame:GetChildren()) do
+							if child:IsA("TextLabel") then
+								child.Position += UDim2.fromOffset(delta, 0)
+								child.Size -= UDim2.fromOffset(delta, 0)
+							end
+						end
+					end
+
+					if iconImg then
+						iconImg.Image = tostring(cfg.Icon)
+						if cfg.UntintIcon ~= false then
+							iconImg.ImageColor3 = Color3.fromRGB(255, 255, 255)
+						end
+						pcall(function() iconImg:SetAttribute("AirflowNoTheme", true) end)
+					end
+				end)
+			end
+			if h._btnText then pcall(function() af:SetText(tostring(h._btnText)) end) end
+			if h._applyVis then h._applyVis() end
+		end)
+		function h.SetText(_, t)
+			h._btnText = t
+			if h._af then pcall(function() h._af:SetText(tostring(t)) end) end
+		end
+		function h.Pulse() end
+		register(self, cfg, h, "Button")
+		return h
+	end
+
+	function Section:CreateText(cfg)
+		local text = tostring(cfg.Text or "")
+		local h = {Name = cfg.Name, Kind = "Text"}
+		queueAf(self, function()
+			if not self.afTab then return end
+			local af = self.afTab:CreateParagraph({ Title = tostring(cfg.Name or ""), Content = text })
+			h._af = af
+			pcall(function() af:Set(text) end)
+			if h._applyVis then h._applyVis() end
+		end)
+		function h.Set(_, t) t = tostring(t); if t == text then return end text = t; if h._af then pcall(function() h._af:Set(text) end) end end
+		function h.Get() return text end
+		register(self, cfg, h, "Text")
+		return h
+	end
+
+	function Section:CreateLabel(cfg)
+		if cfg.Update == nil then
+			return self:CreateText({Name = cfg.Name, Text = cfg.Text})
+		end
+		local h = {Name = cfg.Name, Kind = "Text"}
+		queueAf(self, function()
+			if not self.afTab then return end
+			local af = self.afTab:CreateLabel({
+				Text = tostring(cfg.Text or ""),
+				Update = cfg.Update,
+				UpdateRate = cfg.UpdateRate,
+			})
+			h._af = af
+			if h._applyVis then h._applyVis() end
+		end)
+		function h.Set(_, t) if h._af then pcall(function() h._af:Set(tostring(t)) end) end end
+		function h.Get() return cfg.Text end
+		register(self, cfg, h, "Text")
+		return h
+	end
+
+	function Section:CreateSlider(cfg)
+		local key = pathKey(self, cfg.Name)
+		local minV, maxV = tonumber(cfg.Min) or 0, tonumber(cfg.Max) or 100
+		local inc = tonumber(cfg.Increment) or 1
+		local value = tonumber(cfg.Default) or minV
+		local restored = false
+		if type(store[key]) == "number" then value = store[key]; restored = value ~= (tonumber(cfg.Default) or minV) end
+		local subs = newSignalList()
+		local h = {Name = cfg.Name, Kind = "Slider"}
+
+		queueAf(self, function()
+			if not self.afTab then return end
+			local af = self.afTab:CreateSlider({
+				Name = cfg.Name, Desc = afNote(cfg),
+				Range = {minV, maxV}, Increment = inc,
+				Suffix = cfg.Unit or "",
+				CurrentValue = minV,
+				Callback = function(v)
+					v = tonumber(v) or value
+					if v == value then return end
+					value = v; setStored(key, v)
+					if cfg.Callback then task.spawn(cfg.Callback, v) end
+					subs.Fire(v)
+				end,
+			})
+			h._af = af
+			pcall(function() af:Set(value, true) end)
+			if h._applyVis then h._applyVis() end
+		end)
+
+		h.Set = function(_, v, fire)
+			v = tonumber(v) or value
+			v = math.clamp(v, minV, maxV)
+			if inc > 0 and inc % 1 == 0 then v = minV + math.floor((v - minV) / inc + 0.5) * inc end
+			if v == value then return end
+			value = v
+			if h._af then pcall(function() h._af:Set(v, true) end) end
+			setStored(key, v)
+			if fire ~= false and cfg.Callback then task.spawn(cfg.Callback, v) end
+			subs.Fire(v)
+		end
+		function h.Get() return value end
+		function h.GetValue() return value end
+		function h.Subscribe(_, fn) return subs.Connect(fn) end
+		register(self, cfg, h, "Slider")
+		if cfg.Callback then table.insert(fireSelectionsAtFinalize, function() cfg.Callback(value) end) end
+		return h
+	end
+
+	function Section:CreateDropdown(cfg)
+		local key = pathKey(self, cfg.Name)
+		local options = cfg.Options or {}
+		local value = cfg.Default
+		if type(store[key]) == "string" and table.find(options, store[key]) then value = store[key] end
+		if value == nil then value = options[1] end
+		local subs = newSignalList()
+		local h = {Name = cfg.Name, Kind = "Dropdown"}
+
+		queueAf(self, function()
+			if not self.afTab then return end
+			local af = self.afTab:CreateDropdown({
+				Name = cfg.Name, Desc = afNote(cfg), Options = options,
+				CurrentOption = nil, Placeholder = "None",
+				Callback = function(opt)
+					if opt == nil or opt == value then return end
+					value = opt; setStored(key, opt)
+					if cfg.Callback then task.spawn(cfg.Callback, opt) end
+					subs.Fire(opt)
+				end,
+			})
+			h._af = af
+			if value ~= nil then pcall(function() af:Set(value, true) end) end
+			if h._applyVis then h._applyVis() end
+		end)
+
+		h.Set = function(_, v, fire)
+			if v == nil or v == value then return end
+			value = v
+			if h._af then pcall(function() h._af:Set(v, true) end) end
+			setStored(key, v)
+			if fire ~= false and cfg.Callback then task.spawn(cfg.Callback, v) end
+			subs.Fire(v)
+		end
+		function h.Get() return value end
+		function h.GetValue() return value end
+		function h.Subscribe(_, fn) return subs.Connect(fn) end
+		function h.SetOptions(_, opts, default, fire)
+			options = opts or {}
+			local nv = default
+			if nv == nil or not table.find(options, nv) then nv = table.find(options, value) and value or options[1] end
+			value = nil
+			h:Set(nv, fire == true)
+			if value == nil then value = nv end
+		end
+		register(self, cfg, h, "Dropdown")
+		if cfg.Callback then table.insert(fireSelectionsAtFinalize, function() cfg.Callback(value) end) end
+		return h
+	end
+
+	function Section:CreateMultiDropdown(cfg)
+		local key = pathKey(self, cfg.Name)
+		local options = cfg.Options or {}
+		local selected = {}
+		if type(cfg.Default) == "table" then
+			for k, v in pairs(cfg.Default) do
+				if v == true and type(k) == "string" then selected[k] = true elseif type(v) == "string" then selected[v] = true end
+			end
+		end
+		local restored = false
+		if type(store[key]) == "table" then
+			selected = {}
+			for k, v in pairs(store[key]) do if v == true then selected[k] = true end end
+			restored = next(selected) ~= nil
+		end
+		local subs = newSignalList()
+		local h = {Name = cfg.Name, Kind = "MultiDropdown"}
+		--!mv:omit
+		local function copy() local c = {}; for k in pairs(selected) do c[k] = true end; return c end
+		--!mv:omit
+		local function asList(t) local l = {}; for k in pairs(t or {}) do l[#l + 1] = k end; return l end
+
+		queueAf(self, function()
+			if not self.afTab then return end
+			local af = self.afTab:CreateDropdown({
+				Name = cfg.Name, Desc = afNote(cfg), Options = options,
+				MultipleOptions = true, CurrentOption = {},
+				Placeholder = "All",
+				Callback = function(list)
+					selected = {}
+					if type(list) == "table" then for _, o in ipairs(list) do selected[o] = true end end
+					setStored(key, copy())
+					if cfg.Callback then task.spawn(cfg.Callback, copy()) end
+					subs.Fire(copy())
+				end,
+			})
+			h._af = af
+			local init = asList(selected)
+			if #init > 0 then pcall(function() af:Set(init, true) end) end
+			if h._applyVis then h._applyVis() end
+		end)
+
+		function h.Get() return copy() end
+		function h.GetValue() return copy() end
+		function h.Subscribe(_, fn) return subs.Connect(fn) end
+		function h.Set(_, v, fire)
+			selected = {}
+			if type(v) == "table" then
+				for k, x in pairs(v) do
+					if x == true and type(k) == "string" then selected[k] = true elseif type(x) == "string" then selected[x] = true end
+				end
+			end
+			if h._af then pcall(function() h._af:Set(asList(selected), true) end) end
+			setStored(key, copy())
+			if fire ~= false and cfg.Callback then task.spawn(cfg.Callback, copy()) end
+			subs.Fire(copy())
+		end
+		function h.SetOptions(_, opts) options = opts or {} end
+		register(self, cfg, h, "MultiDropdown")
+		if cfg.Callback and (restored or next(selected) ~= nil) then table.insert(fireSelectionsAtFinalize, function() cfg.Callback(copy()) end) end
+		return h
+	end
+
+	function Section:CreateInput(cfg)
+		local key = pathKey(self, cfg.Name)
+		local value = cfg.Default and tostring(cfg.Default) or ""
+		if type(store[key]) == "string" then value = store[key] end
+		local h = {Name = cfg.Name, Kind = "Input"}
+
+		queueAf(self, function()
+			if not self.afTab then return end
+			local af = self.afTab:CreateInput({
+				Name = cfg.Name, Desc = afNote(cfg),
+				PlaceholderText = cfg.Placeholder or "",
+				CurrentValue = "",
+				MaxLength = cfg.MaxLength,
+				Callback = function(t) value = tostring(t or ""); setStored(key, value) end,
+			})
+			h._af = af
+			pcall(function() af:Set(value, true) end)
+			if h._applyVis then h._applyVis() end
+		end)
+
+		function h.Get() return value end
+		function h.GetValue() return value end
+		function h.Set(_, v, fire)
+			value = tostring(v or "")
+			if h._af then pcall(function() h._af:Set(value, true) end) end
+			setStored(key, value)
+			if fire ~= false and cfg.Callback then task.spawn(cfg.Callback, value) end
+		end
+		register(self, cfg, h, "Input")
+		return h
+	end
+
+	local FORCE_SECTIONS_OPEN = true
+	--!mv:omit
+	local function sectionStartsOpen(cfg)
+		if FORCE_SECTIONS_OPEN then return true end
+		return cfg.Expanded ~= false
+	end
+	function Section:_afSetOpen(open)
+		self._afOpen = open ~= false
+		for _, el in ipairs(self._afElements or {}) do
+			if el._setSectionOpen then el._setSectionOpen(self._afOpen) end
+		end
+		if self._afHeading then
+			local mark = self._afOpen and "v  " or ">  "
+			pcall(function() self._afHeading:Set(mark .. tostring(self.name)) end)
+		end
+	end
+	function Section:_afBuild(onStep)
+		if self._afBuilt then return end
+		self._afBuilt = true
+		local af
+		pcall(function() af = self.afTab:CreateSection(tostring(self.name)) end)
+		self._afHeading = af
+		if af and af._frame then
+			pcall(function()
+				local btn = Instance.new("TextButton", af._frame)
+				btn.Size = UDim2.new(1, 0, 1, 0); btn.Position = UDim2.new(0, 0, 0, 0)
+				btn.BackgroundTransparency = 1; btn.Text = ""; btn.AutoButtonColor = false
+				btn.ZIndex = 5
+				btn.MouseButton1Click:Connect(function() self:_afSetOpen(not self._afOpen) end)
+			end)
+		end
+		local queue = self._afQueue
+		self._afQueue = nil
+		for _, fn in ipairs(queue or {}) do
+			pcall(fn)
+			if onStep then onStep() end
+		end
+		self:_afSetOpen(self._afOpen)
+	end
+	local Tab = {}
+	Tab.__index = Tab
+	function Tab:CreateSection(cfg)
+		local target = self
+		local sec = setmetatable({
+			name = cfg.Name, tab = target, window = target.window,
+			mode = "airflow", afTab = target.afTab, count = 0,
+		}, Section)
+		sec._afQueue = {}
+		sec._afElements = {}
+		sec._afOpen = sectionStartsOpen(cfg)
+		table.insert(airflowSections, sec)
+		if lib._finalized then sec:_afBuild() end
+		return sec
+	end
+	for _, name in ipairs({"CreateToggle", "CreateButton", "CreateText", "CreateLabel", "CreateSlider", "CreateDropdown", "CreateMultiDropdown", "CreateInput"}) do
+		Tab[name] = function(self, cfg)
+			self._default = self._default or self:CreateSection({Name = "General", Expanded = true})
+			return self._default[name](self._default, cfg)
+		end
+	end
+
+	--!mv:omit
+	local function newToolWindowImpl(cfg)
+		if not lib.stealPanelCtx then return nil end
+		local m = lib.LoadUI("StealPanel", lib.stealPanelCtx)
+		if m and m.newToolWindow then return m.newToolWindow(cfg) end
+		return nil
+	end
+	lib.NewToolWindow = newToolWindowImpl
+
+	--!mv:omit
+	local function makeMainWindow(cfg)
+		local w = tonumber(cfg.w) or 640
+		local h = tonumber(cfg.h) or 480
+		local afWin
+		if Airflow then
+			local ok, res = pcall(function()
+				return Airflow:CreateWindow({
+					Name = HUB_NAME,
+					LoadingSubtitle = "discord.gg/Linkhive",
+					Icon = AIRFLOW_ICON,
+					Theme = "Linkhive",
+					ToggleUIKeybind = "G",
+					Size = UDim2.fromOffset(w, h),
+					MinSize = Vector2.new(360, 320),
+					OpenButton = { Title = "Linkhive Hub", Icon = AIRFLOW_ICON },
+					Loading = {
+						Enabled = true, Title = "Linkhive Hub", Text = "Starting",
+						Steps = {"Preparing interface", "Loading icons", "Almost there"},
+						Duration = 1.2,
+					},
+					ConfigurationSaving = { Enabled = false },
+					Parent = guiParent(),
+				})
+			end)
+			if ok then afWin = res end
+		end
+
+		if afWin then
+			pcall(function()
+				local ICON_WHITE = Color3.fromRGB(255, 255, 255)
+				--!mv:omit
+				local function isLinkhiveIcon(inst)
+					return inst:IsA("ImageLabel")
+						and type(inst.Image) == "string"
+						and inst.Image:find(AIRFLOW_ICON_ID, 1, true) ~= nil
+				end
+				--!mv:omit
+				local function untint(inst)
+					if isLinkhiveIcon(inst) and inst.ImageColor3 ~= ICON_WHITE then
+						inst.ImageColor3 = ICON_WHITE
+					end
+				end
+				--!mv:omit
+				local function watch(inst)
+					if not isLinkhiveIcon(inst) then return end
+					pcall(function() inst:SetAttribute("AirflowNoTheme", true) end)
+					untint(inst)
+					pcall(function()
+						inst:GetPropertyChangedSignal("ImageColor3"):Connect(function() untint(inst) end)
+					end)
+				end
+				--!mv:omit
+				local function sweep()
+					if afWin._logo then watch(afWin._logo) end
+					local winGui = afWin.Gui or guiParent():FindFirstChild(HUB_NAME)
+					if winGui then
+						for _, d in ipairs(winGui:GetDescendants()) do watch(d) end
+						if not afWin._iconHooked then
+							afWin._iconHooked = true
+							winGui.DescendantAdded:Connect(function(d) pcall(watch, d) end)
+						end
+					end
+				end
+				sweep()
+				for _, d in ipairs({0.4, 1.5, 3.0}) do
+					task.delay(d, function() pcall(sweep) end)
+				end
+			end)
+
+			local function fastSelectTab(winSelf, targetTab)
+				if type(targetTab) == "string" then
+					for _, t in ipairs(winSelf.Tabs or {}) do
+						if t.Name == targetTab then targetTab = t; break end
+					end
+				end
+				if type(targetTab) ~= "table" or winSelf.CurrentTab == targetTab then return end
+				local prevTab = winSelf.CurrentTab
+				winSelf.CurrentTab = targetTab
+				local theme = winSelf.Theme or (Airflow and Airflow.Theme) or {}
+				local mutedColor = theme.Muted or Color3.fromHex("#7A5F00")
+				local textColor = theme.Text or Color3.fromHex("#2B1F00")
+				local accentColor = theme.Accent or Color3.fromHex("#5C4200")
+
+				if prevTab then
+					if prevTab._button then
+						pcall(function()
+							TweenService:Create(prevTab._button, TweenInfo.new(0.15), {BackgroundTransparency = 1}):Play()
+						end)
+					end
+					if prevTab._stroke then
+						pcall(function()
+							TweenService:Create(prevTab._stroke, TweenInfo.new(0.15), {Transparency = 1}):Play()
+						end)
+					end
+					if prevTab._label then
+						pcall(function()
+							TweenService:Create(prevTab._label, TweenInfo.new(0.15), {TextColor3 = mutedColor}):Play()
+						end)
+					end
+					if prevTab._icon then
+						pcall(function()
+							TweenService:Create(prevTab._icon, TweenInfo.new(0.15), {ImageColor3 = mutedColor}):Play()
+						end)
+					end
+					if prevTab._page then
+						prevTab._page.Visible = false
+					end
+				end
+
+				if targetTab._button then
+					pcall(function()
+						TweenService:Create(targetTab._button, TweenInfo.new(0.15), {BackgroundTransparency = 0}):Play()
+					end)
+				end
+				if targetTab._stroke then
+					pcall(function()
+						TweenService:Create(targetTab._stroke, TweenInfo.new(0.15), {Transparency = 0}):Play()
+					end)
+				end
+				if targetTab._label then
+					pcall(function()
+						TweenService:Create(targetTab._label, TweenInfo.new(0.15), {TextColor3 = textColor}):Play()
+					end)
+				end
+				if targetTab._icon then
+					pcall(function()
+						TweenService:Create(targetTab._icon, TweenInfo.new(0.15), {ImageColor3 = accentColor}):Play()
+					end)
+				end
+
+				pcall(function() winSelf:_placeIndicator(targetTab) end)
+				pcall(function() winSelf:_revealCards(targetTab) end)
+
+				local newPage = targetTab._page
+				if newPage then
+					if winSelf.Content and newPage.Parent ~= winSelf.Content then
+						newPage.Parent = winSelf.Content
+					end
+					newPage.Position = UDim2.fromOffset(0, 0)
+					newPage.Visible = true
+				end
+			end
+
+			afWin.SelectTab = fastSelectTab
+			local meta = getmetatable(afWin)
+			if meta and meta ~= afWin then
+				meta.SelectTab = fastSelectTab
+			end
+
+			--!mv:omit
+			local function fastToggle(winSelf, on)
+				if not winSelf._introDone then return end
+				if on == nil then on = not winSelf.Open end
+				if on == winSelf.Open then return end
+				winSelf.Open = on
+
+				local root = winSelf.Root
+				local shadow = winSelf.Shadow
+				if not root then return end
+
+				if winSelf._toggleTweens then
+					for _, tw in ipairs(winSelf._toggleTweens) do pcall(tw.Cancel, tw) end
+				end
+				local tweens = {}
+				winSelf._toggleTweens = tweens
+				local SLIDE = 36
+
+				if on then
+					local home = winSelf._homePos or root.Position
+					winSelf._homePos = home
+					root.Position = UDim2.new(home.X.Scale, home.X.Offset + SLIDE, home.Y.Scale, home.Y.Offset)
+					root.Visible = true
+					local openTween = TweenService:Create(root, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Position = home})
+					table.insert(tweens, openTween)
+					pcall(openTween.Play, openTween)
+					if shadow then
+						shadow.ImageTransparency = 1
+						local shadowTween = TweenService:Create(shadow, TweenInfo.new(0.32), {ImageTransparency = 0.6})
+						table.insert(tweens, shadowTween)
+						pcall(shadowTween.Play, shadowTween)
+					end
+				else
+					local home = root.Position
+					winSelf._homePos = home
+					local closeTween = TweenService:Create(root, TweenInfo.new(0.18, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+						Position = UDim2.new(home.X.Scale, home.X.Offset + SLIDE, home.Y.Scale, home.Y.Offset),
+					})
+					table.insert(tweens, closeTween)
+					pcall(closeTween.Play, closeTween)
+					if shadow then
+						local shadowTween = TweenService:Create(shadow, TweenInfo.new(0.18), {ImageTransparency = 1})
+						table.insert(tweens, shadowTween)
+						pcall(shadowTween.Play, shadowTween)
+					end
+					task.delay(0.24, function()
+						if not winSelf.Open and root then
+							root.Visible = false
+							if winSelf._homePos then root.Position = winSelf._homePos end
+						end
+					end)
+				end
+			end
+
+			afWin.Toggle = fastToggle
+			if meta and meta ~= afWin then
+				meta.Toggle = fastToggle
+			end
+		end
+
+		local main = {name = cfg.name or "main", isMain = true, tabs = {}, order = {}, current = nil, af = afWin}
+		function main.AddTab(_, name, hidden, display)
+			local label_ = tostring(display or name)
+			local afTab
+			if afWin then
+				local ok, res = pcall(function() return afWin:CreateTab({ Name = label_ }) end)
+				if ok then
+					afTab = res
+				else
+					warn("[Linkhive] Airflow could not create the '" .. label_ .. "' tab: " .. tostring(res))
+				end
+				if afTab == nil then
+					warn("[Linkhive] the '" .. label_ .. "' tab has no Airflow handle and will not be shown.")
+				end
+			end
+			local tab = setmetatable({name = name, mode = "airflow", afTab = afTab, window = main}, Tab)
+			main.tabs[name] = tab
+			table.insert(main.order, name)
+			return tab
+		end
+		function main.Select(_, name)
+			if not main.tabs[name] then return end
+			main.current = name
+			if afWin then pcall(function() afWin:SelectTab(name) end) end
+		end
+		function main.SetOpen(_, on)
+			if afWin then pcall(function() afWin:Toggle(on == true) end) end
+		end
+		function main.IsOpen()
+			return afWin ~= nil and afWin.Open == true
+		end
+		main.content = gui
+		return main
+	end
+
+	local Win = {}
+	Win.__index = Win
+	function Win:GetDefaultTab() return self.defaultTab end
+	function Win:CreateTab(cfg) return self.main:AddTab(cfg.Name) end
+	function Win:CreateState(cfg)
+		local key = "State>" .. tostring(cfg.Name)
+		local value = cfg.Default == true
+		if store[key] ~= nil then value = store[key] == true end
+		local subs = newSignalList()
+		local st = {Name = cfg.Name}
+		function st.Get() return value end
+		function st.Set(_, v)
+			v = v == true
+			if v == value then return end
+			value = v; setStored(key, v); subs.Fire(v)
+		end
+		function st.Subscribe(_, fn) return subs.Connect(fn) end
+		lib.states[cfg.Name] = st
+		return st
+	end
+	function Win:GetState(name) return lib.states[name] end
+	function Win:CreateExclusiveGroup(cfg) return {members = {}, max = cfg.MaxActive or 1, Name = cfg.Name} end
+
+	function lib:CreateWindow(cfg)
+		local main = makeMainWindow({name = "main", w = 640, h = 480})
+		lib.mainWindow = main
+		lib.eventsWindow = main
+		lib.newWindow = nil
+		lib._finalized = false
+		table.clear(airflowSections)
+		local w = setmetatable({main = main, events = main}, Win)
+		table.clear(lib.tabHandles)
+		for _, earlyName in ipairs(lib.earlyTabs) do
+			local earlyTab = main:AddTab(earlyName, false, earlyName)
+			lib.tabHandles[earlyName] = earlyTab
+			if earlyName == "Home" then lib.homeTab = earlyTab end
+		end
+		w.defaultTab = main:AddTab(cfg.DefaultTab or "Main")
+		lib.eventsTab = main:AddTab("Events", false, "Events")
+		return w
+	end
+
+	--!mv:omit
+	local function importConfig(text)
+		text = (tostring(text or ""):gsub("^%s+", ""))
+		text = (text:gsub("%s+$", ""))
+		local body = text:match("^LHCFG1:(.+)$") or text:match("^SHCFG1:(.+)$") or text
+		local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+		if not ok or type(data) ~= "table" then return nil, "That is not a valid config" end
+		local n = 0
+		for key, v in pairs(data) do
+			if type(key) == "string" and key ~= "GuideSeen" and key ~= "Dock>Locked" and key ~= "Theme" then
+				local tv = type(v)
+				if tv == "boolean" or tv == "number" or tv == "string" or tv == "table" then
+					local h = lib.handles[key]
+					if h and h.NoRestore then
+					elseif h and type(h.Set) == "function" then
+						if pcall(h.Set, h, v, true) then n = n + 1 end
+					elseif key:sub(1, 6) == "State>" then
+						local st = lib.states[key:sub(7)]
+						if st then pcall(st.Set, st, v); n = n + 1 end
+					else
+						store[key] = v; n = n + 1
+					end
+				end
+			end
+		end
+		saveSoon()
+		return n
+	end
+
+	--!mv:omit
+	local function buildConfigTab()
+		local main = lib.mainWindow
+		if not main then return end
+		local tab = main:AddTab("Config", false, "Config")
+		local sec = tab:CreateSection({Name = "Share config", Expanded = true})
+		sec:CreateText({Name = "How it works", Text = "Press Copy and send the text to a friend. They paste it in the box and press Import: every setting is applied at once."})
+		local status
+		--!mv:omit
+		local function say(t) if status then status:Set(t) end end
+		sec:CreateButton({Name = "Copy my config", ButtonText = "Copy", ConfirmText = "Copied", Callback = function()
+			local out = {}
+			for k, v in pairs(store) do
+				if k ~= "GuideSeen" and k ~= "Dock>Locked" then out[k] = v end
+			end
+			local ok, json = pcall(function() return HttpService:JSONEncode(out) end)
+			if not ok then say("Could not read the config"); return end
+			local text = "LHCFG1:" .. json
+			local copied = pcall(function() setclipboard(text) end)
+			say(copied and ("Copied " .. #text .. " characters") or "Clipboard is not available on this executor")
+		end})
+		local paste = sec:CreateInput({Name = "Pasted config", Placeholder = "Paste a shared config here", Default = ""})
+		sec:CreateButton({Name = "Import pasted config", ButtonText = "Import", ConfirmText = "Done", Callback = function()
+			local n, err = importConfig(paste:Get())
+			if n then say("Imported " .. n .. " settings"); paste:Set("", false) else say(err) end
+		end})
+		status = sec:CreateText({Name = "Status", Text = "Ready"})
+	end
+
+	local Dock = loadUI("Dock", {
+		ui = UIKit, gui = gui, lib = lib, store = store, setStored = setStored,
+		services = uiCtx.services,
+	}) or {}
+	local buildDock = MV_OMIT(function()
+		if Dock.Build then pcall(Dock.Build) end
+	end)
+
+	--!mv:omit
+	local function revealTabs()
+		local win = lib.mainWindow
+		local afWin = win and win.af
+		if not afWin then return end
+		local afTabs = afWin.Tabs
+		if type(afTabs) == "table" then
+			for _, afTab in ipairs(afTabs) do
+				local button = afTab and afTab._button
+				if button then pcall(function() button.Visible = true end) end
+			end
+		end
+		pcall(function()
+			local list = afWin.TabList
+			if list and list.ScrollBarThickness == 0 then
+				list.ScrollBarThickness = 4
+			end
+		end)
+	end
+
+	function lib:Finalize(cfg)
+		local main = lib.mainWindow
+		buildConfigTab()
+		for _, lateTab in ipairs(lib.pendingTabs) do
+			local late = lib.tabHandles[lateTab.name] or main:AddTab(lateTab.name, false, lateTab.name)
+			lib.tabHandles[lateTab.name] = late
+			if lateTab.build then pcall(lateTab.build, late) end
+		end
+		local initialTab = cfg and cfg.MainTab
+		local initialTabName = (initialTab and initialTab.name) or (main and main.order and main.order[1])
+
+		if main then
+			main:Select(initialTabName)
+			main:SetOpen(true)
+		end
+		revealTabs()
+
+		local primarySections = {}
+		local remainingSections = {}
+
+		for _, sec in ipairs(airflowSections) do
+			if sec.tab and sec.tab.name == initialTabName then
+				table.insert(primarySections, sec)
+			else
+				table.insert(remainingSections, sec)
+			end
+		end
+
+		local function stepYield()
+			uiBuildYield()
+		end
+
+		for _, sec in ipairs(primarySections) do
+			pcall(function() sec:_afBuild(stepYield) end)
+		end
+
+		task.spawn(function()
+			for _, sec in ipairs(remainingSections) do
+				pcall(function() sec:_afBuild(stepYield) end)
+			end
+			lib._finalized = true
+		end)
+
+		for _, d in ipairs({0.5, 1.5, 3.0}) do
+			task.delay(d, function() pcall(revealTabs) end)
+		end
+		buildDock()
+		task.delay(3, function() lib.ParticlesOn = true end)
+		for _, fn in ipairs(fireSelectionsAtFinalize) do pcall(fn) end
+		table.clear(fireSelectionsAtFinalize)
+		task.defer(function()
+			for _, fn in ipairs(fireTogglesAtFinalize) do task.spawn(pcall, fn) end
+			table.clear(fireTogglesAtFinalize)
+		end)
+	end
+
+	lib.CreateWindow = lib.CreateWindow
+end
+local LinkhiveLib = lib
+
+local fn, v, linkhiveWindow, defaultTab, Players, RunService, ReplicatedStorage, CoreGui, UserInputService, localPlayer
+local networking, safeRequire, tbl, uiParent, generateRandomId, addCleanup, legacySliders, createValueSlider, fixNoneLabel, scheduler
+local saeApi, mutationLabel, stealPriorityOptions, stealPriority, autoStealToggle, espSection, espModule, color, sequence, palettes
+
+--!mv:omit
+local function zeroPartVelocity(part)
+	part.AssemblyLinearVelocity = Vector3.zero
+	part.AssemblyAngularVelocity = Vector3.zero
+end
+
+--!mv:omit
+local function drivePartVelocity(part, velocity)
+	part.AssemblyLinearVelocity = velocity
+	part.AssemblyAngularVelocity = Vector3.zero
+end
+
+--!mv:omit
+local function placePart(part, cFrame)
+	part.CFrame = cFrame
+	part.AssemblyLinearVelocity = Vector3.zero
+	part.AssemblyAngularVelocity = Vector3.zero
+end
+
+--!mv:omit
+local function setPartVelocityXZ(part, vx, vz)
+	part.AssemblyLinearVelocity = Vector3.new(vx, part.AssemblyLinearVelocity.Y, vz)
+end
+
+--!mv:omit
+local function standHumanoid(humanoid)
+	humanoid.PlatformStand = false
+	local state = humanoid:GetState()
+	if state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Ragdoll or state == Enum.HumanoidStateType.FallingDown then
+		humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+	end
+end
+
+--!mv:omit
+local function jumpHumanoid(humanoid)
+	humanoid.Jump = true
+end
+
+--!mv:omit
+local function moveHumanoidTo(humanoid, position)
+	humanoid:MoveTo(position)
+end
+
+--!mv:omit
+local function runHumanoid(humanoid, part, vx, vz, direction)
+	part.AssemblyLinearVelocity = Vector3.new(vx, part.AssemblyLinearVelocity.Y, vz)
+	if humanoid and direction then
+		humanoid:Move(direction, false)
+	end
+end
+
+--!mv:omit
+local function setPromptHold(prompt)
+	prompt.HoldDuration = 0
+end
+
+--!mv:omit
+local function pivotPosition(instance)
+	return instance:GetPivot().Position
+end
+
+do
+	local CollectionService, ProximityPromptService, autoFavoriteSection, healState, minRarityOptions, rarityNumberByName
+
+	do
+		fn = function(debugMessage)
+			local genv = typeof(getgenv) == "function" and getgenv() or _G
+
+			if type(genv.LinkhiveDebugPrint) == "function" then
+				pcall(genv.LinkhiveDebugPrint, debugMessage)
+			end
+		end
+
+		v = LinkhiveLib
+
+		v.ManualQuickDefaults = {
+			PinnedFeatures = { "Player > Movement > Speed Boost", "Player > Movement > Boost Speed" },
+			Keybinds = { ["Player > Movement > Speed Boost"] = "Q" },
+			PinGroups = {},
+			LeftCenterHidden = true,
+		}
+
+		linkhiveWindow = v:CreateWindow({ Name = "Linkhive", DefaultTab = "Farm" })
+		defaultTab = linkhiveWindow:GetDefaultTab()
+		Players = game:GetService("Players")
+		RunService = game:GetService("RunService")
+		ReplicatedStorage = game:GetService("ReplicatedStorage")
+		CoreGui = game:GetService("CoreGui")
+		UserInputService = game:GetService("UserInputService")
+		CollectionService = game:GetService("CollectionService")
+		game:GetService("LocalizationService")
+		ProximityPromptService = game:GetService("ProximityPromptService")
+		localPlayer = Players.LocalPlayer
+		networking = (function()
+			local real = ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networking")
+			--!mv:vm skid
+			local function find(name)
+				local r = real:FindFirstChild(name)
+				if r then return r end
+				if type(name) == "string" and name:find("aide", 1, true) then
+					local fam = name:match("^(%a+/[%w_]+/)")
+					if fam then
+						for _, c in ipairs(real:GetChildren()) do
+							if c.Name:sub(1, #fam) == fam and c.Name:find("Finish", 1, true) then return c end
+						end
+					end
+				end
+				return nil
+			end
+			return setmetatable({}, {__index = function(_, k)
+				if k == "FindFirstChild" then return function(_, n) return find(n) end end
+				if k == "WaitForChild" then return function(_, n, t) return find(n) or real:WaitForChild(n, t) end end
+				local v = real[k]
+				if type(v) == "function" then return function(_, ...) return v(real, ...) end end
+				return v
+			end})
+		end)()
+
+		safeRequire = MV_OMIT(function(moduleGetter)
+			local ok, result = pcall(function()
+				return require(moduleGetter())
+			end)
+
+			return ok and result or nil
+		end)
+
+		tbl = {
+			EggState = safeRequire(function()
+				return ReplicatedStorage.Client.EggState
+			end),
+			AreaEggs = safeRequire(function()
+				return ReplicatedStorage.Shared.Types.AreaEggs
+			end),
+			ToolGameplayGuard = safeRequire(function()
+				return ReplicatedStorage.Client.ToolGameplayGuard
+			end),
+			Assets = safeRequire(function()
+				return ReplicatedStorage.Data.Assets
+			end),
+			Guards = safeRequire(function()
+				return ReplicatedStorage.Data.Guards
+			end),
+			EggRecords = safeRequire(function()
+				return ReplicatedStorage.Shared.Util.EggRecords
+			end),
+			Mutations = safeRequire(function()
+				return ReplicatedStorage.Shared.Modules.Mutations
+			end),
+			Save = safeRequire(function()
+				return ReplicatedStorage.Shared.Save
+			end),
+			FuseKernel = safeRequire(function()
+				return ReplicatedStorage.Shared.Util.FuseKernel
+			end),
+			AreaEggCycle = safeRequire(function()
+				return ReplicatedStorage.Shared.Util.AreaEggCycle
+			end),
+			AreaEggResetWall = safeRequire(function()
+				return ReplicatedStorage.Client.AreaEggResetWall
+			end),
+			AreaEggResetCycle = safeRequire(function()
+				return ReplicatedStorage.Data.AreaEggResetCycle
+			end),
+			Gears = safeRequire(function()
+				return ReplicatedStorage.Data.Gears
+			end),
+			Areas = safeRequire(function()
+				return ReplicatedStorage.Data.Areas
+			end),
+			LimitedEgg = safeRequire(function()
+				return ReplicatedStorage.Data.LimitedEgg
+			end),
+			BrainrotEgg = safeRequire(function()
+				return ReplicatedStorage.Data.BrainrotEgg
+			end),
+			MonsterEgg = safeRequire(function()
+				return ReplicatedStorage.Data.MonsterEgg
+			end),
+		}
+
+		local save = tbl.Save
+
+		if type(save) == "table" and (type(save.Get) ~= "function" or type(save.FieldSignal) ~= "function") then
+			tbl.Save = setmetatable({
+				Get = type(save.Get) == "function" and save.Get or save.Peek,
+				FieldSignal = type(save.FieldSignal) == "function" and save.FieldSignal or save.Watch,
+			}, { __index = save })
+		end
+
+		--!mv:omit
+		local function getUiParent()
+			if typeof(gethui) == "function" then
+				local ok, result = pcall(gethui)
+				if ok and typeof(result) == "Instance" then
+					return result
+				end
+			end
+
+			return CoreGui
+		end
+
+		uiParent = getUiParent()
+
+		do
+			local rng = Random.new()
+			local str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+			generateRandomId = MV_OMIT(function()
+				local idLength = rng:NextInteger(12, 20)
+				local charBuffer = table.create(idLength)
+
+				for i = 1, idLength do
+					local charIndex = rng:NextInteger(1, #str)
+					charBuffer[i] = string.sub("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", charIndex, charIndex)
+				end
+
+				return table.concat(charBuffer)
+			end)
+		end
+
+		do
+			local cleanupCallbacks = {}
+
+			addCleanup = MV_OMIT(function(cleanupFn)
+				table.insert(cleanupCallbacks, cleanupFn)
+			end)
+
+			legacySliders = {}
+
+			createValueSlider = MV_OMIT(function(sliderParent, sliderCfg)
+				local n = 1000
+				local minExponent = 3
+				local maxExponent = 12
+
+				--!mv:omit
+				local function roundSig(roundValue)
+					if roundValue <= 0 then
+						return 0
+					end
+					local roundUnit = 10 ^ (math.floor(math.log10(roundValue)) - 2)
+					return math.floor(roundValue / roundUnit + 0.5) * roundUnit
+				end
+
+				--!mv:omit
+				local function sliderToValue(sliderPosA)
+					local clampedPos = math.clamp(tonumber(sliderPosA) or 0, 0, 1000)
+					if clampedPos <= 0 then
+						return 0
+					end
+					return roundSig(10 ^ (minExponent + (maxExponent - minExponent) * clampedPos / n))
+				end
+
+				--!mv:omit
+				local function valueToSlider(sliderRawValue)
+					local sliderNum = tonumber(sliderRawValue) or 0
+					if sliderNum <= 0 then
+						return 0
+					end
+					local exponentRange = maxExponent - minExponent
+					return math.clamp(math.floor((math.log10(sliderNum) - minExponent) / exponentRange * n * 100 + 0.5) / 100, 0, 1000)
+				end
+
+				--!mv:omit
+				local function formatNumber(formatValue)
+					local str = string.format(formatValue >= 100 and "%.0f" or (formatValue >= 10 and "%.1f" or "%.2f"), formatValue)
+
+					if string.find(str, ".", 1, true) then
+						str = string.gsub(string.gsub(str, "0+$", ""), "%.$", "")
+					end
+
+					return str
+				end
+
+				--!mv:omit
+				local function formatRate(rateSliderPos)
+					local rateRawValue = sliderToValue(rateSliderPos)
+					if rateRawValue <= 0 then
+						return "Off"
+					end
+
+					if rateRawValue < 1000000 then
+						return formatNumber(rateRawValue / 1000) .. " K/s"
+					end
+
+					if rateRawValue < 1e9 then
+						return formatNumber(rateRawValue / 1000000) .. " M/s"
+					end
+					return formatNumber(rateRawValue / 1e9) .. " B/s"
+				end
+
+				--!mv:omit
+				local function formatShort(shortSliderPos)
+					local shortRawValue = sliderToValue(shortSliderPos)
+					if shortRawValue <= 0 then
+						return "0"
+					end
+
+					if shortRawValue < 1000000 then
+						return formatNumber(shortRawValue / 1000) .. "k"
+					end
+					return (string.gsub(string.gsub(string.format("%.3f", shortRawValue / 1000000), "0+$", ""), "%.$", ""))
+				end
+
+				local suffixMultipliers = { k = 1000, m = 1000000, b = 1e9, t = 1e12 }
+
+				--!mv:omit
+				local function parseValue(parseText)
+					local parseNormalized = string.gsub(string.lower((string.gsub(tostring(parseText or ""), "[%s,/]", ""))), "s$", "")
+					if parseNormalized == "" or parseNormalized == "off" then
+						return 0
+					end
+					local parseNumText, parseSuffix = string.match(parseNormalized, "^([%d%.]+)([kmbt]?)$")
+					local num = tonumber(parseNumText)
+					if not num then
+						return nil
+					end
+					return valueToSlider(num * (suffixMultipliers[parseSuffix] or 1000000))
+				end
+
+				local valueSlider = sliderParent:CreateSlider({
+					Name = sliderCfg.Name,
+					Note = sliderCfg.Note,
+					SubOf = sliderCfg.SubOf,
+					Min = 0,
+					Max = n,
+					Default = valueToSlider(sliderCfg.Default or 0),
+					AllowDecimals = true,
+					Increment = 0.01,
+					ValueFormat = formatRate,
+					ValueParse = parseValue,
+					Callback = function(onSliderChange)
+						if type(sliderCfg.OnRaw) == "function" then
+							sliderCfg.OnRaw(sliderToValue(onSliderChange))
+						end
+					end,
+				})
+
+				local value = type(valueSlider) == "table" and rawget(valueSlider, "Instance") or nil
+
+				if typeof(value) == "Instance" then
+					for _, descendant in ipairs(value:GetDescendants()) do
+						if descendant:IsA("TextBox") then
+							local connection = descendant.Focused:Connect(function()
+								task.defer(function()
+									if descendant:IsFocused() then
+										local ok, result = pcall(valueSlider.Get, valueSlider)
+										descendant.Text = formatShort(ok and result or 0)
+										descendant.CursorPosition = #descendant.Text + 1
+										descendant.SelectionStart = 1
+									end
+								end)
+							end)
+
+							addCleanup(function()
+								pcall(function()
+									connection:Disconnect()
+								end)
+							end)
+						end
+					end
+				end
+
+				if type(sliderCfg.Legacy) == "string" and type(sliderCfg.SectionName) == "string" then
+					table.insert(legacySliders, { Handle = valueSlider, Name = sliderCfg.Name, Legacy = sliderCfg.Legacy, Section = sliderCfg.SectionName, StepOf = valueToSlider })
+				end
+
+				return valueSlider
+			end)
+
+			local text = "All"
+
+			fixNoneLabel = function(labelHandle)
+				if type(labelHandle) ~= "table" then
+					return labelHandle
+				end
+				local value = rawget(labelHandle, "Instance")
+				if typeof(value) ~= "Instance" then
+					return labelHandle
+				end
+				local flag = false
+
+				--!mv:omit
+				local function fixText(textLabel)
+					if flag then
+						return
+					end
+
+					if textLabel.Text == "None" then
+						flag = true
+						textLabel.Text = text
+						flag = false
+					end
+				end
+
+				--!mv:omit
+				local function handleDescendant(descendant)
+					if not descendant:IsA("TextLabel") or descendant.Name ~= "Value" then
+						return
+					end
+					fixText(descendant)
+
+					local connection = descendant:GetPropertyChangedSignal("Text"):Connect(function()
+						fixText(descendant)
+					end)
+
+					addCleanup(function()
+						pcall(function()
+							connection:Disconnect()
+						end)
+					end)
+				end
+
+				for _, descendant in ipairs(value:GetDescendants()) do
+					handleDescendant(descendant)
+				end
+
+				local connection = value.DescendantAdded:Connect(handleDescendant)
+
+				addCleanup(function()
+					pcall(function()
+						connection:Disconnect()
+					end)
+				end)
+
+				return labelHandle
+			end
+
+			local genv = typeof(getgenv) == "function" and getgenv() or _G
+			local LinkhiveSaeCleanup = genv.LinkhiveSaeCleanup
+
+			if type(LinkhiveSaeCleanup) == "function" then
+				pcall(LinkhiveSaeCleanup)
+			end
+
+			genv.LinkhiveSaeCleanup = function()
+				for i = #cleanupCallbacks, 1, -1 do
+					pcall(cleanupCallbacks[i])
+				end
+
+				table.clear(cleanupCallbacks)
+			end
+		end
+
+		do
+			local n = 0
+			local scanValues = nil
+
+			scanValues = MV_OMIT(function(scanValue, scanDepth)
+				local depthValue = scanDepth or 0
+
+				if type(scanValue) == "table" then
+					if depthValue > 3 then
+						return
+					end
+					local scannedCount = 0
+
+					for k, scanEntryValue in pairs(scanValue) do
+						scannedCount += 1
+
+						if not (scannedCount > 20) then
+							scanValues(k, depthValue + 1)
+							scanValues(scanEntryValue, depthValue + 1)
+							continue
+						end
+
+						break
+					end
+				elseif typeof(scanValue) == "Instance" then
+					pcall(scanValue.GetFullName, scanValue)
+				else
+					n += #tostring(scanValue)
+				end
+			end)
+
+			local connections = {}
+
+			--!mv:omit
+			local function trackConnection(trackedConnection)
+				connections[#connections + 1] = trackedConnection
+			end
+
+			--!mv:omit
+			local function disconnectAll()
+				for _, trackedConn in ipairs(connections) do
+					pcall(function()
+						trackedConn:Disconnect()
+					end)
+				end
+
+				table.clear(connections)
+			end
+
+			--!mv:omit
+			local function LinkhiveToolKeeper()
+				disconnectAll()
+
+				for _, remoteName in ipairs({
+					"RE/GearSatchel/Lost",
+					"RE/GearSatchel/Gained",
+					"RE/RigSync/ProbeSatchel",
+					"RE/RigSync/SeedSatchel",
+					"RE/RigSync/CorrectionBegan",
+					"RE/RigSync/Refresh",
+					"RE/ToolTrigger/Trigger",
+					"RE/BatSwing/Trigger",
+				}) do
+					local remoteInst = networking:FindFirstChild(remoteName)
+
+					if remoteInst and remoteInst:IsA("RemoteEvent") then
+						trackConnection(remoteInst.OnClientEvent:Connect(function(...)
+							scanValues({ ... })
+						end))
+					end
+				end
+
+				--!mv:omit
+				local function watchBackpack(backpack)
+					if not backpack then
+						return
+					end
+
+					trackConnection(backpack.ChildRemoved:Connect(function(child)
+						if child:IsA("Tool") then
+							scanValues({ child.Name, child.Parent })
+						end
+					end))
+
+					trackConnection(backpack.ChildAdded:Connect(function(child)
+						if child:IsA("Tool") then
+							scanValues({ child.Name })
+						end
+					end))
+				end
+
+				watchBackpack(localPlayer:FindFirstChildOfClass("Backpack"))
+
+				trackConnection(localPlayer.ChildAdded:Connect(function(child)
+					if child:IsA("Backpack") then
+						watchBackpack(child)
+					end
+				end))
+
+				task.spawn(function()
+					pcall(function()
+						local saveSnapshot = tbl.Save.Get()
+						scanValues({ saveSnapshot.GearInventory, saveSnapshot.Inventory }, 2)
+					end)
+				end)
+			end
+			;(typeof(getgenv) == "function" and getgenv() or _G).LinkhiveToolKeeper = LinkhiveToolKeeper
+			task.defer(LinkhiveToolKeeper)
+			addCleanup(disconnectAll)
+		end
+
+		do
+			local n = 0.35
+			local idleSeconds = 5
+			local taskList = {}
+			local flag = true
+
+			scheduler = {
+				Add = function(runCallback)
+					local taskRecord = { Run = runCallback, Gap = n, Idle = idleSeconds, Repeat = false, Hold = 0 }
+					table.insert(taskList, taskRecord)
+					return taskRecord
+				end,
+				Wake = function()
+					flag = true
+				end,
+				Backoff = function(backoffTask, holdSeconds)
+					if backoffTask then
+						backoffTask.Hold = tonumber(holdSeconds) or 6
+					end
+				end,
+			}
+
+			local runSchedulerBeat = MV_OMIT(function(deltaTime)
+				local wasWoken = flag
+				flag = false
+
+				for _, loopTask in ipairs(taskList) do
+					loopTask.Gap = loopTask.Gap + deltaTime
+					loopTask.Idle = loopTask.Idle + deltaTime
+
+					if loopTask.Hold > 0 then
+						loopTask.Hold = loopTask.Hold - deltaTime
+					else
+						local flag2 = loopTask.Gap >= n
+						local repeat_
+
+						if flag2 then
+							repeat_ = wasWoken or loopTask.Repeat or loopTask.Idle >= idleSeconds
+						else
+							repeat_ = flag2
+						end
+
+						if repeat_ then
+							loopTask.Gap = 0
+							loopTask.Idle = 0
+							local ok, result = pcall(loopTask.Run, loopTask)
+							loopTask.Repeat = ok and result == true
+						end
+					end
+				end
+			end)
+
+			local connection = RunService.Heartbeat:Connect(runSchedulerBeat)
+
+			addCleanup(function()
+				connection:Disconnect()
+			end)
+		end
+
+		local autoStealSection = defaultTab:CreateSection({ Name = "Auto Steal", Expanded = true })
+		local autoPlaceEggSection = defaultTab:CreateSection({ Name = "Auto Place Egg", Expanded = false })
+		local autoTreadmillSection = defaultTab:CreateSection({ Name = "Auto Treadmill", Expanded = false })
+		local autoHatchEquipSection = defaultTab:CreateSection({ Name = "Auto Hatch & Equip", Expanded = false })
+		local autoSellSection = defaultTab:CreateSection({ Name = "Auto Sell", Expanded = false })
+		local autoFuseSection = defaultTab:CreateSection({ Name = "Auto Fuse Machine", Expanded = false })
+		autoFavoriteSection = defaultTab:CreateSection({ Name = "Auto Favorite", Expanded = false })
+		healState = { Paused = false }
+
+		do
+			local n = 0.5
+			local currentHumanoid = nil
+			local savedHumanoidState = nil
+			local healthConnections = {}
+			local flag = false
+			local lastTickTime = 0
+
+			--!mv:omit
+			local function disconnectHealth()
+				for i = #healthConnections, 1, -1 do
+					local healthConnection = healthConnections[i]
+
+					if healthConnection and healthConnection.Connected then
+						healthConnection:Disconnect()
+					end
+
+					healthConnections[i] = nil
+				end
+			end
+
+			--!mv:omit
+			local function restoreHumanoid()
+				disconnectHealth()
+				local activeHumanoid = currentHumanoid
+				local humanoidState = savedHumanoidState
+				currentHumanoid = nil
+				savedHumanoidState = nil
+				if not activeHumanoid or not activeHumanoid.Parent or not humanoidState then
+					return
+				end
+
+				pcall(function()
+					activeHumanoid.BreakJointsOnDeath = humanoidState.BreakJointsOnDeath
+					activeHumanoid.RequiresNeck = humanoidState.RequiresNeck
+					activeHumanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, humanoidState.DeadEnabled)
+				end)
+			end
+
+			--!mv:omit
+			local function disableDeathStates(deathHumanoid)
+				if not deathHumanoid or not deathHumanoid.Parent then
+					return false
+				end
+
+				return pcall(function()
+					deathHumanoid.BreakJointsOnDeath = false
+					deathHumanoid.RequiresNeck = false
+					deathHumanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+				end) and deathHumanoid.BreakJointsOnDeath == false and deathHumanoid.RequiresNeck == false and deathHumanoid:GetStateEnabled(Enum.HumanoidStateType.Dead) == false
+			end
+
+			--!mv:omit
+			local function healHumanoid(healTarget)
+				if healState.Paused or healTarget ~= currentHumanoid or not healTarget or not healTarget.Parent or flag then
+					return false
+				end
+				local maxHealth = healTarget.MaxHealth
+				if maxHealth <= 0 then
+					return false
+				end
+
+				if maxHealth == math.huge or healTarget.Health >= maxHealth then
+					return true
+				end
+				flag = true
+
+				local ok = pcall(function()
+					healTarget.Health = maxHealth
+				end)
+
+				flag = false
+				return ok and healTarget.Health >= maxHealth
+			end
+
+			--!mv:omit
+			local function attachHumanoid(attachTarget)
+				if attachTarget == currentHumanoid and attachTarget and attachTarget.Parent then
+					return true
+				end
+				restoreHumanoid()
+				if not attachTarget or not attachTarget:IsA("Humanoid") or not attachTarget.Parent then
+					return false
+				end
+				currentHumanoid = attachTarget
+
+				savedHumanoidState = {
+					BreakJointsOnDeath = attachTarget.BreakJointsOnDeath,
+					RequiresNeck = attachTarget.RequiresNeck,
+					DeadEnabled = attachTarget:GetStateEnabled(Enum.HumanoidStateType.Dead),
+				}
+
+				if not disableDeathStates(attachTarget) then
+					restoreHumanoid()
+					return false
+				end
+				healHumanoid(attachTarget)
+
+				healthConnections[#healthConnections + 1] = attachTarget.HealthChanged:Connect(function()
+					healHumanoid(attachTarget)
+				end)
+
+				healthConnections[#healthConnections + 1] = attachTarget:GetPropertyChangedSignal("MaxHealth"):Connect(function()
+					healHumanoid(attachTarget)
+				end)
+
+				healthConnections[#healthConnections + 1] = attachTarget.StateChanged:Connect(function(old, new)
+					if new == Enum.HumanoidStateType.Dead and not healState.Paused then
+						disableDeathStates(attachTarget)
+						healHumanoid(attachTarget)
+					end
+				end)
+
+				lastTickTime = os.clock()
+				return true
+			end
+
+			--!mv:omit
+			local function getLocalHumanoid()
+				local character = localPlayer.Character
+				return character and character:FindFirstChildOfClass("Humanoid") or nil
+			end
+
+			local connection = localPlayer.CharacterAdded:Connect(function()
+				task.defer(function()
+					attachHumanoid(getLocalHumanoid())
+				end)
+			end)
+
+			local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
+				local now = os.clock()
+				if healState.Paused or now - lastTickTime < n then
+					return
+				end
+				lastTickTime = now
+				local localHumanoid = getLocalHumanoid()
+				if localHumanoid ~= currentHumanoid then
+					attachHumanoid(localHumanoid)
+					return
+				end
+
+				if localHumanoid then
+					disableDeathStates(localHumanoid)
+					healHumanoid(localHumanoid)
+				end
+			end))
+
+			task.defer(function()
+				attachHumanoid(getLocalHumanoid())
+			end)
+
+			addCleanup(function()
+				if connection then
+					connection:Disconnect()
+				end
+
+				if connection2 then
+					connection2:Disconnect()
+				end
+
+				restoreHumanoid()
+			end)
+		end
+
+		local batToolNames = { "bat", "katana", "axe", "staff", "club", "hammer", "sword", "blade" }
+
+		saeApi = {
+			Steal = { Active = false, LastFinishedAt = 0, Carrying = false },
+			SafeCarry = {
+				Enabled = true,
+				SkipUnsafe = false,
+				WaitGuard = false,
+				SameSpeedBigEggs = false,
+				Blocked = {},
+				StretchSeconds = 6,
+				BeatGuard = false,
+				SlowUntil = 0,
+				SlowFactor = 0.3,
+				InstantSteal = false,
+				Teleport = true,
+				GoMethod = "Semi TP",
+				StopMode = false,
+				LineDrop = true,
+				Stops = 3,
+				StopTime = 0.7,
+				LineGap = 12,
+				LineWait = 15,
+				DirectBudget = 450,
+				DirectMargin = 1.2,
+				CrossNow = false,
+				CrossSpeed = 231,
+				PickupSpeed = 154,
+				HopRatio = 1.515,
+				CrossRatio = 1,
+				PickupRatio = 0.667,
+				FarFromLine = 150,
+				DropDelay = 0.19,
+				LineApproach = 0.97,
+				ReJump = true,
+				ShakeTime = 0,
+				SnapPickup = false,
+				Hops = true,
+				HopStep = 350,
+				HopGap = 0.1,
+				HopLift = 42,
+				HopStop = 14,
+				GetUp = true,
+				ShakeInside = 1,
+				CarryScale = 1,
+				EasyRatio = 1.3,
+				LastSkip = nil,
+				Category = nil,
+				PlanOk = true,
+				LightMult = 0.96,
+				Height = 70,
+				ClimbShare = 0.5,
+				Approach = "Run",
+				RunSpeed = 1,
+				RunWait = 0,
+				RunAnimate = true,
+				RunHeight = 50,
+				SnapLimit = 90,
+				StraightRun = true,
+				RunStyle = "Velocity",
+				CarryStyle = "Velocity",
+				SpeedJitter = 0.08,
+				Wobble = 0,
+				LaneOffset = 0,
+				JumpsPerMinute = 0,
+				PausesPerMinute = 0,
+				ReactMin = 0.2,
+				ReactMax = 0.6,
+				CarryReact = 0,
+				SpeedRatio = 1.5,
+				ExcessSeconds = 5.5,
+				GuardMargin = 4,
+				GuardRatio = 1.06,
+				MinRatio = 1.1,
+				BaseWait = 6.5,
+				FreeJump = 1500,
+				WaitRate = 0.9,
+				RecoverTries = math.huge,
+				GuessMult = 0.93,
+				CarryRatio = 0.9,
+				Mult = 1,
+				Seen = {},
+				JumpDistance = 0,
+				JumpAt = 0,
+				LastDelivered = 0,
+				LastFailed = 0,
+				Handle = nil,
+			},
+			Movement = {
+				Owner = nil,
+				PlaceWanted = false,
+				StealFirst = false,
+				MutationWanted = false,
+				FracturedWanted = false,
+			},
+			AntiGuard = {
+				Enabled = false,
+				Busy = false,
+				BusySince = 0,
+				HitArms = 0,
+				Handle = nil,
+				Render = nil,
+			},
+			IsBatTool = function(tool)
+				if typeof(tool) ~= "Instance" or not tool:IsA("Tool") then
+					return false
+				end
+
+				if tool:GetAttribute("IsBat") == true then
+					return true
+				end
+				local attribute = tool:GetAttribute("GearName")
+
+				if type(attribute) == "string" then
+					local gears = tbl.Gears
+					local directory = type(gears) == "table" and gears.Directory or nil
+					local flag = type(directory) == "table" and directory[attribute] or nil
+					return type(flag) == "table" and flag.BatControllerData ~= nil
+				end
+
+				if tool:GetAttribute("ItemType") ~= nil then
+					return false
+				end
+				local toolName = string.lower(tool.Name)
+
+				for _, batName in ipairs(batToolNames) do
+					if string.find(toolName, batName, 1, true) then
+						return true
+					end
+				end
+
+				return false
+			end,
+			FindBat = function()
+				local character = localPlayer.Character
+				local tool = character and character:FindFirstChildWhichIsA("Tool")
+				if saeApi.IsBatTool(tool) then
+					return tool
+				end
+				local backpack = localPlayer:FindFirstChildOfClass("Backpack")
+
+				if backpack then
+					for _, child in ipairs(backpack:GetChildren()) do
+						if saeApi.IsBatTool(child) then
+							return child
+						end
+					end
+				end
+
+				if character then
+					for _, child in ipairs(character:GetChildren()) do
+						if saeApi.IsBatTool(child) then
+							return child
+						end
+					end
+				end
+
+				return nil
+			end,
+			IsNight = function()
+				local areaEggCycle = tbl.AreaEggCycle
+				if type(areaEggCycle) ~= "table" or type(areaEggCycle.IsNightPhase) ~= "function" then
+					return false
+				end
+				local ok, result = pcall(areaEggCycle.IsNightPhase, workspace:GetServerTimeNow())
+				return ok and result == true
+			end,
+			WallSealed = function()
+				local areaEggResetWall = tbl.AreaEggResetWall
+				if type(areaEggResetWall) ~= "table" or type(areaEggResetWall.IsSealed) ~= "function" then
+					return false
+				end
+				local ok, result = pcall(areaEggResetWall.IsSealed)
+				return ok and result == true
+			end,
+			WallOpenDelay = function()
+				local areaEggResetCycle = tbl.AreaEggResetCycle
+				if type(areaEggResetCycle) ~= "table" then
+					return 5
+				end
+				return (tonumber(areaEggResetCycle.WallCountdownDelayAfterDayStartsSeconds) or 2) + (tonumber(areaEggResetCycle.WallCountdownSeconds) or 3)
+			end,
+			ClaimMovement = function(owner)
+				local movement = saeApi.Movement
+				if movement.Owner == nil or movement.Owner == owner or movement.Owner == "treadmill" and owner ~= "treadmill" or movement.Owner == "scramble" and owner == "steal" then
+					movement.Owner = owner
+					return true
+				end
+				return false
+			end,
+			ReleaseMovement = function(movementOwner)
+				if saeApi.Movement.Owner == movementOwner then
+					saeApi.Movement.Owner = nil
+				end
+			end,
+		}
+
+		do
+			local shieldMethods = { "Humanoid Swap", "Disable Monitor" }
+			saeApi.ShieldMethods = shieldMethods
+			local shieldMethod = shieldMethods[1]
+			local shieldRequests = {}
+			local disabledConnections = {}
+			local connection = nil
+			local n = 0
+			local swapState = { Original = nil, Clone = nil, Links = {} }
+			local connection2 = nil
+			local humanoidListeners = {}
+
+			--!mv:omit
+			local function notifyListeners()
+				for _, listenerFn in ipairs(humanoidListeners) do
+					task.defer(function()
+						pcall(listenerFn)
+					end)
+				end
+			end
+
+			saeApi.OnHumanoidChanged = function(changedListener)
+				table.insert(humanoidListeners, changedListener)
+				local listenerConnection
+
+				listenerConnection = {
+					Connected = true,
+					Disconnect = function()
+						listenerConnection.Connected = false
+						local listenerIndex = table.find(humanoidListeners, changedListener)
+
+						if listenerIndex then
+							table.remove(humanoidListeners, listenerIndex)
+						end
+					end,
+				}
+
+				return listenerConnection
+			end
+
+			--!mv:omit
+			local function bindControls(humanoid)
+				pcall(function()
+					local playerScripts = localPlayer:FindFirstChild("PlayerScripts")
+					local playerModule = playerScripts and playerScripts:FindFirstChild("PlayerModule")
+
+					if playerModule then
+						local controls = require(playerModule):GetControls()
+
+						if type(controls) == "table" then
+							controls.humanoid = humanoid
+						end
+					end
+				end)
+			end
+
+			--!mv:omit
+			local function restartAnimate(animCharacter)
+				local animate = animCharacter and animCharacter:FindFirstChild("Animate")
+
+				if animate and animate:IsA("LocalScript") then
+					task.spawn(function()
+						animate.Enabled = false
+						task.wait()
+						animate.Enabled = true
+					end)
+				end
+			end
+
+			--!mv:omit
+			local function disconnectSwapLinks()
+				for _, link in ipairs(swapState.Links) do
+					pcall(function()
+						link:Disconnect()
+					end)
+				end
+
+				table.clear(swapState.Links)
+			end
+
+			saeApi.UndoSwap = function()
+				disconnectSwapLinks()
+				local character = localPlayer.Character
+				local original = swapState.Original
+				local clone = swapState.Clone
+				local swapStateRef = swapState
+				swapState.Original = nil
+				swapStateRef.Clone = nil
+
+				if original and clone and character and original.Parent == nil and clone.Parent == character then
+					original.Parent = character
+					workspace.CurrentCamera.CameraSubject = original
+					bindControls(original)
+
+					pcall(function()
+						clone:Destroy()
+					end)
+
+					restartAnimate(character)
+					notifyListeners()
+				end
+			end
+
+			local groundedStates = {
+				[Enum.HumanoidStateType.Running] = true,
+				[Enum.HumanoidStateType.RunningNoPhysics] = true,
+				[Enum.HumanoidStateType.Landed] = true,
+			}
+
+			saeApi.Grounded = function(groundedHumanoid)
+				if not groundedHumanoid then
+					local character = localPlayer.Character
+					groundedHumanoid = character and character:FindFirstChildOfClass("Humanoid")
+				end
+
+				if not groundedHumanoid or groundedHumanoid.Health <= 0 or groundedHumanoid.FloorMaterial == Enum.Material.Air then
+					return false
+				end
+				return groundedStates[groundedHumanoid:GetState()] == true
+			end
+
+			saeApi.ShieldPaused = false
+
+			saeApi.WalkSpeed = function()
+				local character = localPlayer.Character
+				character = character and character:FindFirstChildOfClass("Humanoid")
+				character = character and character.WalkSpeed or 16
+				local original = swapState.Original
+
+				if original and original.Health > 0 then
+					character = math.min(character, original.WalkSpeed)
+				end
+
+				local ok, result = pcall(function()
+					local leaderstats = localPlayer:FindFirstChild("leaderstats")
+					leaderstats = leaderstats and leaderstats:FindFirstChild("Speed")
+					local TreadmillUtil = require(ReplicatedStorage.Shared.Util.TreadmillUtil)
+					return leaderstats and TreadmillUtil.SpeedPowerToWalkSpeed(leaderstats.Value) or nil
+				end)
+
+				local resultWalkSpeed
+
+				if ok and tonumber(result) and result > 0 then
+					resultWalkSpeed = math.min(character, result)
+				else
+					resultWalkSpeed = character
+				end
+
+				return resultWalkSpeed
+			end
+
+			--!mv:omit
+			local function swapHumanoid()
+				local character = localPlayer.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+				if not humanoid or humanoid.Health <= 0 then
+					return
+				end
+
+				if swapState.Clone and swapState.Clone.Parent == character then
+					return
+				end
+
+				if not saeApi.Grounded(humanoid) then
+					return
+				end
+				local clone = humanoid:Clone()
+				humanoid.Parent = nil
+				clone.Parent = character
+				workspace.CurrentCamera.CameraSubject = clone
+				bindControls(clone)
+				restartAnimate(character)
+				local swapStateAlias = swapState
+				swapState.Original = humanoid
+				swapStateAlias.Clone = clone
+				notifyListeners()
+
+				table.insert(swapState.Links, humanoid:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+					if clone.Parent ~= nil then
+						clone.WalkSpeed = humanoid.WalkSpeed
+					end
+				end))
+
+				local animator = humanoid:FindFirstChildOfClass("Animator")
+				local animator2 = clone:FindFirstChildOfClass("Animator")
+
+				if animator and animator2 then
+					table.insert(swapState.Links, animator.AnimationPlayed:Connect(function(playedTrack)
+						local animation = playedTrack.Animation
+						if not animation or clone.Parent == nil then
+							return
+						end
+
+						local ok, result = pcall(function()
+							return animator2:LoadAnimation(animation)
+						end)
+
+						if not ok or not result then
+							return
+						end
+
+						pcall(function()
+							result.Priority = playedTrack.Priority
+							result.Looped = playedTrack.Looped
+							local speed = playedTrack.Speed
+							result:Play(0.05, math.max(playedTrack.WeightTarget, 0.01), speed)
+						end)
+
+						local connection3 = nil
+
+						connection3 = playedTrack.Stopped:Connect(function()
+							connection3:Disconnect()
+
+							pcall(function()
+								result:Stop(0.1)
+							end)
+						end)
+					end))
+				end
+
+				table.insert(swapState.Links, clone.Died:Connect(function()
+					disconnectSwapLinks()
+					local swapStateFinal = swapState
+					swapState.Original = nil
+					swapStateFinal.Clone = nil
+					local character2 = localPlayer.Character
+
+					if character2 and humanoid.Parent == nil then
+						humanoid.Parent = character2
+						workspace.CurrentCamera.CameraSubject = humanoid
+						bindControls(humanoid)
+						notifyListeners()
+					end
+
+					pcall(function()
+						clone:Destroy()
+					end)
+
+					humanoid.Health = 0
+				end))
+			end
+
+			--!mv:omit
+			local function disableUgiConnections()
+				if type(getconnections) ~= "function" then
+					return
+				end
+
+				for _, heartbeatSignal in ipairs({ RunService.Heartbeat, RunService.PreSimulation, RunService.PostSimulation }) do
+					local ok, result = pcall(getconnections, heartbeatSignal)
+
+					if ok and type(result) == "table" then
+						for _, ugiConnection in ipairs(result) do
+							local ok2, result2 = pcall(function()
+								return ugiConnection.Function
+							end)
+
+							local flag = ok2 and type(result2) == "function"
+							local flag2 = false
+							local result3 = nil
+
+							if flag then
+								flag2, result3 = pcall(debug.info, result2, "s")
+							end
+
+							if flag2 and string.find(tostring(result3), "UGI", 1, true) then
+								local ok3, result4 = pcall(function()
+									return ugiConnection.Enabled
+								end)
+
+								if not ok3 or result4 ~= false then
+									if pcall(function()
+										ugiConnection:Disable()
+									end) then
+										table.insert(disabledConnections, ugiConnection)
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+
+			--!mv:omit
+			local function stopShield()
+				if connection then
+					connection:Disconnect()
+					connection = nil
+				end
+
+				if connection2 then
+					connection2:Disconnect()
+					connection2 = nil
+				end
+
+				for _, restoreConnection in ipairs(disabledConnections) do
+					pcall(function()
+						restoreConnection:Enable()
+					end)
+				end
+
+				table.clear(disabledConnections)
+			end
+
+			--!mv:omit
+			local function shieldTick()
+				if saeApi.ShieldPaused then
+					return
+				end
+
+				if shieldMethod == shieldMethods[1] then
+					swapHumanoid()
+				else
+					disableUgiConnections()
+				end
+			end
+
+			--!mv:omit
+			local function startShield()
+				shieldTick()
+				n = 0
+
+				connection = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
+					n += deltaTime
+					local character = localPlayer.Character
+					local flag = shieldMethod == shieldMethods[1]
+
+					if flag then
+						flag = not (swapState.Clone and character and swapState.Clone.Parent == character)
+					end
+
+					if (flag and 0.25 or 3) <= n then
+						n = 0
+						shieldTick()
+					end
+				end))
+
+				connection2 = localPlayer.CharacterAdded:Connect(function(character)
+					disconnectSwapLinks()
+					local swapStateChar = swapState
+					swapState.Original = nil
+					swapStateChar.Clone = nil
+					if shieldMethod ~= shieldMethods[1] then
+						return
+					end
+
+					task.spawn(function()
+						character:WaitForChild("Humanoid", 10)
+						task.wait(1)
+
+						if connection and localPlayer.Character == character then
+							shieldTick()
+						end
+					end)
+				end)
+			end
+
+			saeApi.Swapped = function()
+				if shieldMethod ~= shieldMethods[1] then
+					return true
+				end
+				local character = localPlayer.Character
+				return swapState.Clone ~= nil and character ~= nil and swapState.Clone.Parent == character
+			end
+
+			saeApi.Shield = function(shieldKey, shieldEnabled)
+				shieldRequests[shieldKey] = shieldEnabled == true or nil
+				if next(shieldRequests) == nil then
+					stopShield()
+					return
+				end
+
+				if connection then
+					return
+				end
+				startShield()
+			end
+
+			saeApi.SetShieldMethod = function(shieldMethodName)
+				if not table.find(shieldMethods, shieldMethodName) or shieldMethodName == shieldMethod then
+					return
+				end
+				local flag = connection ~= nil
+				stopShield()
+				shieldMethod = shieldMethodName
+
+				if flag and next(shieldRequests) ~= nil then
+					startShield()
+				end
+			end
+
+			addCleanup(stopShield)
+		end
+
+		saeApi.Shield("load", true)
+
+		saeApi.Toggle = function(toggleHandle, toggleFallback)
+			if type(toggleHandle) ~= "table" then
+				return toggleFallback == true
+			end
+
+			local ok, result = pcall(function()
+				local controller = toggleHandle._controller
+				return type(controller) == "table" and type(controller.GetValue) == "function" and controller.GetValue()
+			end)
+
+			if ok and type(result) == "boolean" then
+				return result
+			end
+
+			for _, getterName in ipairs({ "Get", "GetValue" }) do
+				local ok2, result2 = pcall(function()
+					return toggleHandle[getterName]
+				end)
+
+				if ok2 and type(result2) == "function" then
+					local ok3, result3 = pcall(result2, toggleHandle)
+					if ok3 and type(result3) == "boolean" then
+						return result3
+					end
+				end
+			end
+
+			return toggleFallback == true
+		end
+
+		saeApi.Root = function()
+			local character = localPlayer.Character
+			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
+			return humanoidRootPart and humanoidRootPart:IsDescendantOf(workspace) and humanoidRootPart or nil
+		end
+
+		saeApi.PlacedPoints = function()
+			local placedEggRenders = workspace:FindFirstChild("PlacedEggRenders")
+			local placedPoints = {}
+			if not placedEggRenders then
+				return placedPoints
+			end
+			local str = tostring(localPlayer.UserId)
+
+			for _, child in ipairs(placedEggRenders:GetChildren()) do
+				if string.find(child.Name, str, 1, true) then
+					local ok, result = pcall(function()
+						return child:IsA("Model") and child:GetPivot() or child.CFrame
+					end)
+
+					if ok then
+						table.insert(placedPoints, result.Position)
+					end
+				end
+			end
+
+			return placedPoints
+		end
+
+		saeApi.OwnPlot = function()
+			local plots = workspace:FindFirstChild("Plots")
+			if not plots then
+				return nil
+			end
+
+			for _, child in ipairs(plots:GetChildren()) do
+				local plotSign = child:FindFirstChild("PlotSign")
+				plotSign = plotSign and plotSign:FindFirstChild("PlayerPlotSign")
+				plotSign = plotSign and plotSign:FindFirstChild("Frame")
+				plotSign = plotSign and plotSign:FindFirstChild("PlayerName")
+
+				if plotSign and plotSign:IsA("TextLabel") then
+					local plotSignText = string.lower(plotSign.Text)
+					if plotSignText == string.lower(localPlayer.Name) or plotSignText == string.lower(localPlayer.DisplayName) then
+						return child
+					end
+				end
+			end
+
+			return nil
+		end
+
+		--!mv:omit
+		local function averagePlacedPoints()
+			local placedPointList = saeApi.PlacedPoints()
+			if #placedPointList == 0 then
+				return nil
+			end
+			local vector = Vector3.zero
+
+			for _, placedPoint in ipairs(placedPointList) do
+				vector += placedPoint
+			end
+
+			return vector / #placedPointList
+		end
+
+		saeApi.PenAnchor = function()
+			local penAnchor = averagePlacedPoints()
+			if penAnchor then
+				return penAnchor
+			end
+			local ownPlot = saeApi.OwnPlot()
+			if not ownPlot then
+				return nil
+			end
+			local toUpdate = ownPlot:FindFirstChild("ToUpdate")
+			local starterPen = toUpdate and toUpdate:FindFirstChild("StarterPen") or ownPlot:FindFirstChild("CenterPoint")
+			if not starterPen then
+				return nil
+			end
+
+			local ok, result = pcall(function()
+				return starterPen:IsA("Model") and starterPen:GetPivot() or starterPen.CFrame
+			end)
+
+			return ok and result.Position or nil
+		end
+
+		saeApi.Plot = function()
+			local plotForBelt = saeApi.OwnPlot()
+			if plotForBelt then
+				return plotForBelt
+			end
+			local plots = workspace:FindFirstChild("Plots")
+			local plotAnchor = averagePlacedPoints()
+			if not plots or not plotAnchor then
+				return nil
+			end
+			local huge = math.huge
+			local nearestPlot = nil
+
+			for _, child in ipairs(plots:GetChildren()) do
+				local ok, result, result2 = pcall(function()
+					return child:GetBoundingBox()
+				end)
+
+				if ok and result and result2 then
+					local plotLocalPoint = result:PointToObjectSpace(plotAnchor)
+					local n = result2.X / 2
+					local flag = math.abs(plotLocalPoint.X) <= n
+
+					if flag then
+						local halfXSize = result2.Z / 2
+						flag = math.abs(plotLocalPoint.Z) <= halfXSize
+					end
+
+					if flag then
+						return child
+					end
+					local magnitude = (result.Position - plotAnchor).Magnitude
+
+					if magnitude < huge then
+						nearestPlot = child
+						huge = magnitude
+					end
+				end
+			end
+
+			if nearestPlot and huge <= 60 then
+				return nearestPlot
+			end
+			return nil
+		end
+
+		saeApi.Belt = function()
+			local beltPlot = saeApi.Plot()
+			if not beltPlot then
+				return nil
+			end
+			local treadmillBottom = beltPlot:FindFirstChild("TreadmillBottom")
+			if treadmillBottom and treadmillBottom:IsA("BasePart") then
+				return treadmillBottom
+			end
+			local clientTreadmillRenders = workspace:FindFirstChild("__ClientTreadmillRenders")
+			clientTreadmillRenders = clientTreadmillRenders and clientTreadmillRenders:FindFirstChild("TreadmillRender_" .. beltPlot.Name)
+			local boundingBoxPart = clientTreadmillRenders and (clientTreadmillRenders:FindFirstChild("BoundingBoxPart") or clientTreadmillRenders:IsA("Model") and clientTreadmillRenders.PrimaryPart or clientTreadmillRenders:FindFirstChildWhichIsA("BasePart"))
+			if boundingBoxPart then
+				return boundingBoxPart
+			end
+			local treadmillUpgrade = beltPlot:FindFirstChild("TreadmillUpgrade")
+			return treadmillUpgrade and treadmillUpgrade:FindFirstChildWhichIsA("BasePart") or nil
+		end
+
+		saeApi.DistanceTo = function(distanceTarget)
+			local rootForDistance = saeApi.Root()
+			if not rootForDistance or not distanceTarget then
+				return math.huge
+			end
+			return (rootForDistance.Position - distanceTarget).Magnitude
+		end
+
+		do
+			local beltSavedParts = {}
+			local n = 0
+
+			--!mv:omit
+			local function getTreadmillParts()
+				local treadmillPlot = saeApi.Plot()
+				if not treadmillPlot then
+					return {}
+				end
+				local treadmillParts = {}
+
+				for _, treadmillChildName in ipairs({ "TreadmillBottom", "TreadmillUpgrade" }) do
+					local treadmillChild = treadmillPlot:FindFirstChild(treadmillChildName)
+
+					if treadmillChild then
+						if treadmillChild:IsA("BasePart") then
+							table.insert(treadmillParts, treadmillChild)
+						else
+							for _, descendant in ipairs(treadmillChild:GetDescendants()) do
+								if descendant:IsA("BasePart") then
+									table.insert(treadmillParts, descendant)
+								end
+							end
+						end
+					end
+				end
+
+				local clientTreadmillRenders = workspace:FindFirstChild("__ClientTreadmillRenders")
+				clientTreadmillRenders = clientTreadmillRenders and clientTreadmillRenders:FindFirstChild("TreadmillRender_" .. treadmillPlot.Name)
+
+				if clientTreadmillRenders then
+					for _, descendant in ipairs(clientTreadmillRenders:GetDescendants()) do
+						if descendant:IsA("BasePart") then
+							table.insert(treadmillParts, descendant)
+						end
+					end
+				end
+
+				return treadmillParts
+			end
+
+			--!mv:omit
+			local function hideBeltParts()
+				for _, hiddenPart in ipairs(getTreadmillParts()) do
+					if not beltSavedParts[hiddenPart] then
+						beltSavedParts[hiddenPart] = {
+							CFrame = hiddenPart.CFrame,
+							CanTouch = hiddenPart.CanTouch,
+							CanCollide = hiddenPart.CanCollide,
+							Transparency = hiddenPart.Transparency,
+						}
+
+						pcall(function()
+							hiddenPart.CanTouch = false
+							hiddenPart.CanCollide = false
+							hiddenPart.Transparency = 1
+							hiddenPart.CFrame = hiddenPart.CFrame - Vector3.new(0, 120, 0)
+						end)
+					end
+				end
+			end
+
+			--!mv:omit
+			local function restoreBeltParts()
+				for k, savedPartState in pairs(beltSavedParts) do
+					if k and k.Parent then
+						pcall(function()
+							k.CFrame = savedPartState.CFrame
+							k.CanTouch = savedPartState.CanTouch
+							k.CanCollide = savedPartState.CanCollide
+							k.Transparency = savedPartState.Transparency
+						end)
+					end
+				end
+
+				table.clear(beltSavedParts)
+			end
+
+			saeApi.HoldBelt = function()
+				n += 1
+				hideBeltParts()
+			end
+
+			saeApi.ReleaseBelt = function()
+				n = math.max(0, n - 1)
+
+				if n == 0 then
+					restoreBeltParts()
+				end
+			end
+
+			saeApi.BeltHeld = function()
+				return n > 0
+			end
+
+			saeApi.RefreshBeltHide = function()
+				if n > 0 then
+					hideBeltParts()
+				end
+			end
+
+			addCleanup(function()
+				n = 0
+				restoreBeltParts()
+			end)
+
+			saeApi.LeaveBelt = function()
+				local rfTreadmillAskDoff = networking:FindFirstChild("RF/Treadmill/AskDoff")
+
+				if rfTreadmillAskDoff and rfTreadmillAskDoff:IsA("RemoteFunction") then
+					pcall(rfTreadmillAskDoff.InvokeServer, rfTreadmillAskDoff)
+				end
+			end
+
+			saeApi.Treadmill = { Riding = false }
+
+			saeApi.ResetBelt = function()
+				n = 0
+				restoreBeltParts()
+			end
+
+			saeApi.OnBelt = function()
+				local beltPart = saeApi.Belt()
+				if not beltPart or beltSavedParts[beltPart] then
+					return false
+				end
+				local beltRoot = saeApi.Root()
+				if not beltRoot then
+					return false
+				end
+				local beltLocalPoint = beltPart.CFrame:PointToObjectSpace(beltRoot.Position)
+				local beltHalfX = beltPart.Size.X / 2 + 2
+				local flag = math.abs(beltLocalPoint.X) <= beltHalfX
+
+				if flag then
+					local beltHalfZ = beltPart.Size.Z / 2 + 2
+					flag = math.abs(beltLocalPoint.Z) <= beltHalfZ
+				end
+
+				return flag and beltLocalPoint.Y >= -2 and beltLocalPoint.Y <= beltPart.Size.Y / 2 + 8
+			end
+		end
+
+		saeApi.ExitBelt = function()
+			saeApi.Treadmill.Riding = false
+			saeApi.LeaveBelt()
+			local character = localPlayer.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+			if humanoid then
+				pcall(function()
+					humanoid.Jump = true
+					humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+				end)
+			end
+
+			task.wait(0.35)
+		end
+
+		saeApi.Flying = false
+		saeApi.Driving = 0
+
+		saeApi.BeginFlight = function()
+			saeApi.Flying = true
+			local character = localPlayer.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+			if humanoid then
+				humanoid.PlatformStand = true
+
+				pcall(function()
+					humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+				end)
+			end
+
+			return saeApi.Root() ~= nil
+		end
+
+		saeApi.SetFlightVelocity = function(assemblyLinearVelocity)
+			local flightRoot = saeApi.Root()
+
+			if flightRoot then
+				flightRoot.AssemblyLinearVelocity = assemblyLinearVelocity
+				flightRoot.AssemblyAngularVelocity = Vector3.zero
+			end
+		end
+
+		saeApi.EndFlight = function()
+			saeApi.Flying = false
+			local endFlightRoot = saeApi.Root()
+
+			if endFlightRoot then
+				pcall(function()
+					endFlightRoot.AssemblyLinearVelocity = Vector3.zero
+					endFlightRoot.AssemblyAngularVelocity = Vector3.zero
+				end)
+			end
+
+			local character = localPlayer.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+			if humanoid then
+				humanoid.PlatformStand = false
+			end
+		end
+
+		do
+			local godModeStates = {
+				Enum.HumanoidStateType.FallingDown,
+				Enum.HumanoidStateType.Ragdoll,
+				Enum.HumanoidStateType.Physics,
+				Enum.HumanoidStateType.Seated,
+				Enum.HumanoidStateType.PlatformStanding,
+			}
+
+			local savedCollisions = {}
+			local flag = false
+
+			saeApi.GodMode = function(godModeEnabled)
+				local character = localPlayer.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+				if not character or not humanoid then
+					return
+				end
+
+				if godModeEnabled then
+					flag = true
+
+					for _, disabledState in ipairs(godModeStates) do
+						pcall(function()
+							humanoid:SetStateEnabled(disabledState, false)
+						end)
+					end
+
+					pcall(function()
+						humanoid.BreakJointsOnDeath = false
+					end)
+
+					for _, descendant in ipairs(character:GetDescendants()) do
+						if descendant:IsA("BasePart") and savedCollisions[descendant] == nil then
+							savedCollisions[descendant] = descendant.CanCollide
+
+							pcall(function()
+								descendant.CanCollide = false
+							end)
+						end
+					end
+				elseif flag then
+					flag = false
+
+					for _, reenabledState in ipairs(godModeStates) do
+						pcall(function()
+							humanoid:SetStateEnabled(reenabledState, true)
+						end)
+					end
+
+					for k, savedCollision in pairs(savedCollisions) do
+						if k and k.Parent then
+							pcall(function()
+								k.CanCollide = savedCollision
+							end)
+						end
+					end
+
+					table.clear(savedCollisions)
+				end
+			end
+		end
+
+		saeApi.GodTick = function()
+			local character = localPlayer.Character
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+			if humanoid and humanoid.Health < humanoid.MaxHealth then
+				pcall(function()
+					humanoid.Health = humanoid.MaxHealth
+				end)
+			end
+		end
+
+		saeApi.StopWalking = function()
+			local character = localPlayer.Character
+			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
+			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+			if humanoid and humanoidRootPart then
+				pcall(function()
+					humanoid:MoveTo(humanoidRootPart.Position)
+					humanoid:Move(Vector3.zero, false)
+				end)
+			end
+		end
+
+		--!mv:omit
+		local function walkToPoint(walkTarget, walkReach, walkTimeout, walkCancel)
+			local n = tonumber(walkReach) or 6
+			local walkTimeoutLimit = tonumber(walkTimeout) or 10
+			local walkElapsed = 0
+			local flag = nil
+			local walkStuckTime = 0
+			local jumpCooldown = 0
+
+			while walkElapsed < walkTimeoutLimit do
+				if type(walkCancel) == "function" and walkCancel() then
+					saeApi.StopWalking()
+					return false
+				end
+				local character = localPlayer.Character
+				local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
+				character = character and character:FindFirstChildOfClass("Humanoid")
+				if not humanoidRootPart or not character or character.Health <= 0 then
+					return false
+				end
+
+				if (humanoidRootPart.Position - walkTarget).Magnitude <= n then
+					saeApi.StopWalking()
+					return true
+				end
+				flag = flag and (humanoidRootPart.Position - flag).Magnitude < 1
+
+				if flag then
+					walkStuckTime += 0.2
+				else
+					walkStuckTime = 0
+				end
+
+				flag = humanoidRootPart.Position
+				jumpCooldown = math.max(0, jumpCooldown - 0.2)
+
+				if walkStuckTime >= 0.8 and jumpCooldown <= 0 then
+					saeApi.LeaveBelt()
+
+					pcall(function()
+						character.Jump = true
+					end)
+
+					walkStuckTime = 0
+					jumpCooldown = 1.5
+				end
+
+				character:MoveTo(walkTarget)
+				walkElapsed += task.wait(0.2)
+			end
+
+			saeApi.StopWalking()
+			return saeApi.DistanceTo(walkTarget) <= n
+		end
+
+		saeApi.WalkTo = function(walkToTarget, walkToReach, walkToTimeout, walkToCancel)
+			saeApi.Driving = saeApi.Driving + 1
+			local ok, result = pcall(walkToPoint, walkToTarget, walkToReach, walkToTimeout, walkToCancel)
+			saeApi.Driving = math.max(0, saeApi.Driving - 1)
+			return ok and result == true
+		end
+
+		local mutationNames = {
+			Boss = "Fractured",
+			GreatBloom = "Spirit Bloom",
+			Sakura = "Bloom",
+			Monstrous = "Parasite",
+		}
+
+		task.spawn(function()
+			local mutations = tbl.Mutations
+
+			local ok, result = pcall(function()
+				return mutations.All()
+			end)
+
+			if ok and type(result) == "table" then
+				for k, mutationEntry in pairs(result) do
+					local id = type(mutationEntry) == "table" and (mutationEntry.Id or k) or nil
+					local label = type(mutationEntry) == "table" and mutationEntry.Label or nil
+
+					if id ~= nil and type(label) == "string" and label ~= "" then
+						mutationNames[tostring(id)] = label
+					end
+				end
+			end
+		end)
+
+		mutationLabel = function(mutationId)
+			return mutationNames[tostring(mutationId)] or tostring(mutationId)
+		end
+
+		local enabledAreas, n, targetRarities, targetCategories, forcedQueue, priorityUids, cancelledUids, flag, indexEggValues, minStealValue, carryHeightOffset
+		local maxRunSpeed, stopSteal
+
+		do
+			local areaList = {
+				"Forest",
+				"Desert",
+				"Snow",
+				"Lake",
+				"Jungle",
+				"Volcano",
+				"Prehistoric",
+				"Cosmic",
+				"Abyss Ocean",
+				"Cherry Blossom",
+				"Light Dark",
+				"Titan Temple",
+			}
+
+			local areaSet = {}
+
+			for _, areaName in ipairs(areaList) do
+				areaSet[areaName] = true
+			end
+
+			task.spawn(function()
+				local eggState = tbl.EggState
+
+				local ok, result = pcall(function()
+					return eggState.ReadFieldEggs()
+				end)
+
+				if ok and type(result) == "table" and type(result.Records) == "table" then
+					for _, record in pairs(result.Records) do
+						local areaId = type(record) == "table" and record.AreaId or nil
+
+						if type(areaId) == "string" and not areaSet[areaId] then
+							areaSet[areaId] = true
+							table.insert(areaList, areaId)
+						end
+					end
+				end
+			end)
+
+			minRarityOptions = { "Any" }
+			rarityNumberByName = { Any = 0 }
+			local rarityNames = {}
+			local directory = tbl.Assets and tbl.Assets.Directory
+
+			if type(directory) == "table" then
+				for _, rarityAsset in pairs(directory) do
+					local rarity = type(rarityAsset) == "table" and rarityAsset.Rarity or nil
+					local flag2 = type(rarity) == "table"
+
+					if flag2 then
+						flag2 = tonumber(rarity.RarityNumber or rarity.Rank)
+					end
+
+					local rarityNum = flag2 or nil
+
+					if rarityNum then
+						local str = rarityNames[rarityNum]
+
+						if not str then
+							str = tostring(rarity.DisplayName or rarity._id or rarityNum)
+						end
+
+						rarityNames[rarityNum] = str
+					end
+				end
+			end
+
+			if next(rarityNames) == nil then
+				rarityNames = {
+					"Common",
+					"Uncommon",
+					"Rare",
+					"Epic",
+					"Legendary",
+					"Mythic",
+					"Cosmic",
+					"Secret",
+					"Eternal",
+					"Divine",
+				}
+			end
+
+			local sortedRarities = {}
+
+			for k in pairs(rarityNames) do
+				table.insert(sortedRarities, k)
+			end
+
+			table.sort(sortedRarities)
+
+			for _, sortedRarityNum in ipairs(sortedRarities) do
+				table.insert(minRarityOptions, rarityNames[sortedRarityNum])
+				rarityNumberByName[rarityNames[sortedRarityNum]] = sortedRarityNum
+			end
+
+			stealPriorityOptions = { "Best Rarity", "Biggest Weight", "Best Mutation", "Highest Value", "Lowest Value" }
+			enabledAreas = {}
+			n = 0
+			targetRarities = {}
+			targetCategories = {}
+			forcedQueue = {}
+			priorityUids = {}
+			cancelledUids = {}
+			saeApi.Steal.RiftPriority = false
+			saeApi.Steal.RiftNeeds = {}
+			flag = false
+			indexEggValues = {}
+			minStealValue = 0
+			stealPriority = stealPriorityOptions[4]
+			carryHeightOffset = 27.4
+			maxRunSpeed = 400
+			stopSteal = nil
+
+			autoStealToggle = autoStealSection:CreateToggle({
+				Name = "Auto Steal",
+				Default = false,
+				NoRestore = true,
+				Callback = function()
+					if stopSteal then
+						stopSteal()
+					end
+				end,
+			})
+
+			for _, areaNameLoop in ipairs(areaList) do
+				enabledAreas[areaNameLoop] = true
+			end
+
+			fixNoneLabel(autoStealSection:CreateMultiDropdown({
+				Name = "Target Areas",
+				Options = areaList,
+				Default = areaList,
+				Callback = function(areaSelected)
+					local selectedAreas = {}
+
+					if type(areaSelected) == "table" then
+						for k, areaValue in pairs(areaSelected) do
+							if areaValue == true and type(k) == "string" then
+								selectedAreas[k] = true
+							elseif type(areaValue) == "string" then
+								selectedAreas[areaValue] = true
+							end
+						end
+					end
+
+					if next(selectedAreas) == nil then
+						for _, fallbackAreaName in ipairs(areaList) do
+							selectedAreas[fallbackAreaName] = true
+						end
+					end
+
+					enabledAreas = selectedAreas
+				end,
+			}))
+		end
+
+		local targetRarityList = {}
+		for i = 2, #minRarityOptions do
+			table.insert(targetRarityList, minRarityOptions[i])
+		end
+
+		fixNoneLabel(autoStealSection:CreateMultiDropdown({
+			Name = "Target Rarity",
+			Note = "Only steal eggs of the chosen rarities (empty = all)",
+			Options = targetRarityList,
+			Default = {},
+			Callback = function(raritySel)
+				local selectedRarities = {}
+				if type(raritySel) == "table" then
+					for k, v in pairs(raritySel) do
+						if v == true and type(k) == "string" then
+							selectedRarities[k] = true
+						elseif type(v) == "string" then
+							selectedRarities[v] = true
+						end
+					end
+				end
+				targetRarities = selectedRarities
+			end,
+		}))
+
+		autoStealSection:CreateDropdown({
+			Name = "Min Rarity",
+			Note = "Steal eggs of the chosen rarity and every rarity above it",
+			Options = minRarityOptions,
+			Default = minRarityOptions[1],
+			Callback = function(rarityName)
+				n = rarityNumberByName[rarityName] or 0
+			end,
+		})
+
+		createValueSlider(autoStealSection, {
+			Name = "Min Steal Value",
+			Note = "Skip eggs worth less than this. Drag or type 250k, 50m, 1.5b",
+			Legacy = "Min Value To Steal",
+			SectionName = "Auto Steal",
+			OnRaw = function(rawStealValue)
+				minStealValue = rawStealValue
+			end,
+		})
+
+		do
+			local eggOptions = {}
+			local optionCategory = {}
+			local directory = tbl.Assets and tbl.Assets.Directory
+			local eggRecords = {}
+
+			if type(directory) == "table" then
+				for k, eggAsset in pairs(directory) do
+					local rarity = type(eggAsset) == "table" and eggAsset.Rarity or nil
+					local rarity2 = type(rarity) == "table"
+
+					if rarity2 then
+						rarity2 = tonumber(rarity.RarityNumber or rarity.Rank)
+					end
+
+					rarity2 = rarity2 or nil
+
+					if rarity2 then
+						local insert = table.insert
+						local eggRecord = { Category = tostring(k) }
+						local tostring = tostring
+						k = eggAsset.DisplayName or k
+						eggRecord.Name = tostring(k)
+						eggRecord.Rarity = rarity2
+						eggRecord.RarityName = tostring(rarity.DisplayName or rarity._id or rarity2)
+						insert(eggRecords, eggRecord)
+					end
+				end
+			end
+
+			table.sort(eggRecords, function(sortEggA, sortEggB)
+				if sortEggA.Rarity ~= sortEggB.Rarity then
+					return sortEggA.Rarity > sortEggB.Rarity
+				end
+				return sortEggA.Name < sortEggB.Name
+			end)
+
+			for _, eggRecordItem in ipairs(eggRecords) do
+				local str = string.format("%s [%s]", eggRecordItem.Name, eggRecordItem.RarityName)
+
+				if optionCategory[str] then
+					str = string.format("%s [%s] (%s)", eggRecordItem.Name, eggRecordItem.RarityName, eggRecordItem.Category)
+				end
+
+				table.insert(eggOptions, str)
+				optionCategory[str] = eggRecordItem.Category
+			end
+
+			fixNoneLabel(autoStealSection:CreateMultiDropdown({
+				Name = "Target Specific Eggs",
+				Note = "Only steal these eggs (empty = all)",
+				Options = eggOptions,
+				Default = {},
+				Callback = function(selectedEggs)
+					local selectedCategories = {}
+
+					if type(selectedEggs) == "table" then
+						for k, selectedValue in pairs(selectedEggs) do
+							k = selectedValue == true and type(k) == "string" and k
+
+							if k then
+								selectedValue = k
+							else
+								selectedValue = type(selectedValue) == "string" and selectedValue
+							end
+
+							selectedValue = selectedValue or nil
+
+							if selectedValue and optionCategory[selectedValue] then
+								selectedCategories[optionCategory[selectedValue]] = true
+							end
+						end
+					end
+
+					targetCategories = selectedCategories
+				end,
+			}))
+		end
+
+		do
+			local riftCooldown = 30
+			local riftToggle = nil
+			local flag2 = false
+			local nextRiftAt = 0
+
+			--!mv:omit
+			local function getOwnedCategories()
+				local ownedCategories = {}
+				local save2 = tbl.Save
+
+				if type(save2) == "table" and type(save2.Get) == "function" then
+					local ok, result = pcall(save2.Get)
+
+					if ok and type(result) == "table" then
+						local pairs = pairs
+						local inventory = result.Inventory or {}
+
+						for _, invItem in pairs(inventory) do
+							if type(invItem) == "table" and invItem.Category ~= nil then
+								ownedCategories[tostring(invItem.Category)] = true
+							end
+						end
+
+						local invPairs = pairs
+						local eggInventory = result.EggInventory or {}
+
+						for _, eggInvItem in invPairs(eggInventory) do
+							if type(eggInvItem) == "table" and eggInvItem.AssetCategory ~= nil then
+								ownedCategories[tostring(eggInvItem.AssetCategory)] = true
+							end
+						end
+					end
+				end
+
+				return ownedCategories
+			end
+
+			--!mv:omit
+			local function refreshRiftNeeds()
+				local rfScrambleTradeInAskState = networking:FindFirstChild("RF/ScrambleTradeIn/AskState")
+				if not rfScrambleTradeInAskState or not rfScrambleTradeInAskState:IsA("RemoteFunction") then
+					return
+				end
+				local ok, result = pcall(rfScrambleTradeInAskState.InvokeServer, rfScrambleTradeInAskState)
+				if not ok or type(result) ~= "table" or type(result.Requirements) ~= "table" then
+					return
+				end
+				local ownedSet = getOwnedCategories()
+				local riftNeeds = {}
+
+				for _, requirement in pairs(result.Requirements) do
+					if not ownedSet[tostring(requirement)] then
+						riftNeeds[tostring(requirement)] = true
+					end
+				end
+
+				saeApi.Steal.RiftNeeds = riftNeeds
+			end
+
+			scheduler.Add(function()
+				if not saeApi.Steal.RiftPriority or flag2 or os.clock() < nextRiftAt then
+					return false
+				end
+				flag2 = true
+				nextRiftAt = os.clock() + riftCooldown
+
+				task.spawn(function()
+					pcall(refreshRiftNeeds)
+					flag2 = false
+				end)
+
+				return false
+			end)
+
+			--!mv:omit
+			local function consumeRiftNeeds()
+				local riftNeeds = saeApi.Steal.RiftNeeds
+				if not saeApi.Steal.RiftPriority or next(riftNeeds) == nil then
+					return
+				end
+				local ownedSet2 = getOwnedCategories()
+				local flag3 = false
+
+				for k in pairs(riftNeeds) do
+					if ownedSet2[k] then
+						riftNeeds[k] = nil
+						flag3 = true
+					end
+				end
+
+				if flag3 then
+					scheduler.Wake()
+				end
+			end
+
+			local save2 = tbl.Save
+
+			if type(save2) == "table" and type(save2.FieldSignal) == "function" then
+				for _, saveFieldName in ipairs({ "EggInventory", "Inventory" }) do
+					local ok, result = pcall(save2.FieldSignal, saveFieldName)
+
+					if ok and type(result) == "table" and type(result.Connect) == "function" then
+						local ok2, result2 = pcall(result.Connect, result, function()
+							task.defer(consumeRiftNeeds)
+						end)
+
+						if ok2 and result2 then
+							addCleanup(function()
+								pcall(function()
+									result2:Disconnect()
+								end)
+							end)
+						end
+					end
+				end
+			end
+
+			riftToggle = autoStealSection:CreateToggle({
+				Name = "Steal Missing Lab Eggs",
+				Default = false,
+				Callback = function()
+					saeApi.Steal.RiftPriority = saeApi.Toggle(riftToggle, false) == true
+					nextRiftAt = 0
+
+					if not saeApi.Steal.RiftPriority then
+						saeApi.Steal.RiftNeeds = {}
+					end
+
+					scheduler.Wake()
+				end,
+			})
+		end
+
+		do
+			local indexScanInterval = 5
+			local claimInterval = 5
+			local claimCooldown = 60
+			local indexToggle = nil
+			local nextIndexScan = 0
+			local nextClaim = 0
+			local flag2 = false
+			local lastClaimById = {}
+
+			--!mv:omit
+			local function getSaveData()
+				local save2 = tbl.Save
+
+				if type(save2) == "table" and type(save2.Get) == "function" then
+					local ok, result = pcall(save2.Get)
+					if ok and type(result) == "table" then
+						return result
+					end
+				end
+
+				return nil
+			end
+
+			--!mv:omit
+			local function buildMissingIndex()
+				local saveData = getSaveData()
+				local directory = tbl.Areas and tbl.Areas.Directory
+				local directory2 = tbl.Assets and tbl.Assets.Directory
+				if not saveData or type(directory) ~= "table" or type(directory2) ~= "table" then
+					return
+				end
+				local index = type(saveData.Index) == "table" and saveData.Index or {}
+				local ownedCategories2 = {}
+				local pairs = pairs
+				local inventory = saveData.Inventory or {}
+
+				for _, invItem2 in pairs(inventory) do
+					if type(invItem2) == "table" and invItem2.Category ~= nil then
+						ownedCategories2[tostring(invItem2.Category)] = true
+					end
+				end
+
+				local invPairs2 = pairs
+				local eggInventory = saveData.EggInventory or {}
+
+				for _, eggInvItem2 in invPairs2(eggInventory) do
+					if type(eggInvItem2) == "table" and eggInvItem2.AssetCategory ~= nil then
+						ownedCategories2[tostring(eggInvItem2.AssetCategory)] = true
+					end
+				end
+
+				local missingValues = {}
+
+				for _, dropAsset in pairs(directory) do
+					local flag3 = type(dropAsset) == "table" and type(dropAsset.Rarity) == "table"
+
+					if flag3 then
+						flag3 = tonumber(dropAsset.Rarity.RarityNumber or dropAsset.Rarity.Rank)
+					end
+
+					flag3 = flag3 or 0
+					local dropPairs = pairs
+					local dropTable = type(dropAsset) == "table" and dropAsset.DropTable or {}
+
+					for _, dropEntry in dropPairs(dropTable) do
+						local flag4 = type(dropEntry) == "table" and dropEntry[1] or nil
+						local dropWeight = type(dropEntry) == "table" and tonumber(dropEntry[2]) or 0
+						local flag5 = flag4 ~= nil and directory2[flag4] or nil
+
+						if type(flag5) == "table" and dropWeight > 0 and flag5.DontRoll ~= true then
+							local str = tostring(flag4)
+
+							if index[flag4] ~= true and not ownedCategories2[str] and (missingValues[str] == nil or flag3 > missingValues[str]) then
+								missingValues[str] = flag3
+							end
+						end
+					end
+				end
+
+				indexEggValues = missingValues
+			end
+
+			local function invokeRemote(invokeRemoteName, ...)
+				local invokeRemoteInst = networking:FindFirstChild(invokeRemoteName)
+				if not invokeRemoteInst or not invokeRemoteInst:IsA("RemoteFunction") then
+					return false
+				end
+				local ok, result = pcall(invokeRemoteInst.InvokeServer, invokeRemoteInst, ...)
+				return ok and result ~= false
+			end
+
+			--!mv:omit
+			local function collectAssetIds(moduleTable, listPaths)
+				local collectedIds = {}
+				if type(moduleTable) ~= "table" then
+					return collectedIds
+				end
+
+				for _, listPath in ipairs(listPaths) do
+					local flag3 = moduleTable
+
+					for _, listKey in ipairs(listPath) do
+						flag3 = type(flag3) == "table" and flag3[listKey] or nil
+					end
+
+					local ipairs = ipairs
+					local listNode = type(flag3) == "table" and flag3 or {}
+
+					for _, listEntry in ipairs(listNode) do
+						if type(listEntry) == "table" and listEntry.AssetId ~= nil then
+							table.insert(collectedIds, listEntry.AssetId)
+						end
+					end
+				end
+
+				return collectedIds
+			end
+
+			local limitedEggModules = {
+				{
+					Id = "LimitedEgg",
+					Gear = "GravityDisruptor",
+					Module = "LimitedEgg",
+					Lists = { { "Entries" }, { "MechaReroll", "Entries" } },
+				},
+				{
+					Id = "BrainrotEgg",
+					Gear = "BeeLauncher",
+					Module = "BrainrotEgg",
+					Lists = { { "Entries" } },
+				},
+				{
+					Id = "MonsterEgg",
+					Gear = "BeeLauncher",
+					Module = "MonsterEgg",
+					Lists = { { "Entries" }, { "MechaEntries" } },
+				},
+			}
+
+			local function claimIndexEggs()
+				local saveData2 = getSaveData()
+				if not saveData2 then
+					return
+				end
+				local index = type(saveData2.Index) == "table" and saveData2.Index or {}
+				local indexClaimedCategories = type(saveData2.IndexClaimedCategories) == "table" and saveData2.IndexClaimedCategories or {}
+
+				for k, indexEntryValue in pairs(index) do
+					if indexEntryValue == true and indexClaimedCategories[k] ~= true then
+						invokeRemote("RF/Codex/AskRedeemAll")
+						break
+					end
+				end
+
+				local gearInventory = type(saveData2.GearInventory) == "table" and saveData2.GearInventory or {}
+
+				for _, moduleConfig in ipairs(limitedEggModules) do
+					local flag3 = (tonumber(gearInventory[moduleConfig.Gear]) or 0) <= 0
+
+					if flag3 then
+						flag3 = os.clock() >= (lastClaimById[moduleConfig.Id] or 0)
+					end
+
+					if flag3 then
+						local moduleAssetIds = collectAssetIds(tbl[moduleConfig.Module], moduleConfig.Lists)
+						local flag4 = #moduleAssetIds > 0
+
+						for _, moduleAssetId in ipairs(moduleAssetIds) do
+							if index[moduleAssetId] ~= true then
+								flag4 = false
+								break
+							end
+						end
+
+						if flag4 then
+							lastClaimById[moduleConfig.Id] = os.clock() + claimCooldown
+							invokeRemote("RF/Codex/AskRedeemLimitedEgg", moduleConfig.Id)
+						end
+					end
+				end
+			end
+
+			scheduler.Add(function()
+				local now = os.clock()
+
+				if flag and now >= nextIndexScan then
+					nextIndexScan = now + indexScanInterval
+					pcall(buildMissingIndex)
+				end
+
+				if not flag2 and now >= nextClaim and saeApi.Toggle(saeApi.IndexClaimHandle, false) then
+					flag2 = true
+					nextClaim = now + claimInterval
+
+					task.spawn(function()
+						pcall(claimIndexEggs)
+						flag2 = false
+					end)
+				end
+
+				return false
+			end)
+
+			indexToggle = autoStealSection:CreateToggle({
+				Name = "Steal Missing Index Eggs",
+				Note = "Also steal eggs missing from your index, highest area first",
+				Default = false,
+				Callback = function()
+					flag = saeApi.Toggle(indexToggle, false) == true
+					nextIndexScan = 0
+
+					if not flag then
+						indexEggValues = {}
+					end
+
+					scheduler.Wake()
+				end,
+			})
+
+			saeApi.IndexClaimRestart = function()
+				nextClaim = 0
+				scheduler.Wake()
+			end
+		end
+
+		saeApi.Steal.PriorityHandle = autoStealSection:CreateDropdown({
+			Name = "Steal Priority",
+			Options = stealPriorityOptions,
+			Default = stealPriorityOptions[4],
+			Callback = function(priorityValue)
+				if table.find(stealPriorityOptions, priorityValue) then
+					stealPriority = priorityValue
+
+					if type(saeApi.ResortSteal) == "function" then
+						saeApi.ResortSteal()
+					end
+				end
+			end,
+		})
+
+		saeApi.SafeCarry.RunHandle = autoStealSection:CreateSlider({
+			Name = "Tween Speed",
+			Note = "Over 100% may glitch",
+			Min = 50,
+			Max = 115,
+			Default = 100,
+			Increment = 1,
+			Unit = "%",
+			Callback = function(speedPercent)
+				saeApi.SafeCarry.RunSpeed = math.clamp(tonumber(speedPercent) or 100, 50, 115) / 100
+			end,
+		})
+
+		saeApi.SafeCarry.CarryHandle = autoStealSection:CreateSlider({
+			Name = "Carry Speed",
+			Min = 80,
+			Max = 115,
+			Default = 100,
+			Increment = 1,
+			Unit = "%",
+			Callback = function(carryPercent)
+				saeApi.SafeCarry.CarryScale = math.clamp(tonumber(carryPercent) or 100, 80, 115) / 100
+			end,
+		})
+
+		saeApi.SafeCarry.StopsHandle = autoStealSection:CreateSlider({
+			Name = "Delivery Steps",
+			Note = "Delivery Stop: stops on the way home. 3 is recommended; fewer steps is possible but the chance it works drops (1 = no stop)",
+			Min = 1,
+			Max = 6,
+			Default = 3,
+			Increment = 1,
+			Callback = function(stopsValue)
+				local previous = saeApi.SafeCarry.Stops or 3
+				local v = math.clamp(math.floor(tonumber(stopsValue) or 3), 1, 6)
+				saeApi.SafeCarry.Stops = v
+
+				if v <= 2 and v < previous and LinkhiveLib.ParticlesOn and LinkhiveLib.RiskBadge then
+					LinkhiveLib.RiskBadge("DELIVERY STEPS: " .. v .. " - RISKY",
+						"Fewer stops is faster, but the server can reject the delivery, pull you back, or the guard can send the egg back to its nest. 3 is the safe value.", 10)
+				end
+			end,
+		})
+
+		saeApi.GoMethod = {
+			Names = { "Run", "Fly", "Semi TP" },
+			Current = function()
+				return saeApi.SafeCarry.GoMethod or "Semi TP"
+			end,
+			Apply = function(name)
+				local sc = saeApi.SafeCarry
+
+				if not table.find(saeApi.GoMethod.Names, name) then
+					name = "Semi TP"
+				end
+				sc.GoMethod = name
+				sc.RunHeight = (name == "Fly" or name == "Semi TP") and 50 or 0
+				local handle = sc.GoHandle
+
+				if handle and type(handle.Set) == "function" then
+					pcall(handle.Set, handle, name, false)
+				end
+
+				if name == "Semi TP" and sc.InstantSteal and saeApi.Method then
+					saeApi.Method.Apply("Instant TP")
+				end
+			end,
+		}
+
+		saeApi.SafeCarry.Cap = function(ratio)
+			return math.min(ratio, 1.15)
+		end
+
+		saeApi.NoticeLib = LinkhiveLib
+
+		saeApi.Method = {
+			Names = { "Normal", "Instant TP", "Delivery Stop", "Instant Steal" },
+			Current = function()
+				local sc = saeApi.SafeCarry
+
+				if sc.InstantSteal then
+					return "Instant Steal"
+				end
+
+				if sc.Teleport then
+					return "Instant TP"
+				end
+
+				if sc.LineDrop then
+					return "Delivery Stop"
+				end
+				return "Normal"
+			end,
+			Apply = function(name)
+				local sc = saeApi.SafeCarry
+				local ag = saeApi.AntiGuard
+
+				if not table.find(saeApi.Method.Names, name) then
+					name = "Normal"
+				end
+
+				if name == "Instant Steal" and sc.GoMethod == "Semi TP" then
+					name = "Instant TP"
+				end
+
+				saeApi.MethodApplying = true
+				sc.InstantSteal = name == "Instant Steal"
+				sc.Teleport = name == "Instant TP"
+				sc.StopMode = name == "Delivery Stop"
+				sc.LineDrop = name ~= "Normal"
+				sc.HopStop = name == "Instant TP" and 14 or 48
+				sc.SnapPickup = false
+
+				if (name == "Instant TP" or name == "Instant Steal") and saeApi.GoMethod.Current() == "Fly" then
+					saeApi.GoMethod.Apply("Run")
+				end
+				sc.SpeedJitter = sc.LineDrop and 0 or 0.08
+
+				if name ~= "Normal" then
+					local handle = ag.Handle
+
+					if handle and type(handle.Set) == "function" then
+						pcall(handle.Set, handle, false)
+					end
+					ag.Enabled = false
+				end
+
+				local methodHandle = sc.MethodHandle
+
+				if methodHandle and type(methodHandle.Set) == "function" then
+					pcall(methodHandle.Set, methodHandle, name, false)
+				end
+				saeApi.MethodApplying = false
+
+				if name ~= "Normal" and LinkhiveLib and LinkhiveLib.Banner then
+					LinkhiveLib.Banner(name .. ": max 115%, faster = bug", 5)
+				end
+
+				if ag.Render and saeApi.UiDefer then
+					saeApi.UiDefer(function()
+						pcall(ag.Render, false)
+					end)
+				end
+
+				if saeApi.StealPanelSync then
+					pcall(saeApi.StealPanelSync)
+				end
+			end,
+		}
+
+		LinkhiveLib.TripStatus = function()
+			local now = os.clock()
+			local sc = saeApi.SafeCarry
+
+			if sc.LastFailed and now - sc.LastFailed < 3 and sc.LastFailed > (sc.LastDelivered or 0) then
+				return 1, "fail"
+			end
+
+			if sc.LastDelivered and now - sc.LastDelivered < 2 then
+				return 1, "done"
+			end
+			local trip = saeApi.Trip
+
+			if trip and now - (trip.At or 0) < 1.5 then
+				return trip.Progress or 0, "run"
+			end
+
+			if saeApi.Steal.Carrying then
+				return 0.03, "run"
+			end
+			return nil
+		end
+
+		saeApi.SafeCarry.TpFpsCap = true
+
+		saeApi.SafeCarry.DipHigh = 50
+		saeApi.SafeCarry.DipLow = 40
+		saeApi.UserFpsCap = nil
+		saeApi.DipValues = function()
+			local sc = saeApi.SafeCarry
+			local high = math.clamp(math.floor(tonumber(sc.DipHigh) or 50), 10, 240)
+			local low = math.clamp(math.floor(tonumber(sc.DipLow) or 40), 5, high)
+			return high, low
+		end
+		saeApi.RestoreFps = function()
+			if type(setfpscap) ~= "function" then
+				return
+			end
+			local user = tonumber(saeApi.UserFpsCap)
+			local normal = user ~= nil and math.clamp(math.floor(user), 0, 1000) or 240
+			pcall(setfpscap, normal)
+		end
+
+		saeApi.SafeCarry.GoHandle = autoStealSection:CreateDropdown({
+			Name = "Go Method",
+			Note = "How you reach the egg: Run (on the ground), Fly (above the ground) or Semi TP (the yslem clown goes through the Light Dark portal while you stay frozen; with Instant Steal as Delivery Method the Instant Steal way is used)",
+			Options = saeApi.GoMethod.Names,
+			Default = "Semi TP",
+			Callback = function(goMethodName)
+				if table.find(saeApi.GoMethod.Names, goMethodName) and saeApi.GoMethod.Current() ~= goMethodName then
+					saeApi.GoMethod.Apply(goMethodName)
+				end
+			end,
+		})
+
+		saeApi.SafeCarry.MethodHandle = autoStealSection:CreateDropdown({
+			Name = "Delivery Method",
+			Note = "Normal (walk) / Instant TP (standalone: run to the egg, take it, hop home with instantTP) / Delivery Stop (hops with stops) / Instant Steal (standalone: decoy, run to the egg, instantTP home, then the treadmill)",
+			Options = saeApi.Method.Names,
+			Default = "Instant TP",
+			Callback = function(deliveryMethodName)
+				if saeApi.MethodReady and table.find(saeApi.Method.Names, deliveryMethodName) and saeApi.Method.Current() ~= deliveryMethodName then
+					saeApi.Method.Apply(deliveryMethodName)
+				end
+			end,
+		})
+
+		saeApi.PostClone = function()
+			saeApi.DropClone()
+			local character = localPlayer.Character
+			if not character then
+				return
+			end
+			local was = character.Archivable
+			character.Archivable = true
+			local copy = character:Clone()
+			character.Archivable = was
+
+			if copy then
+				for _, d in ipairs(copy:GetDescendants()) do
+					if d:IsA("LuaSourceContainer") or d:IsA("Humanoid") then
+						pcall(function()
+							d:Destroy()
+						end)
+					elseif d:IsA("BasePart") then
+						d.Anchored = true
+						d.CanCollide = false
+						d.CanTouch = false
+						d.CanQuery = false
+					end
+				end
+
+				copy.Name = "Clone"
+				copy.Parent = workspace
+				saeApi.StealClone = copy
+			end
+		end
+
+		saeApi.ClearClones = function()
+			if LinkhiveLib.ReleaseCamera and not (LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen()) then
+				pcall(LinkhiveLib.ReleaseCamera)
+			end
+			pcall(saeApi.DropClone)
+		end
+
+		saeApi.DropClone = function()
+			local copy = saeApi.StealClone
+			saeApi.StealClone = nil
+
+			if copy then
+				pcall(function()
+					copy:Destroy()
+				end)
+			end
+		end
+
+		saeApi.SafeCarry.CarryFps = 35
+		saeApi.CarryCap = {
+			Active = false,
+			On = function(fps)
+				local cap = saeApi.CarryCap
+				if cap.Active or type(setfpscap) ~= "function" then
+					return
+				end
+				cap.Active = true
+				cap.At = os.clock()
+				cap.Pulse = fps == "pulse"
+				if fps == "pulse" then
+					cap.Gen = (cap.Gen or 0) + 1
+					local mine = cap.Gen
+
+					task.spawn(function()
+						local high = true
+
+						while cap.Active and cap.Gen == mine do
+							local dipHigh, dipLow = saeApi.DipValues()
+							pcall(setfpscap, high and dipHigh or dipLow)
+							high = not high
+							task.wait(0.15)
+						end
+					end)
+				else
+					pcall(setfpscap, math.clamp(math.floor(tonumber(fps) or tonumber(saeApi.SafeCarry.CarryFps) or 35), 5, 240))
+				end
+				task.delay(60, function()
+					if cap.Active and os.clock() - cap.At >= 59 then
+						cap.Off()
+					end
+				end)
+			end,
+			Off = function()
+				local cap = saeApi.CarryCap
+				if not cap.Active then
+					return
+				end
+				cap.Active = false
+				saeApi.RestoreFps()
+			end,
+		}
+
+		LinkhiveLib.OnRefFps = function(ref)
+			local sc = saeApi.SafeCarry
+
+			if sc.CarryFpsUser then
+				return
+			end
+			local v = math.clamp(math.floor(ref * 35 / 60 + 0.5), 5, 240)
+			sc.CarryFps = v
+			local handle = sc.CarryFpsHandle
+
+			if handle and type(handle.Set) == "function" then
+				pcall(handle.Set, handle, v, false)
+			end
+		end
+
+		do
+			local A = {
+				Enabled = false,
+				Detail = 2,
+				Active = false,
+				Events = {},
+				Meta = {},
+				T0 = 0,
+				RelocateAt = 0,
+				ImpulseAt = 0,
+				Last = nil,
+				Run = 0,
+				SetQueue = nil,
+				CopyNext = nil,
+			}
+			saeApi.Analyzer = A
+
+			local function ser(v, depth)
+				depth = depth or 0
+				local t = typeof(v)
+
+				if t == "number" then
+					return tostring(math.floor(v * 1000 + 0.5) / 1000)
+				elseif t == "string" then
+					return '"' .. (#v > (A.Detail >= 3 and 200 or 48) and (string.sub(v, 1, A.Detail >= 3 and 200 or 48) .. '~') or v) .. '"'
+				elseif t == "boolean" or t == "nil" then
+					return tostring(v)
+				elseif t == "Vector2" then
+					return string.format("(%.2f, %.2f)", v.X, v.Y)
+				elseif t == "Vector3" then
+					return string.format("(%.1f, %.1f, %.1f)", v.X, v.Y, v.Z)
+				elseif t == "CFrame" then
+					local p = v.Position
+					return string.format("CF(%.1f, %.1f, %.1f)", p.X, p.Y, p.Z)
+				elseif t == "Instance" then
+					return v.ClassName .. ":" .. v.Name
+				elseif t == "table" then
+					if depth >= (A.Detail >= 2 and 2 or 1) then
+						return "{...}"
+					end
+					local parts, n = {}, 0
+
+					for k, val in pairs(v) do
+						n += 1
+
+						if n > (A.Detail == 1 and 8 or (A.Detail == 2 and 16 or 30)) then
+							parts[#parts + 1] = "..."
+							break
+						end
+						parts[#parts + 1] = tostring(k) .. "=" .. ser(val, depth + 1)
+					end
+
+					table.sort(parts)
+					return "{" .. table.concat(parts, ", ") .. "}"
+				end
+				return t
+			end
+			A.Ser = ser
+
+			A.GuardObjects = function()
+				local list = {}
+				local seen = {}
+
+				local function consider(inst)
+					if seen[inst] then
+						return
+					end
+
+					if inst:IsA("Model") then
+						local lower = string.lower(inst.Name)
+
+						if inst:GetAttribute("GuardState") ~= nil or string.find(lower, "guard", 1, true) or string.find(lower, "sentry", 1, true) then
+							seen[inst] = true
+							list[#list + 1] = inst
+						end
+					end
+				end
+
+				for _, child in ipairs(workspace:GetChildren()) do
+					consider(child)
+
+					if child:IsA("Folder") then
+						for _, inner in ipairs(child:GetChildren()) do
+							consider(inner)
+						end
+					end
+				end
+
+				local world = workspace:FindFirstChild("World")
+
+				if world then
+					for _, name in ipairs({ "Sentries", "Guards" }) do
+						local folder = world:FindFirstChild(name)
+
+						if folder then
+							for _, inner in ipairs(folder:GetDescendants()) do
+								consider(inner)
+							end
+						end
+					end
+				end
+
+				return list
+			end
+
+			A.Island = function()
+				local area = saeApi.Steal.CarryAreaId
+
+				if type(area) ~= "string" or area == "" then
+					area = localPlayer:GetAttribute("AreaId")
+				end
+				return type(area) == "string" and area ~= "" and area or "unknown"
+			end
+
+			A.Event = function(name, data)
+				if not A.Active or #A.Events >= (A.Detail == 1 and 120 or (A.Detail == 2 and 300 or 600)) then
+					return
+				end
+				A.Events[#A.Events + 1] = string.format("[%6.2f] %s %s", os.clock() - A.T0, name, data ~= nil and ser(data) or "")
+			end
+
+			--!mv:omit
+			local function copy(text)
+				local fn = setclipboard or toclipboard
+				if type(fn) == "function" then
+					return pcall(fn, text)
+				end
+				return false
+			end
+			A.Copy = copy
+
+			A.Begin = function(method, ladder)
+				A.Run += 1
+				local run = A.Run
+				A.Active = true
+				A.T0 = os.clock()
+				A.Events = {}
+				local root = saeApi.Root()
+				local home = nil
+
+				if type(saeApi.StealHome) == "function" then
+					local ok, value = pcall(saeApi.StealHome)
+					home = ok and value or nil
+				end
+
+				local sc = saeApi.SafeCarry
+				local meta = {}
+				meta[#meta + 1] = os.date("%H:%M:%S") .. " place " .. tostring(game.PlaceId) .. (A.Detail >= 2 and (" job " .. tostring(game.JobId)) or "")
+				local exName = "?"
+
+				if typeof(identifyexecutor) == "function" then
+					local okExec, nameExec = pcall(identifyexecutor)
+					exName = okExec and tostring(nameExec) or "?"
+				end
+
+				meta[#meta + 1] = "exec: " .. exName
+				meta[#meta + 1] = "island: " .. A.Island() .. " / me: " .. tostring(localPlayer:GetAttribute("AreaId"))
+				meta[#meta + 1] = "egg: " .. tostring(sc.Category) .. " x" .. tostring(sc.Mult)
+				meta[#meta + 1] = "method: " .. tostring(method) .. " " .. table.concat(ladder or {}, ">")
+				meta[#meta + 1] = string.format("ws %s root %s home %s", tostring(saeApi.WalkSpeed()), root and ser(root.Position) or "?", home and ser(home) or "?")
+
+				if root and home then
+					meta[#meta + 1] = string.format("dist %.0f", (root.Position - home).Magnitude)
+				end
+
+				local line = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+				line = line and line:FindFirstChild("Areas")
+				line = line and line:FindFirstChild("SeparationLine")
+				meta[#meta + 1] = "line: " .. (line and line:IsA("BasePart") and ser(line.Position) or "none")
+				meta[#meta + 1] = "AG: " .. tostring(saeApi.AntiGuard.Enabled) .. " " .. tostring(type(saeApi.AntiGuard.ProfileName) == "function" and select(2, pcall(saeApi.AntiGuard.ProfileName)) or "?")
+				local guards = tbl.Guards
+				local entry = type(guards) == "table" and type(guards.Directory) == "table" and guards.Directory[tostring(saeApi.Steal.CarryAreaId)] or nil
+				meta[#meta + 1] = A.Detail >= 2 and ("guard: " .. ser(entry)) or ("guard ws: " .. tostring(type(entry) == "table" and entry.WalkSpeed or "?"))
+
+				local keys = { "LineDrop", "StopMode", "Stops", "Hops", "HopRatio", "HopGap", "HopLift", "DirectBudget", "DirectMargin", "LineWait", "CarryRatio", "Height" }
+				local cfg = {}
+
+				if A.Detail >= 3 then
+					for k, v in pairs(sc) do
+						local t = type(v)
+
+						if t == "number" or t == "boolean" or t == "string" then
+							cfg[#cfg + 1] = tostring(k) .. "=" .. ser(v)
+						end
+					end
+
+					table.sort(cfg)
+				else
+					if A.Detail == 2 then
+						for _, k in ipairs({ "StopTime", "FarFromLine", "CrossRatio", "CrossSpeed", "PickupSpeed", "HopStep", "HopStop", "DropDelay", "LineApproach", "ReJump", "RunSpeed", "CarryScale", "CarryFps" }) do
+							keys[#keys + 1] = k
+						end
+					end
+
+					for _, k in ipairs(keys) do
+						cfg[#cfg + 1] = k .. "=" .. ser(sc[k])
+					end
+				end
+
+				meta[#meta + 1] = "cfg: " .. table.concat(cfg, " ")
+				A.Meta = meta
+				A.Event("begin", method)
+
+				task.spawn(function()
+					local last = 0
+
+					while A.Active and A.Run == run do
+						task.wait(A.Detail == 1 and 1 or (A.Detail == 2 and 0.5 or 0.25))
+						local r = saeApi.Root()
+						local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+
+						if r then
+							local ping = 0
+							pcall(function()
+								ping = game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
+							end)
+							A.Event("pos", string.format("%s v%.0f %s c=%s ag=%s %dms", ser(r.Position), r.AssemblyLinearVelocity.Magnitude, humanoid and string.gsub(tostring(humanoid:GetState()), "Enum.HumanoidStateType.", "") or "?", tostring(saeApi.Steal.Carrying), tostring(saeApi.AntiGuard.Busy), ping))
+						end
+
+						if os.clock() - last >= (A.Detail == 1 and 2 or 1) and r then
+							last = os.clock()
+							local found = {}
+
+							for _, child in ipairs(A.GuardObjects()) do
+								found[#found + 1] = { Name = child.Name, State = child:GetAttribute("GuardState") or "?", Dist = (child:GetPivot().Position - r.Position).Magnitude }
+							end
+
+							table.sort(found, function(x, y)
+								return x.Dist < y.Dist
+							end)
+
+							local limit = A.Detail == 1 and 1 or (A.Detail == 2 and 3 or 8)
+
+							for gi = 1, math.min(limit, #found) do
+								local g = found[gi]
+								A.Event("guard", string.format("%s %s %.0f", g.Name, tostring(g.State), g.Dist))
+							end
+						end
+					end
+				end)
+			end
+
+			A.Record = function(island, level, ok)
+				saeApi.MethodStats = saeApi.MethodStats or {}
+				local byIsland = saeApi.MethodStats[island]
+
+				if not byIsland then
+					byIsland = {}
+					saeApi.MethodStats[island] = byIsland
+				end
+
+				local s = byIsland[level]
+
+				if not s then
+					s = { Ok = 0, Fail = 0, Streak = 0, At = 0 }
+					byIsland[level] = s
+				end
+
+				if ok then
+					s.Ok += 1
+					s.Streak = 0
+				else
+					s.Fail += 1
+					s.Streak += 1
+					s.At = os.clock()
+				end
+			end
+
+			A.Finish = function(ok, reason)
+				if not A.Active then
+					return
+				end
+				A.Event("end", { ok = ok, reason = reason })
+				A.Active = false
+				local out = { "Linkhive report: " .. (ok and "DELIVERED" or "FAILED") .. " (" .. tostring(reason) .. ") " .. string.format("%.1fs", os.clock() - A.T0) }
+
+				for _, line in ipairs(A.Meta) do
+					out[#out + 1] = line
+				end
+
+				out[#out + 1] = "--"
+
+				for _, line in ipairs(A.Events) do
+					out[#out + 1] = line
+				end
+
+				local parts = {}
+
+				for island, levels in pairs(saeApi.MethodStats or {}) do
+					for level, s in pairs(levels) do
+						parts[#parts + 1] = string.format("%s/%s %d-%d", island, level, s.Ok, s.Fail)
+					end
+				end
+
+				out[#out + 1] = "stats: " .. (#parts > 0 and table.concat(parts, ", ") or "-")
+				local text = table.concat(out, "\n")
+
+				local cap = A.Detail == 1 and 3200 or (A.Detail == 2 and 8000 or 24000)
+
+				if #text > cap then
+					text = string.sub(text, 1, math.floor(cap * 0.35)) .. "\n...\n" .. string.sub(text, -math.floor(cap * 0.62))
+				end
+
+				A.Last = text
+
+				local tl = table.concat(A.Events, "\n")
+
+				if #tl > 3400 then
+					tl = "...\n" .. string.sub(tl, -3400)
+				end
+
+				A.LastTimeline = string.format("[timeline] %s (%s)\n%s", ok and "DELIVERED" or "FAILED", tostring(reason), tl)
+				A.SetQueue(text, "report")
+
+				if A.Enabled then
+					A.CopyNext("report")
+				end
+			end
+
+			A.Queues = { report = { Parts = {}, Next = 1, N = 4 }, scan = { Parts = {}, Next = 1, N = 5 } }
+
+			A.SetQueue = function(text, which, forcedParts)
+				local q = A.Queues[which or "report"]
+
+				if which == "scan" then
+					q.N = forcedParts or 5
+				end
+				text = string.gsub(text, "[^\n\32-\126]", "?")
+				local target = math.max(1, math.ceil(#text / q.N))
+				q.Parts = {}
+				local current = {}
+				local size = 0
+
+				for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
+					while #line > target * 2 do
+						current[#current + 1] = string.sub(line, 1, target)
+						line = string.sub(line, target + 1)
+						q.Parts[#q.Parts + 1] = table.concat(current, "\n")
+						current = {}
+						size = 0
+					end
+
+					current[#current + 1] = line
+					size += #line + 1
+
+					if size >= target and #q.Parts < q.N - 1 then
+						q.Parts[#q.Parts + 1] = table.concat(current, "\n")
+						current = {}
+						size = 0
+					end
+				end
+
+				q.Parts[#q.Parts + 1] = table.concat(current, "\n")
+
+				while #q.Parts < q.N do
+					q.Parts[#q.Parts + 1] = "(end)"
+				end
+
+				while #q.Parts > q.N do
+					q.Parts[q.N] = q.Parts[q.N] .. "\n" .. table.remove(q.Parts)
+				end
+
+				q.Next = 1
+			end
+
+			A.CopyNext = function(which)
+				which = which or "report"
+				local q = A.Queues[which]
+				local label = which == "scan" and "scan" or "report"
+
+				if #q.Parts == 0 then
+					pcall(saeApi.Notify, "Analyzer", "No " .. label .. " yet")
+					return false
+				end
+
+				if q.Next > q.N then
+					q.Next = 1
+				end
+
+				local k = q.Next
+				local ok = copy(string.format("[%s %d/%d]\n%s", label, k, q.N, q.Parts[k]))
+
+				if not ok then
+					pcall(saeApi.Notify, "Analyzer", string.format("%s part %d/%d: copy FAILED, press again", label, k, q.N))
+					return false
+				end
+
+				q.Next = k + 1
+
+				if k < q.N then
+					pcall(saeApi.Notify, "Analyzer", string.format("%s part %d/%d copied. Paste it, then press the same button", label, k, q.N))
+				else
+					pcall(saeApi.Notify, "Analyzer", string.format("%s part %d/%d copied. All parts done", label, q.N, q.N))
+				end
+				return true
+			end
+
+			local function hook(name, fn)
+				local remote = networking:FindFirstChild(name)
+
+				if remote and remote:IsA("RemoteEvent") then
+					local ok, connection = pcall(function()
+						return remote.OnClientEvent:Connect(fn)
+					end)
+
+					if ok and connection then
+						addCleanup(function()
+							connection:Disconnect()
+						end)
+					end
+				end
+			end
+
+			hook("RE/Alerts/Raise", function(...)
+				A.Event("alert", { ... })
+			end)
+
+			hook("RE/RigSync/Refresh", function(...)
+				local args = { ... }
+				local first = args[1]
+
+				if type(first) == "table" and first.Action == "Relocate" then
+					A.RelocateAt = os.clock()
+				end
+
+				if type(first) == "table" and first.Action == "BeginImpulse" then
+					A.ImpulseAt = os.clock()
+				end
+
+				A.Event("rigsync", args)
+			end)
+
+			hook("RE/EggWorld/FieldEggRedeemVerdict", function(...)
+				A.Event("verdict", { ... })
+			end)
+
+			local eggState = tbl.EggState
+			local carryChanged = type(eggState) == "table" and eggState.CarryChanged or nil
+
+			if type(carryChanged) == "table" and type(carryChanged.Connect) == "function" then
+				pcall(function()
+					local connection = carryChanged:Connect(function(...)
+						A.Event("carry", { ... })
+					end)
+
+					addCleanup(function()
+						pcall(function()
+							connection:Disconnect()
+						end)
+					end)
+				end)
+			end
+
+			saeApi.MethodStats = {}
+
+			local sc0 = saeApi.SafeCarry
+			local Tune = { JumpCap = math.huge, JumpGap = 0.15, Jumped = nil, Ratio = 1.0, Min = 0.85, Max = 1.3, HopRatio = sc0.HopRatio, HopGap = sc0.HopGap, DefaultHopRatio = sc0.HopRatio, DefaultHopGap = sc0.HopGap }
+			saeApi.Tune = Tune
+
+			Tune.Apply = function()
+				local sc = saeApi.SafeCarry
+				sc.EasyRatio = Tune.Ratio
+				sc.HopRatio = Tune.HopRatio
+				sc.HopGap = Tune.HopGap
+			end
+
+			Tune.Learn = function(mode, island, ok, rejected)
+				local jumped = Tune.Jumped
+				Tune.Jumped = nil
+
+				if mode == "Instant TP" and jumped then
+					if ok then
+						Tune.JumpCap = math.min(1e6, math.max(Tune.JumpCap, jumped.Longest) * 1.3)
+					elseif rejected then
+						Tune.JumpCap = math.max(40, math.min(Tune.JumpCap, jumped.Longest) * 0.6)
+						Tune.JumpGap = math.min(0.4, Tune.JumpGap + 0.05)
+						A.Event("tune", string.format("jump cap %d, gap %.2f", Tune.JumpCap, Tune.JumpGap))
+					end
+					return
+				end
+
+				if ok then
+					Tune.Ratio = math.min(Tune.Max, Tune.Ratio + 0.03)
+					Tune.HopRatio = math.min(Tune.DefaultHopRatio, Tune.HopRatio + 0.05)
+					Tune.HopGap = math.max(Tune.DefaultHopGap, Tune.HopGap - 0.01)
+					return
+				end
+
+				if not rejected then
+					return
+				end
+
+				if mode == "Normal" then
+					Tune.Ratio = math.max(Tune.Min, Tune.Ratio - 0.05)
+				else
+					Tune.HopRatio = math.max(0.9, Tune.HopRatio - 0.15)
+					Tune.HopGap = math.min(0.2, Tune.HopGap + 0.02)
+				end
+				A.Event("tune", string.format("hop %.2f every %.2fs, walk %.2f", Tune.HopRatio, Tune.HopGap, Tune.Ratio))
+			end
+		end
+
+		saeApi.AntiGuard.Handle = autoStealSection:CreateToggle({
+			Name = "Anti Guard",
+			Note = "Evade guard strikes when grabbing eggs",
+			Default = false,
+			Callback = function(antiGuardState)
+				if type(antiGuardState) ~= "boolean" then
+					antiGuardState = saeApi.Toggle(saeApi.AntiGuard.Handle, true)
+				end
+
+				saeApi.AntiGuard.Enabled = antiGuardState == true
+
+				if saeApi.AntiGuard.Enabled and not saeApi.MethodApplying and saeApi.Method and saeApi.Method.Current() ~= "Normal" then
+					saeApi.AntiGuard.Enabled = false
+					pcall(saeApi.AntiGuard.Handle.Set, saeApi.AntiGuard.Handle, false)
+					if saeApi.NoticeLib and saeApi.NoticeLib.Banner then
+						pcall(saeApi.NoticeLib.Banner, "Anti Guard is off while " .. saeApi.Method.Current() .. " is selected", 4)
+					end
+				end
+
+				if saeApi.StealPanelSync then
+					pcall(saeApi.StealPanelSync)
+				end
+
+				if saeApi.AntiGuard.Render and saeApi.UiDefer then
+					saeApi.UiDefer(function()
+						pcall(saeApi.AntiGuard.Render, false)
+					end)
+				end
+			end,
+		})
+		saeApi.AntiGuard.PanelHandle = saeApi.AntiGuard.Handle
+
+		local stealPanelToggle = autoStealSection:CreateToggle({
+			Name = "Steal Panel",
+			Note = "Show or hide the Steal Panel window",
+			Default = true,
+			Callback = function(showPanel)
+				if type(showPanel) ~= "boolean" then
+					showPanel = true
+				end
+				if saeApi.OpenStealPanel then
+					pcall(saeApi.OpenStealPanel, showPanel)
+				end
+			end,
+		})
+		saeApi.StealPanelToggle = stealPanelToggle
+
+		local stealToggleRef = nil
+		local stateStatusHandle = nil
+		local eggStatusHandle = nil
+		local str = "None"
+		local str2 = "Idle"
+		local flag2 = false
+		local stealGeneration = 0
+		local nextAttemptByUid = {}
+		local attemptCooldown = 20
+		local uid = nil
+		local shouldCancelSteal
+
+		shouldCancelSteal = MV_OMIT(function(cancelUid)
+			return cancelUid ~= stealGeneration or not saeApi.Toggle(stealToggleRef, false)
+		end)
+
+		local computeNextReset
+
+		do
+			local scheduledWakes = {}
+
+			--!mv:omit
+			local function scheduleWake(wakeTime)
+				if type(wakeTime) ~= "number" or scheduledWakes[wakeTime] then
+					return
+				end
+				scheduledWakes[wakeTime] = true
+
+				task.delay(math.max(0, wakeTime - workspace:GetServerTimeNow()) + 0.05, function()
+					scheduledWakes[wakeTime] = nil
+					scheduler.Wake()
+				end)
+			end
+
+			local lastNightAt = 0
+
+			computeNextReset = function()
+				local areaEggCycle = tbl.AreaEggCycle
+				if type(areaEggCycle) ~= "table" then
+					return nil
+				end
+
+				local ok, result, result2, result3, result4 = pcall(function()
+					local serverTimeNow = workspace:GetServerTimeNow()
+					local nextResetTime = areaEggCycle.NextResetTime
+					return serverTimeNow, areaEggCycle.IsNightPhase(serverTimeNow), areaEggCycle.NextNightTime(serverTimeNow), nextResetTime(serverTimeNow)
+				end)
+
+				if not ok or type(result4) ~= "number" then
+					return nil
+				end
+
+				if result2 == true then
+					lastNightAt = result4 + saeApi.WallOpenDelay()
+					scheduleWake(lastNightAt)
+					return lastNightAt, "night", result
+				end
+
+				if saeApi.WallSealed() then
+					scheduleWake(result + 0.3)
+					return math.max(lastNightAt, result), "wall", result
+				end
+
+				if type(result3) == "number" and result3 > result then
+					scheduleWake(result3)
+				end
+
+				return nil
+			end
+		end
+
+		do
+			local areaEggResetWall = tbl.AreaEggResetWall
+			local changed = type(areaEggResetWall) == "table" and areaEggResetWall.Changed or nil
+
+			if changed and type(changed.Connect) == "function" then
+				local ok, result = pcall(function()
+					return changed:Connect(function()
+						scheduler.Wake()
+					end)
+				end)
+
+				if ok and result then
+					addCleanup(function()
+						pcall(function()
+							result:Disconnect()
+						end)
+					end)
+				end
+			end
+		end
+
+		local resetDelay = 8
+		local priorUids = nil
+		local snapshotDeadline = 0
+		local isNightPending, resetSnapshot, isSnapshotSatisfied
+
+		--!mv:omit
+		local function getUidSet(excludeFirstArea)
+			local uidSet = {}
+			local str3 = "FirstAreaEgg_" .. tostring(localPlayer.UserId)
+			local eggState = tbl.EggState
+
+			if type(eggState) == "table" and type(eggState.ReadFieldEggs) == "function" then
+				task.spawn(function()
+					local ok, result = pcall(eggState.ReadFieldEggs)
+
+					if ok and type(result) == "table" and type(result.Records) == "table" then
+						for _, record in pairs(result.Records) do
+							local flag3 = type(record) == "table" and type(record.Uid) == "string"
+
+							if flag3 then
+								flag3 = not (excludeFirstArea and string.sub(record.Uid, 1, #str3) == str3)
+							end
+
+							if flag3 then
+								uidSet[record.Uid] = true
+							end
+						end
+					end
+				end)
+			end
+
+			return uidSet
+		end
+
+		isNightPending = function()
+			if priorUids == nil then
+				return false
+			end
+
+			if saeApi.IsNight() then
+				return true
+			end
+
+			if snapshotDeadline == math.huge then
+				snapshotDeadline = os.clock() + resetDelay
+			end
+
+			return false
+		end
+
+		resetSnapshot = function()
+			if priorUids and snapshotDeadline == math.huge then
+				return
+			end
+			priorUids = getUidSet(true)
+			snapshotDeadline = math.huge
+			table.clear(forcedQueue)
+			table.clear(cancelledUids)
+			table.clear(priorityUids)
+			table.clear(nextAttemptByUid)
+			uid = nil
+		end
+
+		isSnapshotSatisfied = function()
+			if not priorUids then
+				return false
+			end
+
+			if os.clock() >= snapshotDeadline then
+				priorUids = nil
+				return false
+			end
+			local uidSetCheck = getUidSet()
+			if next(uidSetCheck) == nil then
+				return true
+			end
+			local flag3 = false
+			local flag4 = false
+
+			for k in pairs(uidSetCheck) do
+				if priorUids[k] then
+					flag3 = true
+				else
+					flag4 = true
+				end
+			end
+
+			if not flag3 then
+				priorUids = nil
+				return false
+			end
+			return not flag4
+		end
+
+		local buildStealList
+
+		do
+			local function categoryInfo(categoryArg)
+				local directory = tbl.Assets and tbl.Assets.Directory
+				local flag3 = type(directory) == "table" and directory[tostring(categoryArg)] or nil
+				local rarity = type(flag3) == "table" and type(flag3.Rarity) == "table" and flag3.Rarity or nil
+				local categoryInfoRec = {}
+
+				local rName = type(flag3) == "table" and type(flag3.Rarity) == "table" and (flag3.Rarity.DisplayName or flag3.Rarity._id or flag3.Rarity.Name) or nil
+				if rarity then
+					rarity = tonumber(rarity.RarityNumber or rarity.Rank)
+				end
+
+				categoryInfoRec.RarityNumber = rarity or 0
+				categoryInfoRec.RarityName = rName or (rarity and rarityNames and rarityNames[rarity]) or "Unknown"
+				categoryInfoRec.EarningRate = type(flag3) == "table" and tonumber(flag3.EarningRate) or 0
+				return categoryInfoRec
+			end
+
+			local function mutationMultiplier(mutationsArg)
+				local mutations = tbl.Mutations
+
+				if type(mutations) == "table" and type(mutations.EarningsFor) == "function" then
+					local ok, result = pcall(mutations.EarningsFor, type(mutationsArg) == "table" and mutationsArg or {})
+					if ok and type(result) == "number" then
+						return result
+					end
+				end
+
+				return 1
+			end
+
+			local function weightForScale(weightCategory, weightScale)
+				local eggRecords = tbl.EggRecords
+
+				if type(eggRecords) == "table" and type(eggRecords.WeightKgForScale) == "function" then
+					local ok, result = pcall(eggRecords.WeightKgForScale, weightCategory, weightScale)
+					if ok and type(result) == "number" then
+						return result
+					end
+				end
+
+				return 0
+			end
+
+			buildStealList = function(includeAll, allowCarried)
+				local records = nil
+				local eggState = tbl.EggState
+
+				if type(eggState) == "table" and type(eggState.ReadFieldEggs) == "function" then
+					task.spawn(function()
+						local ok, result = pcall(eggState.ReadFieldEggs)
+
+						if ok and type(result) == "table" and type(result.Records) == "table" and next(result.Records) ~= nil then
+							records = result.Records
+						end
+					end)
+				end
+
+				if not records then
+					local rfEggWorldAskFieldEggSnapshot = networking:FindFirstChild("RF/EggWorld/AskFieldEggSnapshot")
+					if not rfEggWorldAskFieldEggSnapshot or not rfEggWorldAskFieldEggSnapshot:IsA("RemoteFunction") then
+						return {}
+					end
+					local ok, result = pcall(rfEggWorldAskFieldEggSnapshot.InvokeServer, rfEggWorldAskFieldEggSnapshot)
+					records = ok and type(result) == "table" and result.Records or nil
+				end
+
+				if type(records) ~= "table" then
+					return {}
+				end
+				local candidates = {}
+				local presentUids = {}
+
+				for _, record in pairs(records) do
+					local uid2 = type(record) == "table" and record.Uid or nil
+
+					if uid2 and record.State ~= "Claimed" then
+						presentUids[uid2] = true
+					end
+
+					local flag3 = record.State == "Carried" and allowCarried == true and includeAll ~= true and not (saeApi.Steal.Carrying and uid2 == saeApi.Steal.CarryUid)
+					local flag4
+
+					if uid2 then
+						flag4 = record.State == "Slot" or record.State == "Dropped" or flag3
+					else
+						flag4 = uid2
+					end
+
+					local forcedEntry = uid2 and forcedQueue[uid2] or nil
+					local flag5 = uid2 and priorityUids[uid2] == true or false
+					local flag6 = includeAll ~= true and flag and uid2 and indexEggValues[tostring(record.AssetCategory)] or nil
+					local flag7 = includeAll ~= true and saeApi.Steal.RiftPriority == true and uid2 ~= nil and saeApi.Steal.RiftNeeds[tostring(record.AssetCategory)] == true
+					local flag8 = includeAll == true or forcedEntry ~= nil or flag5 or flag7 or flag6 ~= nil or enabledAreas[tostring(record.AreaId)] == true
+					local flag9 = includeAll ~= true and forcedEntry == nil and cancelledUids[uid2] == true
+					local flag10 = priorUids ~= nil and priorUids[uid2] == true
+					flag4 = flag4 and typeof(record.BottomCFrame) == "CFrame"
+					local flag11
+
+					if flag4 then
+						flag11 = (nextAttemptByUid[uid2] or 0) <= os.clock()
+					else
+						flag11 = flag4
+					end
+
+					if flag11 and flag8 and not flag9 and not flag10 then
+						local candidateInfo = categoryInfo(record.AssetCategory)
+						local str3 = tostring(record.AssetCategory)
+						local flag12 = candidateInfo.RarityNumber >= n
+						local flagRarity = next(targetRarities) == nil or targetRarities[candidateInfo.RarityName] == true
+						local flag13 = next(targetCategories) == nil or targetCategories[str3] == true
+						local candidateScale = tonumber(record.AssetScale) or 1
+						local candidateMutationMult = mutationMultiplier(record.Mutations)
+						local scaleWeight = candidateScale > 5 and (candidateScale / 5) ^ 1.2 * 19.637875755794113 or candidateScale ^ 1.85
+						local flag14 = minStealValue <= 0 or candidateInfo.EarningRate * scaleWeight * candidateMutationMult >= minStealValue
+						flag14 = flag12 and flagRarity and flag13 and flag14
+						local flag15 = flag7 and not flag14 and not flag5 and forcedEntry == nil and flag6 == nil
+						local lastSkip = includeAll ~= true and saeApi.SafeCarry.Unsafe({ Uid = uid2, Category = str3 })
+
+						if lastSkip then
+							forcedQueue[uid2] = nil
+							priorityUids[uid2] = nil
+							saeApi.SafeCarry.LastSkip = lastSkip
+						elseif includeAll == true or forcedEntry or flag5 or flag7 or flag6 ~= nil or flag14 then
+							table.insert(candidates, {
+								Uid = uid2,
+								Category = str3,
+								Scale = candidateScale,
+								State = record.State,
+								Rarity = candidateInfo.RarityNumber,
+								Weight = weightForScale(record.AssetCategory, candidateScale),
+								Mutation = candidateMutationMult,
+								Value = candidateInfo.EarningRate * scaleWeight * candidateMutationMult,
+								CFrame = record.BottomCFrame,
+								AreaId = tostring(record.AreaId),
+								Rift = includeAll ~= true and flag7,
+								RiftOnly = includeAll ~= true and flag15,
+								Index = flag6,
+								Forced = includeAll ~= true and forcedEntry and forcedEntry.At or nil,
+								Priority = includeAll ~= true and flag5,
+							})
+						end
+					end
+				end
+
+				if next(presentUids) ~= nil then
+					for k in pairs(forcedQueue) do
+						if not presentUids[k] then
+							forcedQueue[k] = nil
+						end
+					end
+
+					for k in pairs(priorityUids) do
+						if not presentUids[k] then
+							priorityUids[k] = nil
+						end
+					end
+
+					for k in pairs(cancelledUids) do
+						if not presentUids[k] then
+							cancelledUids[k] = nil
+						end
+					end
+				end
+
+				table.sort(candidates, function(sortCandidateA, sortCandidateB)
+					if sortCandidateA.Forced ~= nil ~= (sortCandidateB.Forced ~= nil) then
+						return sortCandidateA.Forced ~= nil
+					end
+
+					if sortCandidateA.Forced and sortCandidateB.Forced and sortCandidateA.Forced ~= sortCandidateB.Forced then
+						return sortCandidateA.Forced < sortCandidateB.Forced
+					end
+
+					if sortCandidateA.Priority ~= sortCandidateB.Priority then
+						return sortCandidateA.Priority == true
+					end
+
+					if sortCandidateA.RiftOnly ~= sortCandidateB.RiftOnly then
+						return sortCandidateB.RiftOnly == true
+					end
+
+					if sortCandidateA.Index ~= nil ~= (sortCandidateB.Index ~= nil) then
+						return sortCandidateA.Index ~= nil
+					end
+
+					if sortCandidateA.Index and sortCandidateB.Index and sortCandidateA.Index ~= sortCandidateB.Index then
+						return sortCandidateA.Index > sortCandidateB.Index
+					end
+
+					if stealPriority == stealPriorityOptions[2] and sortCandidateA.Weight ~= sortCandidateB.Weight then
+						return sortCandidateA.Weight > sortCandidateB.Weight
+					end
+
+					if stealPriority == stealPriorityOptions[3] and sortCandidateA.Mutation ~= sortCandidateB.Mutation then
+						return sortCandidateA.Mutation > sortCandidateB.Mutation
+					end
+
+					if stealPriority == stealPriorityOptions[4] and sortCandidateA.Value ~= sortCandidateB.Value then
+						return sortCandidateA.Value > sortCandidateB.Value
+					end
+
+					if stealPriority == stealPriorityOptions[5] and sortCandidateA.Value ~= sortCandidateB.Value then
+						return sortCandidateA.Value < sortCandidateB.Value
+					end
+
+					if sortCandidateA.Rarity ~= sortCandidateB.Rarity then
+						return sortCandidateA.Rarity > sortCandidateB.Rarity
+					end
+
+					if sortCandidateA.Value ~= sortCandidateB.Value then
+						return sortCandidateA.Value > sortCandidateB.Value
+					end
+					return tostring(sortCandidateA.Uid) < tostring(sortCandidateB.Uid)
+				end)
+
+				return candidates
+			end
+		end
+
+		local proximityLimit = 6
+		local applyMove, haltRoot, detach, isRagdolled2, startTeleport
+
+		do
+			local teleportTarget = nil
+			local connection = nil
+
+			applyMove = MV_OMIT(function(movePart, moveTarget, moveSpeed, moveDt, moveStateTable)
+				local moveDelta = moveTarget - movePart.Position
+				local magnitude = moveDelta.Magnitude
+				local clampedDt = math.max(moveDt, 0.0041666666666666666)
+				local vector = Vector3.zero
+
+				if magnitude > 0.01 then
+					vector = moveDelta.Unit * math.min(moveSpeed, magnitude / clampedDt)
+				end
+
+				local assemblyLinearVelocity = vector + Vector3.new(0, workspace.Gravity * clampedDt * 0.5, 0)
+
+				if magnitude > 2 then
+					if not moveStateTable.mark then
+						moveStateTable.mark = magnitude
+						moveStateTable.clock = 0
+					end
+
+					moveStateTable.clock = moveStateTable.clock + moveDt
+
+					if moveStateTable.clock >= 0.4 then
+						if moveStateTable.mark - magnitude < moveSpeed * 0.1 then
+							pcall(function()
+								movePart.CFrame = movePart.CFrame + moveDelta.Unit * math.min(magnitude, moveSpeed * clampedDt)
+							end)
+						end
+
+						moveStateTable.mark = magnitude
+						moveStateTable.clock = 0
+					end
+				else
+					moveStateTable.mark = nil
+				end
+
+				pcall(function()
+					movePart.AssemblyLinearVelocity = assemblyLinearVelocity
+					movePart.AssemblyAngularVelocity = Vector3.zero
+				end)
+
+				return magnitude <= 0.5
+			end)
+
+			haltRoot = function()
+				local haltRootInst = saeApi.Root()
+
+				if haltRootInst then
+					pcall(function()
+						haltRootInst.AssemblyLinearVelocity = Vector3.zero
+						haltRootInst.AssemblyAngularVelocity = Vector3.zero
+					end)
+				end
+			end
+
+			local connection2 = nil
+			local moveState = {}
+
+			detach = function()
+				teleportTarget = nil
+
+				if connection then
+					connection:Disconnect()
+					connection = nil
+				end
+
+				if connection2 then
+					connection2:Disconnect()
+					connection2 = nil
+				end
+			end
+
+			isRagdolled2 = MV_OMIT(function()
+				local num = tonumber(localPlayer:GetAttribute("RagdollEndTime"))
+				return num ~= nil and num > workspace:GetServerTimeNow()
+			end)
+
+			local flag3 = false
+
+			--!mv:omit
+			local function alwaysTrue()
+				if flag3 then
+					return true
+				end
+				return true
+			end
+
+			--!mv:omit
+			local function applyTeleportPose(poseRoot, poseGoal)
+				local rotation = poseRoot.CFrame.Rotation
+				poseRoot.CFrame = CFrame.new(poseGoal) * rotation
+				poseRoot.AssemblyLinearVelocity = Vector3.zero
+				poseRoot.AssemblyAngularVelocity = Vector3.zero
+			end
+
+			startTeleport = function(teleportArg, teleportActive)
+				teleportTarget = teleportArg
+				flag3 = teleportActive == true
+				if connection or not teleportArg then
+					return
+				end
+				moveState = {}
+
+				connection = RunService.Heartbeat:Connect(MV_OMIT(function()
+					if not teleportTarget or alwaysTrue() or isRagdolled2() or saeApi.AntiGuard.Busy then
+						return
+					end
+					local teleportRoot = saeApi.Root()
+					if not teleportRoot then
+						return
+					end
+
+					pcall(applyTeleportPose, teleportRoot, teleportTarget)
+				end))
+
+				connection2 = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
+					if not teleportTarget or not alwaysTrue() or isRagdolled2() or saeApi.AntiGuard.Busy then
+						return
+					end
+					local teleportRoot2 = saeApi.Root()
+
+					if teleportRoot2 then
+						applyMove(teleportRoot2, teleportTarget, 400, deltaTime, moveState)
+					end
+				end))
+			end
+		end
+
+		addCleanup(detach)
+		local stopTeleport
+
+		stopTeleport = function()
+			detach()
+			saeApi.EndFlight()
+			saeApi.GodMode(false)
+			local character = localPlayer.Character
+			character = character and character:FindFirstChildOfClass("Humanoid")
+
+			if character then
+				character.PlatformStand = false
+			end
+		end
+
+		local carryTimeout, isSlotClear, findCarryPrompt
+
+		do
+			local slotMargin = 1.5
+			carryTimeout = 0.6
+
+			--!mv:omit
+			local function horizontalDistance(distancePosA, distancePosB)
+				local x = distancePosB.X
+				return (Vector3.new(distancePosA.X, 0, distancePosA.Z) - Vector3.new(x, 0, distancePosB.Z)).Magnitude
+			end
+
+			--!mv:omit
+			local function getPivotPos(pivotModel)
+				local ok, result = pcall(function()
+					return pivotModel:GetPivot().Position
+				end)
+
+				return ok and result or nil
+			end
+
+			isSlotClear = function(slotPart, slotExcludeName, slotTarget)
+				local slotDistance = horizontalDistance(slotPart.Position, slotTarget)
+				local areaEggSlotsClient = workspace:FindFirstChild("AreaEggSlotsClient")
+
+				if areaEggSlotsClient then
+					for _, child in ipairs(areaEggSlotsClient:GetChildren()) do
+						if child:IsA("Model") and child.Name ~= slotExcludeName then
+							local slotPivot = getPivotPos(child)
+							if slotPivot and horizontalDistance(slotPivot, slotPart.Position) + slotMargin < slotDistance then
+								return false
+							end
+						end
+					end
+				end
+
+				for _, child in ipairs(workspace:GetChildren()) do
+					if child:IsA("Model") and child.Name ~= slotExcludeName and #child.Name == 32 and child:FindFirstChild("Hitbox") then
+						local worldPivot = getPivotPos(child)
+						if worldPivot and horizontalDistance(worldPivot, slotPart.Position) + slotMargin < slotDistance then
+							return false
+						end
+					end
+				end
+
+				return true
+			end
+
+			saeApi.Steal.WrongEgg = function(carryUid)
+				local steal = saeApi.Steal
+				if type(carryUid) ~= "string" or not steal.Carrying or steal.CarryUid == carryUid then
+					return false
+				end
+				local eggState = tbl.EggState
+
+				if type(eggState) == "table" and type(eggState.DropFieldEgg) == "function" then
+					pcall(eggState.DropFieldEgg, "PlayerRequest")
+				end
+
+				local waitElapsed = 0
+
+				while steal.Carrying and waitElapsed < 1 do
+					waitElapsed += RunService.Heartbeat:Wait()
+				end
+
+				steal.Carrying = false
+				steal.CarryUid = carryUid
+				return true
+			end
+
+			findCarryPrompt = function(promptUid, promptTarget, promptMaxDistance)
+				local scanMaxDistance = promptMaxDistance or 14
+				local closestCarryAreaEgg = nil
+				local closestPromptPart = nil
+
+				for _, child in ipairs(workspace:GetChildren()) do
+					if child.Name == "SmartPromptPart" and child:IsA("BasePart") then
+						local carryAreaEgg = child:FindFirstChild("CarryAreaEgg")
+
+						if carryAreaEgg and carryAreaEgg:IsA("ProximityPrompt") then
+							local promptDistance = horizontalDistance(child.Position, promptTarget)
+
+							if promptDistance < scanMaxDistance then
+								scanMaxDistance = promptDistance
+								closestCarryAreaEgg = carryAreaEgg
+								closestPromptPart = child
+							end
+						end
+					end
+				end
+
+				if not closestCarryAreaEgg or not closestPromptPart then
+					return nil
+				end
+
+				if type(promptUid) == "string" and not isSlotClear(closestPromptPart, promptUid, promptTarget) then
+					return nil
+				end
+				return closestCarryAreaEgg, closestPromptPart
+			end
+		end
+
+		local carryFieldEggByUid
+
+		carryFieldEggByUid = function(carryEggUid)
+			local eggState = tbl.EggState
+
+			if type(carryEggUid) == "string" and type(eggState) == "table" and type(eggState.CarryFieldEgg) == "function" then
+				pcall(eggState.CarryFieldEgg, carryEggUid)
+			end
+		end
+
+		local waitForCorrectEgg
+
+		do
+			local function currentCarryUid()
+				local carryUid = saeApi.Steal.CarryUid
+				return type(carryUid) == "string" and carryUid or nil
+			end
+
+			local function carryUidMatches(matchUid)
+				local carryUid = currentCarryUid()
+				if not carryUid or type(matchUid) ~= "string" then
+					return true
+				end
+				return carryUid == matchUid
+			end
+
+			local function isUidInHand(handUid)
+				if type(handUid) ~= "string" then
+					return false
+				end
+				local handRecords = buildStealList(false, true)
+				if #handRecords == 0 then
+					return true
+				end
+
+				for _, handRecord in ipairs(handRecords) do
+					if handRecord.Uid == handUid then
+						return true
+					end
+				end
+
+				return false
+			end
+
+			local function releaseHeldEgg(releasePlayer)
+				local eggState = tbl.EggState
+
+				if type(eggState) == "table" and type(eggState.DropFieldEgg) == "function" then
+					pcall(eggState.DropFieldEgg, "PlayerRequest")
+				end
+
+				local releaseElapsed = 0
+
+				while saeApi.Steal.Carrying and releaseElapsed < 1 and not shouldCancelSteal(releasePlayer) do
+					releaseElapsed += RunService.Heartbeat:Wait()
+				end
+			end
+
+			waitForCorrectEgg = function(waitEggUid, waitPlayer)
+				local waitElapsed = 0
+
+				while not saeApi.Steal.Carrying and waitElapsed < carryTimeout and not shouldCancelSteal(waitPlayer) do
+					waitElapsed += RunService.Heartbeat:Wait()
+				end
+
+				if not saeApi.Steal.Carrying then
+					str2 = "The egg never reached the hand"
+					return false
+				end
+
+				if carryUidMatches(waitEggUid) then
+					return true
+				end
+				local currentUid = currentCarryUid()
+				if isUidInHand(currentUid) then
+					str2 = "Holding another egg that still matches, delivering it"
+					return true
+				end
+				str2 = "Wrong egg in hand, dropping it"
+				releaseHeldEgg(waitPlayer)
+				return false
+			end
+		end
+
+		local grabEggAtPrompt
+
+		grabEggAtPrompt = function(grabEggRecord, grabPlayer)
+			local eggState = tbl.EggState
+			local position = typeof(grabEggRecord.CFrame) == "CFrame" and grabEggRecord.CFrame.Position or nil
+			if not position then
+				return false
+			end
+			local grabElapsed = 0
+			local huge = math.huge
+			local missStreak = 0
+
+			while grabElapsed < 1.5 do
+				if shouldCancelSteal(grabPlayer) then
+					return false
+				end
+
+				if saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(grabEggRecord.Uid) then
+					return true
+				end
+
+				if huge >= 0.06 then
+					local grabPrompt = findCarryPrompt(grabEggRecord.Uid, position)
+
+					if grabPrompt then
+						pcall(setPromptHold, grabPrompt)
+
+						missStreak = 0
+
+						if typeof(fireproximityprompt) == "function" then
+							pcall(fireproximityprompt, grabPrompt)
+						end
+					else
+						missStreak += 1
+						if missStreak >= 4 then
+							return false
+						end
+
+						if type(eggState) == "table" and type(eggState.CarryFieldEgg) == "function" then
+							pcall(eggState.CarryFieldEgg, grabEggRecord.Uid)
+						end
+					end
+
+					huge = 0
+				end
+
+				local result = RunService.Heartbeat:Wait()
+				grabElapsed += result
+				huge += result
+			end
+
+			return saeApi.Steal.Carrying == true
+		end
+
+		local isRagdolled
+
+		local ragdollModule = safeRequire(function()
+			return ReplicatedStorage.Shared.Modules.Ragdoll
+		end)
+
+		isRagdolled = function()
+			local character = localPlayer.Character
+
+			if type(ragdollModule) == "table" and type(ragdollModule.IsRagdolled) == "function" then
+				local ok, result = pcall(ragdollModule.IsRagdolled, character)
+				if ok and result == true then
+					return true
+				end
+			end
+
+			local num = tonumber(localPlayer:GetAttribute("RagdollEndTime"))
+			if num and num > workspace:GetServerTimeNow() then
+				return true
+			end
+			character = character and character:FindFirstChildOfClass("Humanoid")
+			if character then
+				local state = character:GetState()
+				return state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Ragdoll or state == Enum.HumanoidStateType.FallingDown
+			end
+			return false
+		end
+
+		local nearestNodeTo, jumpWaitLimit, snapDistance, moveToPoint, stealHome, isGuardSleeping, guardStrikePoint
+
+		do
+			local function waitForEggAvailable(availableUid, snapshotPlayer)
+				if saeApi.Steal.Carrying then
+					return true
+				end
+				local rfEggWorldAskFieldEggSnapshot = networking:FindFirstChild("RF/EggWorld/AskFieldEggSnapshot")
+				if not rfEggWorldAskFieldEggSnapshot or not rfEggWorldAskFieldEggSnapshot:IsA("RemoteFunction") then
+					return false
+				end
+				local availabilityElapsed = 0
+
+				while availabilityElapsed < 1 do
+					if shouldCancelSteal(snapshotPlayer) or saeApi.Steal.Carrying then
+						return saeApi.Steal.Carrying == true
+					end
+					local ok, result = pcall(rfEggWorldAskFieldEggSnapshot.InvokeServer, rfEggWorldAskFieldEggSnapshot)
+					ok = ok and type(result) == "table" and result.Records or nil
+
+					if type(ok) == "table" then
+						local flag3 = false
+
+						for _, snapshotRecord in pairs(ok) do
+							if type(snapshotRecord) == "table" and snapshotRecord.Uid == availableUid and (snapshotRecord.State == "Slot" or snapshotRecord.State == "Dropped") then
+								flag3 = true
+								break
+							end
+						end
+
+						if not flag3 then
+							return saeApi.Steal.Carrying == true
+						end
+					end
+
+					availabilityElapsed += task.wait(0.3)
+				end
+
+				return saeApi.Steal.Carrying == true
+			end
+
+			local function distanceToEggNode(distEgg)
+				local distRoot = saeApi.Root()
+				local position = typeof(distEgg.CFrame) == "CFrame" and distEgg.CFrame.Position or nil
+				if not distRoot or not position then
+					return math.huge
+				end
+				return (distRoot.Position - position).Magnitude
+			end
+
+			nearestNodeTo = function(nodes)
+				local huge = math.huge
+				local bestNode = nil
+
+				for _, candidateNode in ipairs(nodes) do
+					local nodeDistance = distanceToEggNode(candidateNode)
+
+					if nodeDistance < huge then
+						huge = nodeDistance
+						bestNode = candidateNode
+					end
+				end
+
+				return bestNode, huge
+			end
+
+			jumpWaitLimit = 20
+			snapDistance = 90
+			local standupTries = 6
+
+			moveToPoint = function(moveTarget, movePlayer, mustBeCarrying, moveMaxSpeed, abortIfDisplaced, extraCheck)
+				detach()
+				local moveRoot = saeApi.Root()
+				if not moveRoot then
+					return false
+				end
+				local character = localPlayer.Character
+				local position = moveRoot.Position
+				local moveState = {}
+				local position2 = nil
+				local flag3 = nil
+				local str3 = nil
+				local moveStepElapsed = 0
+
+				--!mv:omit
+				local function allowMove()
+					if moveMaxSpeed ~= nil then
+						return true
+					end
+					return true
+				end
+
+				--!mv:omit
+				local function stepMove(deltaTime)
+					moveStepElapsed += deltaTime
+					if shouldCancelSteal(movePlayer) then
+						flag3 = false
+						return nil
+					end
+
+					if mustBeCarrying and not saeApi.Steal.Carrying then
+						flag3 = false
+						str3 = "dropped"
+						return nil
+					end
+
+					if extraCheck then
+						local extraCheckResult = extraCheck()
+
+						if extraCheckResult then
+							flag3 = false
+							str3 = extraCheckResult
+							return nil
+						end
+					end
+
+					local stepRoot = saeApi.Root()
+
+					if not stepRoot or moveStepElapsed >= 25 or localPlayer.Character ~= character then
+						flag3 = false
+						str3 = "respawned"
+						return nil
+					end
+
+					return stepRoot
+				end
+
+				--!mv:omit
+				local function applyStepPose(stepRoot, stepPos, stepCf)
+					stepRoot.CFrame = CFrame.new(stepPos) * stepCf
+					stepRoot.AssemblyLinearVelocity = Vector3.zero
+					stepRoot.AssemblyAngularVelocity = Vector3.zero
+				end
+
+				local connection = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
+					if flag3 ~= nil or allowMove() or saeApi.AntiGuard.Busy then
+						return
+					end
+					local beatRoot = stepMove(deltaTime)
+					if not beatRoot then
+						return
+					end
+
+					if proximityLimit < (beatRoot.Position - position).Magnitude then
+						if abortIfDisplaced then
+							flag3 = false
+							str3 = "displaced"
+							return
+						end
+
+						position = beatRoot.Position
+					end
+
+					local speedLimit = (moveMaxSpeed or 400) * (os.clock() < (saeApi.SafeCarry.SlowUntil or 0) and saeApi.SafeCarry.SlowFactor or 1)
+					local moveSpeed
+
+					if saeApi.SafeCarry.Enabled and saeApi.SafeCarry.Pace then
+						moveSpeed = math.min(speedLimit, saeApi.SafeCarry.Pace())
+					else
+						moveSpeed = speedLimit
+					end
+
+					local toTarget = moveTarget - position
+					local stepDistance = moveSpeed * deltaTime
+					local flag4 = toTarget.Magnitude <= math.max(stepDistance, 0.05)
+					position = flag4 and moveTarget or position + toTarget.Unit * stepDistance
+					local vector = Vector3.new(toTarget.X, 0, toTarget.Z)
+					local cframe = vector.Magnitude > 0.05 and CFrame.lookAt(Vector3.zero, vector.Unit) or beatRoot.CFrame.Rotation
+
+					pcall(applyStepPose, beatRoot, position, cframe)
+
+					if flag4 then
+						flag3 = true
+					end
+				end))
+
+				local connection2 = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
+					if flag3 ~= nil or not allowMove() or saeApi.AntiGuard.Busy then
+						return
+					end
+					local presimRoot = stepMove(deltaTime)
+					if not presimRoot then
+						return
+					end
+					local presimSpeedLimit = (moveMaxSpeed or 400) * (os.clock() < (saeApi.SafeCarry.SlowUntil or 0) and saeApi.SafeCarry.SlowFactor or 1)
+					local presimSpeed
+
+					if saeApi.SafeCarry.Enabled and saeApi.SafeCarry.Pace then
+						presimSpeed = math.min(presimSpeedLimit, saeApi.SafeCarry.Pace())
+					else
+						presimSpeed = presimSpeedLimit
+					end
+
+					if abortIfDisplaced and position2 and (presimRoot.Position - position2).Magnitude > proximityLimit + presimSpeed * deltaTime then
+						flag3 = false
+						str3 = "displaced"
+						return
+					end
+
+					if applyMove(presimRoot, moveTarget, presimSpeed, deltaTime, moveState) then
+						flag3 = true
+					end
+
+					position2 = presimRoot.Position
+					position = presimRoot.Position
+				end))
+
+				while flag3 == nil do
+					RunService.Heartbeat:Wait()
+				end
+
+				connection:Disconnect()
+				connection2:Disconnect()
+
+				if allowMove() and not flag3 then
+					haltRoot()
+				end
+
+				if flag3 then
+					startTeleport(moveTarget, moveMaxSpeed ~= nil)
+				end
+
+				return flag3, str3
+			end
+
+			local homeWaypoints = {
+				{
+					Path = { "GearGiver_Slap", "Podium" },
+					Offset = Vector3.new(-16.415, 21.072, -6.106),
+				},
+				{
+					Path = { "World", "Machines", "RiftMachine", "Rift", "Meshes/VoidPortal_Cube.003" },
+					Offset = Vector3.new(-26.776, 1.75, 18.665),
+				},
+				{
+					Path = { "__OBJECTS", "Machines", "RiftMachine", "Rift", "Meshes/VoidPortal_Cube.003" },
+					Offset = Vector3.new(-26.776, 1.75, 18.665),
+				},
+			}
+
+			stealHome = function()
+				for _, waypoint in ipairs(homeWaypoints) do
+					local waypointNode = workspace
+
+					for _, partName in ipairs(waypoint.Path) do
+						waypointNode = waypointNode and waypointNode:FindFirstChild(partName) or nil
+					end
+
+					if waypointNode and waypointNode:IsA("BasePart") then
+						return waypointNode.CFrame:PointToWorldSpace(waypoint.Offset)
+					end
+				end
+
+				return Vector3.new(528.7, 70.57, -364.11)
+			end
+
+			saeApi.StealHome = stealHome
+
+			saeApi.InsideBase = function(insidePosition)
+				if not insidePosition then
+					insidePosition = saeApi.Root()
+					insidePosition = insidePosition and insidePosition.Position
+				end
+
+				if insidePosition == nil then
+					return false
+				end
+				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+				local areas = world and world:FindFirstChild("Areas")
+				areas = areas and areas:FindFirstChild("SeparationLine")
+				return insidePosition.X < (areas and areas:IsA("BasePart") and areas.Position.X or 552)
+			end
+
+			--!mv:omit
+			local function pivotCharacter(character, cFrame)
+				character:PivotTo(cFrame)
+			end
+
+			--!mv:omit
+			local function teleportCharacterTo(teleportPosition)
+				if saeApi.AntiGuard.Busy then
+					return false
+				end
+				local character = localPlayer.Character
+				local teleportRoot = saeApi.Root()
+				if not character or not teleportRoot then
+					return false
+				end
+				local rotation = teleportRoot.CFrame.Rotation
+				local cFrame = CFrame.new(teleportPosition) * rotation
+
+				pcall(pivotCharacter, character, cFrame)
+
+				if (teleportRoot.Position - teleportPosition).Magnitude > 3 then
+					pcall(placePart, teleportRoot, cFrame)
+				end
+
+				local descendants = character:GetDescendants()
+				for i = 1, #descendants do
+					local descendant = descendants[i]
+					if descendant:IsA("BasePart") then
+						pcall(zeroPartVelocity, descendant)
+					end
+				end
+
+				return true
+			end
+
+			local function snapPartsToRoot(snapPosition)
+				if saeApi.AntiGuard.Busy then
+					return
+				end
+				local character = localPlayer.Character
+				local snapPartsRoot = saeApi.Root()
+				if not character or not snapPartsRoot or not snapPosition then
+					return
+				end
+
+				if (snapPartsRoot.Position - snapPosition).Magnitude > 6 then
+					teleportCharacterTo(snapPosition)
+					return
+				end
+
+				for _, descendant in ipairs(character:GetDescendants()) do
+					if descendant:IsA("BasePart") and descendant ~= snapPartsRoot and (descendant.Position - snapPartsRoot.Position).Magnitude > 12 then
+						pcall(placePart, descendant, snapPartsRoot.CFrame)
+					end
+				end
+			end
+
+			local function waitForStand(standPlayer, standPosition)
+				local standElapsed = 0
+				local standScan = 0
+
+				while true do
+					if not (standElapsed < standupTries) then
+						return not shouldCancelSteal(standPlayer)
+					else
+						if shouldCancelSteal(standPlayer) then
+							break
+						end
+						local character = localPlayer.Character
+						local flag3 = isRagdolled()
+
+						if not flag3 and character then
+							standScan += 1
+							if standScan >= 4 then
+								standScan = 0
+								local descendants = character:GetDescendants()
+								for i = 1, #descendants do
+									local descendant = descendants[i]
+									if descendant:IsA("Constraint") and string.find(descendant.Name, "RagdollConstraint", 1, true) then
+										flag3 = true
+										break
+									end
+								end
+							end
+						end
+
+						if not flag3 then
+							return not shouldCancelSteal(standPlayer)
+						end
+						snapPartsToRoot(standPosition)
+						standElapsed += RunService.Heartbeat:Wait()
+					end
+				end
+
+				return false
+			end
+
+			local function guardForArea(guardArea)
+				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+				world = world and world:FindFirstChild("Areas")
+				world = world and world:FindFirstChild("GuardAreas")
+				local areaId = world and guardArea and guardArea.AreaId and world:FindFirstChild(guardArea.AreaId)
+				return areaId and areaId:FindFirstChild("Guard") or nil
+			end
+
+			isGuardSleeping = function(sleepArea)
+				local sleepingGuard = guardForArea(sleepArea)
+				return sleepingGuard ~= nil and sleepingGuard:GetAttribute("GuardState") == "Sleeping"
+			end
+
+			local guardOffset = 3
+
+			guardStrikePoint = function(strikeArea)
+				local strikeGuard = guardForArea(strikeArea)
+				local position = typeof(strikeArea.CFrame) == "CFrame" and strikeArea.CFrame.Position or nil
+				if not strikeGuard or not position then
+					return nil, nil
+				end
+
+				local ok, result = pcall(function()
+					return strikeGuard:GetPivot().Position
+				end)
+
+				if not ok then
+					return nil, nil
+				end
+				local vector = Vector3.new(position.X - result.X, 0, position.Z - result.Z)
+				if vector.Magnitude < 0.1 then
+					return nil, nil
+				end
+				local guardApproachPoint = result + vector.Unit * guardOffset
+				return Vector3.new(guardApproachPoint.X, position.Y + 3, guardApproachPoint.Z), result
+			end
+
+			local function watchRagdollLanding(armPlayer, destination)
+				local armLandingWatch = { Landed = false, Destination = destination }
+				local antiGuard = saeApi.AntiGuard
+				antiGuard.HitArms = antiGuard.HitArms + 1
+				saeApi.AntiGuard.HitArmedAt = os.clock()
+
+				armLandingWatch.Link = localPlayer:GetAttributeChangedSignal("RagdollEndTime"):Connect(function()
+					if armLandingWatch.Landed or shouldCancelSteal(armPlayer) then
+						return
+					end
+					local num = tonumber(localPlayer:GetAttribute("RagdollEndTime"))
+					if not num or num <= workspace:GetServerTimeNow() then
+						return
+					end
+					local armRoot = saeApi.Root()
+					if not armRoot then
+						return
+					end
+					armLandingWatch.Landed = true
+					detach()
+					saeApi.SafeCarry.JumpDistance = (armLandingWatch.Destination - armRoot.Position).Magnitude
+					saeApi.SafeCarry.JumpAt = os.clock()
+
+					pcall(function()
+						armRoot.CFrame = CFrame.new(armLandingWatch.Destination)
+						armRoot.AssemblyLinearVelocity = Vector3.zero
+					end)
+				end)
+
+				armLandingWatch.Stop = function()
+					if armLandingWatch.Link then
+						armLandingWatch.Link:Disconnect()
+						armLandingWatch.Link = nil
+						saeApi.AntiGuard.HitArms = math.max(0, saeApi.AntiGuard.HitArms - 1)
+					end
+				end
+
+				return armLandingWatch
+			end
+
+			local function awaitLanding(landingPlayer, watch, onTick)
+				local character = localPlayer.Character
+				character = character and character:FindFirstChildOfClass("Humanoid")
+
+				if character then
+					character.PlatformStand = false
+				end
+
+				local landElapsed = 0
+				local carryLostAt = nil
+
+				while not watch.Landed and landElapsed < jumpWaitLimit do
+					if shouldCancelSteal(landingPlayer) then
+						break
+					end
+
+					if onTick then
+						onTick(watch)
+					end
+
+					if not saeApi.Steal.Carrying then
+						carryLostAt = carryLostAt or landElapsed
+						if landElapsed - carryLostAt > 1 then
+							break
+						end
+					end
+
+					landElapsed += RunService.Heartbeat:Wait()
+				end
+
+				watch.Stop()
+				return watch.Landed
+			end
+
+			local teleportSnapDistance = 20
+
+			local function grabEggTimed(timedEgg, timedGrabPlayer, grabDuration, movePosition)
+				local position = typeof(timedEgg.CFrame) == "CFrame" and timedEgg.CFrame.Position or nil
+				if not position then
+					return false
+				end
+				local timedGrabElapsed = 0
+				local huge = math.huge
+
+				while timedGrabElapsed < grabDuration do
+					if shouldCancelSteal(timedGrabPlayer) then
+						return false
+					end
+
+					if saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(timedEgg.Uid) then
+						return true
+					end
+
+					if huge >= 0.1 then
+						local timedPrompt = findCarryPrompt(timedEgg.Uid, position)
+
+						if timedPrompt then
+							pcall(setPromptHold, timedPrompt)
+
+							if typeof(fireproximityprompt) == "function" then
+								pcall(fireproximityprompt, timedPrompt)
+							end
+						else
+							carryFieldEggByUid(timedEgg.Uid)
+						end
+
+						huge = 0
+					end
+
+					if movePosition then
+						snapPartsToRoot(movePosition)
+					end
+
+					local result = RunService.Heartbeat:Wait()
+					timedGrabElapsed += result
+					huge += result
+				end
+
+				return saeApi.Steal.Carrying == true
+			end
+
+			local function secureEgg(secureEggTarget, securePlayer, alreadyCarrying, secureGuard)
+				local position = typeof(secureEggTarget.CFrame) == "CFrame" and secureEggTarget.CFrame.Position or nil
+				if not position then
+					return false
+				end
+				local jumpPoint = position + Vector3.new(0, 3, 0)
+				local character = localPlayer.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+				if humanoid and character:FindFirstChildWhichIsA("Tool") then
+					pcall(function()
+						humanoid:UnequipTools()
+					end)
+				end
+
+				if alreadyCarrying then
+					startTeleport(jumpPoint, true)
+					str2 = "Waiting to stand up"
+					if not waitForStand(securePlayer, jumpPoint) then
+						return false
+					end
+
+					if saeApi.SafeCarry.Enabled and secureGuard == nil and saeApi.SafeCarry.Settle then
+						if not saeApi.SafeCarry.Settle(securePlayer, secureEggTarget) then
+							return false
+						end
+					end
+				else
+					str2 = "Jumping to the egg"
+					local secureRoot = saeApi.Root()
+
+					if secureRoot and (jumpPoint - secureRoot.Position).Magnitude <= snapDistance then
+						pcall(function()
+							local rotation = secureRoot.CFrame.Rotation
+							secureRoot.CFrame = CFrame.new(jumpPoint) * rotation
+							secureRoot.AssemblyLinearVelocity = Vector3.zero
+							secureRoot.AssemblyAngularVelocity = Vector3.zero
+						end)
+					elseif not moveToPoint(jumpPoint, securePlayer, nil, 400) then
+						return false
+					end
+				end
+
+				if shouldCancelSteal(securePlayer) then
+					return false
+				end
+				local flag3 = secureGuard and typeof(secureGuard.CFrame) == "CFrame"
+				local secureLandingWatch = nil
+
+				if flag3 then
+					secureLandingWatch = watchRagdollLanding(securePlayer, secureGuard.CFrame.Position + Vector3.new(0, 3, 0))
+				end
+
+				local str3 = "FirstAreaEgg_" .. tostring(localPlayer.UserId)
+				local flag4 = type(secureEggTarget.Uid) == "string" and string.sub(secureEggTarget.Uid, 1, #str3) == str3 and string.match(secureEggTarget.Uid, "_([%w ]+:Slot_%d+)$") or nil
+				secureGuard = secureGuard and flag4
+				local flag5 = false
+
+				if secureGuard then
+					local eggState = tbl.EggState
+
+					if type(eggState) == "table" and type(eggState.CarryFieldEgg) == "function" then
+						str2 = "Taking the starter egg"
+
+						task.spawn(function()
+							pcall(eggState.CarryFieldEgg, secureEggTarget.Uid, flag4)
+						end)
+
+						local starterElapsed = 0
+
+						while not saeApi.Steal.Carrying and starterElapsed < 0.8 do
+							if shouldCancelSteal(securePlayer) then
+								return false
+							end
+							starterElapsed += RunService.Heartbeat:Wait()
+						end
+
+						flag5 = saeApi.Steal.Carrying == true
+					end
+				end
+
+				if not flag5 then
+					str2 = "Taking the egg"
+					flag5 = grabEggAtPrompt(secureEggTarget, securePlayer)
+
+					if not flag5 and not shouldCancelSteal(securePlayer) then
+						moveToPoint(jumpPoint, securePlayer, nil, 400)
+						flag5 = grabEggAtPrompt(secureEggTarget, securePlayer)
+					end
+				end
+
+				if not flag5 and not waitForEggAvailable(secureEggTarget.Uid, securePlayer) then
+					if secureLandingWatch then
+						secureLandingWatch.Stop()
+					end
+
+					nextAttemptByUid[secureEggTarget.Uid] = os.clock() + attemptCooldown
+					str2 = "That egg would not come free"
+					return false
+				end
+
+				if secureLandingWatch then
+					local reGuardPatrolForestStrike = networking:FindFirstChild("RE/GuardPatrol/ForestStrike")
+					local forestGuard = guardForArea(secureEggTarget) or guardForArea({ AreaId = "Forest" })
+					local humanoidRootPart = forestGuard and forestGuard:FindFirstChild("HumanoidRootPart")
+
+					if reGuardPatrolForestStrike and reGuardPatrolForestStrike:IsA("RemoteEvent") and humanoidRootPart then
+						str2 = "Calling the guard strike"
+
+						pcall(function()
+							reGuardPatrolForestStrike:FireServer({ EggUid = secureEggTarget.Uid, GuardCFrame = humanoidRootPart.CFrame })
+						end)
+					end
+				end
+
+				saeApi.Steal.LastFinishedAt = os.clock()
+				return true, secureLandingWatch
+			end
+
+			local huge = math.huge
+			local huge2 = math.huge
+
+			local function nearestPromptPart(promptPosition, maxDistance, promptUid)
+				local bestPrompt = nil
+				local bestPart = nil
+
+				for _, child in ipairs(workspace:GetChildren()) do
+					if child.Name == "SmartPromptPart" and child:IsA("BasePart") then
+						local carryAreaEgg = child:FindFirstChild("CarryAreaEgg")
+
+						if carryAreaEgg and carryAreaEgg:IsA("ProximityPrompt") then
+							local magnitude = (child.Position - promptPosition).Magnitude
+
+							if magnitude < maxDistance then
+								maxDistance = magnitude
+								bestPrompt = carryAreaEgg
+								bestPart = child
+							end
+						end
+					end
+				end
+
+				if bestPrompt and bestPart and type(promptUid) == "string" and not isSlotClear(bestPart, promptUid, promptPosition) then
+					return nil
+				end
+				return bestPrompt, bestPart
+			end
+
+			local function nodePosition(nodeUid)
+				local areaEggSlotsClient = workspace:FindFirstChild("AreaEggSlotsClient")
+				local foundNode = workspace:FindFirstChild(nodeUid) or areaEggSlotsClient and areaEggSlotsClient:FindFirstChild(nodeUid)
+				if not foundNode then
+					return nil
+				end
+
+				local ok, result = pcall(function()
+					return foundNode:GetPivot().Position
+				end)
+
+				return ok and result or nil
+			end
+
+			local function eggBottomPosition(bottomUid)
+				local rfEggWorldAskFieldEggSnapshot = networking:FindFirstChild("RF/EggWorld/AskFieldEggSnapshot")
+				if not rfEggWorldAskFieldEggSnapshot or not rfEggWorldAskFieldEggSnapshot:IsA("RemoteFunction") then
+					return nil
+				end
+				local ok, result = pcall(rfEggWorldAskFieldEggSnapshot.InvokeServer, rfEggWorldAskFieldEggSnapshot)
+				local records = ok and type(result) == "table" and result.Records or nil
+				if type(records) ~= "table" then
+					return nil
+				end
+
+				for _, record in pairs(records) do
+					if type(record) == "table" and record.Uid == bottomUid and typeof(record.BottomCFrame) == "CFrame" then
+						return record.BottomCFrame.Position, true
+					end
+				end
+
+				return nil, true
+			end
+
+			local function isHeldByOther(heldUid)
+				local eggModel = workspace:FindFirstChild(heldUid)
+				if not eggModel then
+					return false
+				end
+
+				for _, descendant in ipairs(eggModel:GetDescendants()) do
+					if descendant:IsA("JointInstance") or descendant:IsA("WeldConstraint") or descendant:IsA("RigidConstraint") then
+						local ok, result, result2 = pcall(function()
+							return descendant.Part0, descendant.Part1
+						end)
+
+						if ok then
+							for _, jointPart in ipairs({ result, result2 }) do
+								if typeof(jointPart) == "Instance" and not jointPart:IsDescendantOf(eggModel) then
+									local model = jointPart:FindFirstAncestorOfClass("Model")
+									if model and model ~= localPlayer.Character and Players:GetPlayerFromCharacter(model) then
+										return true
+									end
+								end
+							end
+						end
+					end
+				end
+
+				return false
+			end
+
+			local function chaseAndGrabEgg(chasePlayer, chaseUid)
+				local state = 1
+				local chaseEgg, carryUid, targetPosition, vector, connection, chaseElapsed, staleCount, huge3, lastEggPos, lastEggPosAt, dropElapsed, huge4, flag3, chaseRoot, eggPos, bottomPos, snapshotOk, now, flag4, velocity, flag5, chasePrompt
+
+				while true do
+					if state == 1 then
+						chaseEgg = chasePlayer
+						carryUid = chaseUid
+
+						if carryUid then
+							state = 3
+						else
+							state = 2
+						end
+					elseif state == 2 then
+						carryUid = saeApi.Steal.CarryUid
+						state = 3
+					elseif state == 3 then
+						if type(carryUid) ~= "string" then
+							state = 50
+						else
+							state = 4
+						end
+					elseif state == 4 then
+						detach()
+						str2 = "Following the egg"
+						targetPosition = nil
+						vector = Vector3.zero
+
+						connection = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
+							local followRoot = saeApi.Root()
+							if not followRoot or not targetPosition or saeApi.Steal.Carrying or shouldCancelSteal(chaseEgg) then
+								return
+							end
+
+							if isRagdolled2() then
+								if not saeApi.SafeCarry.Enabled and (followRoot.Position - targetPosition).Magnitude > 2 then
+									teleportCharacterTo(targetPosition)
+								end
+
+								return
+							end
+
+							local chaseDelta = math.max(deltaTime, 0.0041666666666666666)
+							local desiredVelocity = vector + (targetPosition - followRoot.Position) / math.max(0.08, chaseDelta)
+							local enabled = saeApi.SafeCarry.Enabled and saeApi.SafeCarry.Pace() or maxRunSpeed + vector.Magnitude
+
+							if desiredVelocity.Magnitude > enabled then
+								desiredVelocity = desiredVelocity.Unit * enabled
+							end
+
+							local assemblyLinearVelocity = desiredVelocity + Vector3.new(0, workspace.Gravity * chaseDelta * 0.5, 0)
+
+							pcall(drivePartVelocity, followRoot, assemblyLinearVelocity)
+						end))
+
+						chaseElapsed = 0
+						staleCount = 0
+						huge3 = math.huge
+						lastEggPos = nil
+						lastEggPosAt = nil
+						dropElapsed = 0
+						huge4 = math.huge
+						state = 5
+					elseif state == 5 then
+						flag3 = false
+
+						if not (chaseElapsed < huge2) then
+							state = 47
+						else
+							state = 6
+						end
+					elseif state == 6 then
+						if shouldCancelSteal(chaseEgg) then
+							state = 47
+						else
+							state = 7
+						end
+					elseif state == 7 then
+						if saeApi.Steal.Carrying then
+							state = 8
+						else
+							state = 11
+						end
+					elseif state == 8 then
+						if saeApi.Steal.WrongEgg(carryUid) then
+							state = 10
+						else
+							state = 9
+						end
+					elseif state == 9 then
+						flag3 = true
+						state = 47
+					elseif state == 10 then
+						str2 = "Picked up the wrong egg, dropped it"
+						state = 11
+					elseif state == 11 then
+						chaseRoot = saeApi.Root()
+
+						if not chaseRoot then
+							state = 47
+						else
+							state = 12
+						end
+					elseif state == 12 then
+						eggPos = nodePosition(carryUid)
+
+						if eggPos then
+							state = 21
+						else
+							state = 13
+						end
+					elseif state == 13 then
+						if huge3 >= 0.5 then
+							state = 14
+						else
+							state = 22
+						end
+					elseif state == 14 then
+						bottomPos, snapshotOk = eggBottomPosition(carryUid)
+
+						if bottomPos then
+							state = 20
+						else
+							state = 15
+						end
+					elseif state == 15 then
+						huge3 = 0
+
+						if snapshotOk then
+							state = 17
+						else
+							state = 16
+						end
+					elseif state == 16 then
+						eggPos = bottomPos
+						state = 22
+					elseif state == 17 then
+						staleCount += 1
+
+						if not (staleCount >= 4) then
+							state = 19
+						else
+							state = 18
+						end
+					elseif state == 18 then
+						str2 = "The egg is gone"
+						state = 47
+					elseif state == 19 then
+						eggPos = bottomPos
+						state = 22
+					elseif state == 20 then
+						staleCount = 0
+						huge3 = 0
+						eggPos = bottomPos
+						state = 22
+					elseif state == 21 then
+						staleCount = 0
+						state = 22
+					elseif state == 22 then
+						if eggPos then
+							state = 23
+						else
+							state = 32
+						end
+					elseif state == 23 then
+						now = os.clock()
+
+						if lastEggPos then
+							state = 25
+						else
+							state = 24
+						end
+					elseif state == 24 then
+						flag4 = lastEggPos
+						state = 26
+					elseif state == 25 then
+						flag4 = lastEggPosAt
+						state = 26
+					elseif state == 26 then
+						if flag4 then
+							state = 27
+						else
+							state = 28
+						end
+					elseif state == 27 then
+						flag4 = now > lastEggPosAt
+						state = 28
+					elseif state == 28 then
+						if flag4 then
+							state = 29
+						else
+							state = 31
+						end
+					elseif state == 29 then
+						velocity = (eggPos - lastEggPos) / math.max(now - lastEggPosAt, 0.0041666666666666666)
+
+						if not (velocity.Magnitude < 3000) then
+							state = 31
+						else
+							state = 30
+						end
+					elseif state == 30 then
+						vector = vector:Lerp(velocity, 0.3)
+						state = 31
+					elseif state == 31 then
+						targetPosition = eggPos + Vector3.new(0, 3, 0)
+						lastEggPos = eggPos
+						lastEggPosAt = now
+						state = 32
+					elseif state == 32 then
+						if not (dropElapsed >= 0.4) then
+							state = 36
+						else
+							state = 33
+						end
+					elseif state == 33 then
+						if isHeldByOther(carryUid) then
+							state = 35
+						else
+							state = 34
+						end
+					elseif state == 34 then
+						str2 = "Egg dropped, taking it back"
+						dropElapsed = 0
+						state = 36
+					elseif state == 35 then
+						str2 = "Another player has the egg, following it until it drops"
+						dropElapsed = 0
+						state = 36
+					elseif state == 36 then
+						if targetPosition then
+							state = 38
+						else
+							state = 37
+						end
+					elseif state == 37 then
+						flag5 = targetPosition
+						state = 39
+					elseif state == 38 then
+						flag5 = (targetPosition - chaseRoot.Position).Magnitude <= (saeApi.SafeCarry.Teleport and 30 or teleportSnapDistance)
+						state = 39
+					elseif state == 39 then
+						if flag5 then
+							state = 40
+						else
+							state = 41
+						end
+					elseif state == 40 then
+						flag5 = huge4 >= (saeApi.SafeCarry.Teleport and 0.03 or 0.1)
+						state = 41
+					elseif state == 41 then
+						if flag5 then
+							state = 42
+						else
+							state = 46
+						end
+					elseif state == 42 then
+						chasePrompt = nearestPromptPart(targetPosition - Vector3.new(0, 3, 0), saeApi.SafeCarry.Teleport and 10 or 6, carryUid)
+
+						if chasePrompt then
+							state = 44
+						else
+							state = 43
+						end
+					elseif state == 43 then
+						task.spawn(carryFieldEggByUid, carryUid)
+						huge4 = 0
+						state = 46
+					elseif state == 44 then
+						pcall(setPromptHold, chasePrompt)
+
+						huge4 = 0
+
+						if typeof(fireproximityprompt) ~= "function" then
+							state = 46
+						else
+							state = 45
+						end
+					elseif state == 45 then
+						pcall(fireproximityprompt, chasePrompt)
+
+						if saeApi.SafeCarry.Teleport then
+							task.spawn(carryFieldEggByUid, carryUid)
+						end
+						state = 46
+					elseif state == 46 then
+						local result = RunService.Heartbeat:Wait()
+						chaseElapsed += result
+						huge4 += result
+						huge3 += result
+						dropElapsed += result
+						state = 5
+					elseif state == 47 then
+						connection:Disconnect()
+						haltRoot()
+
+						if flag3 then
+							state = 49
+						else
+							state = 48
+						end
+					elseif state == 48 then
+						flag3 = saeApi.Steal.Carrying == true
+						state = 49
+					elseif state == 49 then
+						return flag3
+					elseif state == 50 then
+						return false
+					end
+				end
+			end
+
+			local function flyAndGrabEgg(flyEgg, flyPlayer)
+				local position = typeof(flyEgg.CFrame) == "CFrame" and flyEgg.CFrame.Position or nil
+				if not position then
+					return false
+				end
+
+				if saeApi.InsideBase() and not saeApi.InsideBase(position) then
+					local flyHome = stealHome()
+
+					if flyHome then
+						str2 = "Leaving the base through the safe zone"
+						if not moveToPoint(flyHome + Vector3.new(0, 3, 0), flyPlayer, nil, 400) then
+							return false
+						end
+					end
+				end
+
+				str2 = "Flying to the egg"
+				if not moveToPoint(position + Vector3.new(0, 3, 0), flyPlayer, nil, 400) then
+					return false
+				end
+				str2 = "Taking the egg"
+				local flyGrabbed = grabEggTimed(flyEgg, flyPlayer, 0.6, nil)
+
+				if not flyGrabbed and not shouldCancelSteal(flyPlayer) then
+					flyGrabbed = grabEggAtPrompt(flyEgg, flyPlayer)
+				end
+
+				if not flyGrabbed and not waitForEggAvailable(flyEgg.Uid, flyPlayer) then
+					nextAttemptByUid[flyEgg.Uid] = os.clock() + attemptCooldown
+					return false
+				end
+				saeApi.Steal.LastFinishedAt = os.clock()
+				return true
+			end
+
+			local guardClaim = { Uid = nil, Freed = nil, Token = nil }
+			local claimRange = 3
+
+			local function findThreateningGuard()
+				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+				world = world and world:FindFirstChild("Areas")
+				world = world and world:FindFirstChild("GuardAreas")
+				local guardRoot = saeApi.Root()
+				if not world or not guardRoot then
+					return nil
+				end
+				local str3 = tostring(localPlayer.UserId)
+				local carryAreaId = saeApi.Steal.CarryAreaId and guardForArea({ AreaId = tostring(saeApi.Steal.CarryAreaId) }) or nil
+				local huge3 = math.huge
+				local nearestGuard = nil
+
+				for _, child in ipairs(world:GetChildren()) do
+					local guard = child:FindFirstChild("Guard")
+
+					if guard then
+						if tostring(guard:GetAttribute("TargetPlayer")) == str3 or tostring(guard:GetAttribute("WakeTargetPlayer")) == str3 then
+							return guard
+						end
+
+						local ok, result = pcall(function()
+							return guard:GetPivot().Position
+						end)
+
+						if ok then
+							local magnitude = (result - guardRoot.Position).Magnitude
+
+							if magnitude < huge3 then
+								nearestGuard = guard
+								huge3 = magnitude
+							end
+						end
+					end
+				end
+
+				return carryAreaId or nearestGuard
+			end
+
+			local function strikeGuardThenChase(strikePlayer, strikeUid, guardPos)
+				local targetGuard = findThreateningGuard()
+				if not targetGuard then
+					return false
+				end
+				local strikeLandingWatch = watchRagdollLanding(strikePlayer, guardPos + Vector3.new(0, 3, 0))
+				local strikeElapsed = 0
+
+				while true do
+					if not strikeLandingWatch.Landed and strikeElapsed < jumpWaitLimit and not shouldCancelSteal(strikePlayer) then
+						local ok, result = pcall(pivotPosition, targetGuard)
+
+						local strikeRoot = saeApi.Root()
+
+						if not (not ok or not strikeRoot) then
+							if guardOffset + 5 < (result - strikeRoot.Position).Magnitude then
+								local vector = Vector3.new(strikeRoot.Position.X - result.X, 0, strikeRoot.Position.Z - result.Z)
+								local strikeApproachPoint = result + (vector.Magnitude > 0.1 and vector.Unit * guardOffset or Vector3.zero)
+
+								moveToPoint(Vector3.new(strikeApproachPoint.X, result.Y + 3, strikeApproachPoint.Z), strikePlayer, nil, 400, true, function()
+									if strikeLandingWatch.Landed then
+										return "hit"
+									end
+									return nil
+								end)
+							end
+
+							strikeElapsed += RunService.Heartbeat:Wait()
+							continue
+						end
+					end
+
+					break
+				end
+
+				strikeLandingWatch.Stop()
+				if not strikeLandingWatch.Landed then
+					return false
+				end
+				return chaseAndGrabEgg(strikePlayer, strikeUid)
+			end
+
+			saeApi.SafeCarry.Dangers = {}
+			saeApi.SafeCarry.DangerAt = 0
+
+			saeApi.SafeCarry.RefreshDangers = function()
+				local safeCarry = saeApi.SafeCarry
+				local dangerAt = safeCarry.DangerAt
+				if os.clock() - dangerAt < 1 then
+					return safeCarry.Dangers
+				end
+				safeCarry.DangerAt = os.clock()
+				local dangers = {}
+
+				local function addDangerBox(inst)
+					local ok, result, result2 = pcall(function()
+						if inst:IsA("Model") then
+							return inst:GetBoundingBox()
+						end
+
+						if inst:IsA("BasePart") then
+							return inst.CFrame, inst.Size
+						end
+					end)
+
+					if ok and result and result2 then
+						local abs = math.abs
+						local z = result2.Z
+						local halfSize = Vector3.new(math.abs(result2.X), 0, abs(z)) * 0.5
+						local rotatedHalf = (result - result.Position):VectorToWorldSpace(halfSize)
+						local x = halfSize.X
+						local z2 = halfSize.Z
+						local halfX = math.max(math.abs(rotatedHalf.X), x, z2)
+						local x2 = halfSize.X
+						local z3 = halfSize.Z
+						local halfZ = math.max(math.abs(rotatedHalf.Z), x2, z3)
+
+						table.insert(dangers, {
+							MinX = result.Position.X - halfX,
+							MaxX = result.Position.X + halfX,
+							MinZ = result.Position.Z - halfZ,
+							MaxZ = result.Position.Z + halfZ,
+							Name = inst.Name,
+						})
+					end
+				end
+
+				local function isHazardName(name)
+					if name == "ScrambleLocalVisuals" or name == "DrScrambleEvent" then
+						return false
+					end
+					local lowerName = string.lower(name)
+					return string.find(lowerName, "portal", 1, true) or string.find(lowerName, "teleport", 1, true) or string.find(lowerName, "mech", 1, true) or string.find(lowerName, "arena", 1, true) or string.find(lowerName, "scramble", 1, true)
+				end
+
+				for _, child in ipairs(workspace:GetChildren()) do
+					if (child:IsA("Model") or child:IsA("BasePart") or child:IsA("Folder")) and isHazardName(child.Name) then
+						if child:IsA("Folder") then
+							for _, child2 in ipairs(child:GetChildren()) do
+								addDangerBox(child2)
+							end
+						else
+							addDangerBox(child)
+						end
+					end
+				end
+
+				local world = workspace:FindFirstChild("World")
+				world = world and world:FindFirstChild("Build")
+
+				if world then
+					for _, child in ipairs(world:GetChildren()) do
+						if isHazardName(child.Name) then
+							for _, child2 in ipairs(child:GetChildren()) do
+								addDangerBox(child2)
+							end
+						end
+					end
+				end
+
+				safeCarry.Dangers = dangers
+				return dangers
+			end
+
+			saeApi.SafeCarry.Avoid = function(from, to)
+				for _, danger in ipairs(saeApi.SafeCarry.RefreshDangers()) do
+					local minX = danger.MinX - 12
+					local maxX = danger.MaxX + 12
+					local minZ = danger.MinZ - 12
+					local maxZ = danger.MaxZ + 12
+					local iterFn, stateTable, controlVar = ipairs({ { from.X, to.X - from.X, minX, maxX }, { from.Z, to.Z - from.Z, minZ, maxZ } })
+					local flag3 = true
+					local tMin = 0
+					local tMax = 1
+
+					for _, axis in iterFn, stateTable, controlVar do
+						local origin = axis[1]
+						local axisDelta = axis[2]
+						local boxLow = axis[3]
+						local boxHigh = axis[4]
+
+						if math.abs(axisDelta) < 1e-06 then
+							if origin < boxLow or origin > boxHigh then
+								flag3 = false
+							end
+						else
+							local tA = (boxLow - origin) / axisDelta
+							local tB = (boxHigh - origin) / axisDelta
+							local tNear, tFar
+
+							if tA > tB then
+								tNear = tB
+								tFar = tA
+							else
+								tNear = tA
+								tFar = tB
+							end
+
+							local newMin = math.max(tMin, tNear)
+							local newMax = math.min(tMax, tFar)
+
+							if newMin > newMax then
+								flag3 = false
+								tMin = newMin
+								tMax = newMax
+							else
+								tMin = newMin
+								tMax = newMax
+							end
+						end
+					end
+
+					if flag3 and not (from.X >= minX and from.X <= maxX and from.Z >= minZ and from.Z <= maxZ) then
+						local zLow = minZ - 2
+						local zHigh = maxZ + 2
+						local flag4 = math.abs(from.Z - zLow) <= math.abs(from.Z - zHigh) and zLow or zHigh
+
+						if flag4 < -440 or flag4 > -290 then
+							flag4 = flag4 == zLow and zHigh or zLow
+						end
+
+						local flag5 = math.abs(from.X - minX) <= math.abs(from.X - maxX) and minX or maxX
+
+						if math.abs(from.Z - flag4) < 3 then
+							flag5 = math.abs(to.X - minX) <= math.abs(to.X - maxX) and minX or maxX
+						end
+
+						return Vector3.new(flag5, to.Y, flag4), danger.Name
+					end
+				end
+
+				return to, nil
+			end
+
+			saeApi.SafeCarry.NewHuman = function(carrying)
+				local safeCarry = saeApi.SafeCarry
+				local laneOffset = safeCarry.LaneOffset
+				local humanState
+
+				humanState = {
+					Clock = 0,
+					Factor = 1,
+					Target = 1,
+					NextShift = 0,
+					Phase = math.random() * 3.1415926535897931 * 2,
+					Period = 2 + math.random() * 2.5,
+					PauseUntil = 0,
+					Lane = (math.random() * 2 - 1) * laneOffset,
+					Step = function(stepDeltaTime, humanoid, onGround)
+						humanState.Clock = humanState.Clock + stepDeltaTime
+
+						if humanState.NextShift <= humanState.Clock then
+							humanState.NextShift = humanState.Clock + 0.5 + math.random()
+							local speedJitter = math.max(safeCarry.SpeedJitter, 0)
+
+							if carrying then
+								humanState.Target = 1 - math.random() * speedJitter
+							else
+								humanState.Target = 1 + (math.random() * 2 - 1) * speedJitter
+							end
+						end
+
+						humanState.Factor = humanState.Factor + (humanState.Target - humanState.Factor) * math.min(stepDeltaTime * 3, 1)
+						local wobble = safeCarry.Wobble
+						local wobbleOffset = math.sin(humanState.Clock * 2 * 3.1415926535897931 / humanState.Period + humanState.Phase) * wobble
+						onGround = onGround and humanoid and safeCarry.JumpsPerMinute > 0
+
+						if onGround then
+							local jumpChance = safeCarry.JumpsPerMinute / 60 * stepDeltaTime
+							onGround = math.random() < jumpChance
+						end
+
+						if onGround then
+							pcall(function()
+								humanoid.Jump = true
+							end)
+						end
+
+						local flag3 = false
+
+						if not carrying then
+							if humanState.Clock < humanState.PauseUntil then
+								flag3 = true
+							else
+								local flag4 = safeCarry.PausesPerMinute > 0
+
+								if flag4 then
+									local pauseChance = safeCarry.PausesPerMinute / 60 * stepDeltaTime
+									flag4 = math.random() < pauseChance
+								end
+
+								if flag4 then
+									humanState.PauseUntil = humanState.Clock + 0.3 + math.random() * 0.9
+									flag3 = true
+								end
+							end
+						end
+
+						return humanState.Factor, humanState.Lane + wobbleOffset, flag3
+					end,
+				}
+
+				return humanState
+			end
+
+			saeApi.SafeCarry.React = function(min, max)
+				local lo = math.max(0, math.min(min, max))
+				local hi = math.max(min, max, 0)
+				return lo + math.random() * (hi - lo)
+			end
+
+			saeApi.SafeCarry.RunTo = function(runToEgg, runToPlayer)
+				local safeCarry = saeApi.SafeCarry
+				local position = typeof(runToEgg.CFrame) == "CFrame" and runToEgg.CFrame.Position or nil
+				if not position then
+					return false
+				end
+				detach()
+				local character = localPlayer.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+				if humanoid then
+					humanoid.PlatformStand = false
+
+					if character:FindFirstChildWhichIsA("Tool") then
+						pcall(function()
+							humanoid:UnequipTools()
+						end)
+					end
+				end
+
+				local runHuman = safeCarry.NewHuman(false)
+				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+				world = world and world:FindFirstChild("Areas")
+				world = world and world:FindFirstChild("SeparationLine")
+				local x = world and world:IsA("BasePart") and world.Position.X or 552
+				local runHome = stealHome()
+				local runRoot = saeApi.Root()
+				local str3 = "field"
+				local z = runRoot and runRoot.Position.Z or position.Z
+
+				if runRoot and runHome and runRoot.Position.X < x - 2 then
+					local z2 = runHome.Z
+
+					if (Vector3.new(runRoot.Position.X, 0, runRoot.Position.Z) - Vector3.new(runHome.X, 0, runHome.Z)).Magnitude > 20 then
+						str3 = "safe"
+					end
+
+					z = z2
+				end
+
+				local runLaneZ = math.clamp(z + runHuman.Lane, -425, -300)
+				local runY = position.Y + 3
+				local runHeight = (str3 == "safe" and safeCarry.Teleport) and 0 or safeCarry.RunHeight
+
+				local function snapToHeight(height)
+					local snapRoot = saeApi.Root()
+					local character2 = localPlayer.Character
+					local flag3 = not snapRoot or not character2 or math.abs(snapRoot.Position.Y - height) < 1
+
+					if not flag3 then
+						local snapLimit = safeCarry.SnapLimit
+						flag3 = math.abs(snapRoot.Position.Y - height) > snapLimit
+					end
+
+					if flag3 then
+						return false
+					end
+
+					pcall(function()
+						local rotation = snapRoot.CFrame.Rotation
+						character2:PivotTo(CFrame.new(Vector3.new(snapRoot.Position.X, height, snapRoot.Position.Z)) * rotation)
+						snapRoot.AssemblyLinearVelocity = Vector3.new(snapRoot.AssemblyLinearVelocity.X, 0, snapRoot.AssemblyLinearVelocity.Z)
+					end)
+
+					return true
+				end
+
+				local function raiseToRunHeight()
+					if runHeight <= 0.5 then
+						return
+					end
+					snapToHeight(runY + runHeight)
+				end
+
+				local legSpeed = nil
+				local arrivedByTp = false
+				local portalNode = (workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS"))
+				portalNode = portalNode and portalNode:FindFirstChild("Build")
+				portalNode = portalNode and portalNode:FindFirstChild("FuseBiomeLanePortals")
+				local startRoot = saeApi.Root()
+				if str3 == "field" and (safeCarry.GoMethod or "Semi TP") == "Semi TP" and not portalNode then
+					str2 = "Semi TP: portal not there, flying"
+				end
+				local function slog(msg)
+					local list = LinkhiveLib.SemiLog
+					if not list then
+						list = {}
+						LinkhiveLib.SemiLog = list
+					end
+					local r = saeApi.Root()
+					list[#list + 1] = string.format("%.1f %s | y=%s", os.clock() % 1000, msg, r and string.format("%.0f", r.Position.Y) or "nil")
+					if #list > 300 then
+						table.remove(list, 1)
+					end
+				end
+				if str3 == "field" then
+					slog(string.format("RunTo go=%s portalFolder=%s", tostring(safeCarry.GoMethod or "Semi TP"), tostring(portalNode ~= nil)))
+				end
+				local nearDecoy = false
+				if str3 == "field" and startRoot and portalNode and (safeCarry.GoMethod or "Semi TP") == "Semi TP" then
+					local okNear, flatNear = pcall(function()
+						return Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z).Magnitude
+					end)
+					nearDecoy = okNear and flatNear <= 60
+				end
+				if nearDecoy then
+					runHeight = 0
+				end
+				if str3 == "field" and (safeCarry.GoMethod == "Instant Steal" or nearDecoy) and startRoot then
+					saeApi.SemiTrip = true
+					saeApi.SemiKind = "decoy"
+					saeApi.SemiAtDrop = (safeCarry.Teleport and not saeApi.AntiGuard.Enabled) and true or false
+					saeApi.SemiLand = nil
+					saeApi.SemiStop = nil
+					saeApi.SemiLaneZ = nil
+					local spotAt = Vector3.new(528.5, 70.6, -364.6)
+					pcall(function()
+						local homeAt = stealHome()
+						if homeAt then
+							spotAt = Vector3.new(homeAt.X, homeAt.Y, homeAt.Z)
+						end
+					end)
+					local camera = workspace.CurrentCamera
+					local camOffset = camera and (camera.CFrame.Position - startRoot.Position) or Vector3.new(0, 8, 14)
+					local camRot = camera and camera.CFrame.Rotation or CFrame.new()
+					local okFreeze, froze = pcall(LinkhiveLib.FreezeView, character, spotAt - startRoot.Position, CFrame.new(spotAt + camOffset) * camRot)
+					saeApi.SemiFrozen = okFreeze and froze == true
+					saeApi.SemiHome = saeApi.SemiFrozen and spotAt or nil
+					local list = LinkhiveLib.SemiLog
+					if not list then
+						list = {}
+						LinkhiveLib.SemiLog = list
+					end
+					list[#list + 1] = string.format("%.1f Instant Steal: decoy at home %.0f,%.0f,%.0f frozen=%s", os.clock() % 1000, spotAt.X, spotAt.Y, spotAt.Z, tostring(saeApi.SemiFrozen))
+				end
+
+				if str3 == "field" and (safeCarry.GoMethod or "Semi TP") == "Semi TP" and portalNode and startRoot
+					and Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z).Magnitude > 60 then
+					local startCF = startRoot.CFrame
+					local function boxOf(node)
+						local lo, hi
+						local parts = node:IsA("BasePart") and { node } or node:GetDescendants()
+						for _, d in ipairs(parts) do
+							if d:IsA("BasePart") then
+								local p, half = d.Position, d.Size / 2
+								lo = lo and Vector3.new(math.min(lo.X, p.X - half.X), math.min(lo.Y, p.Y - half.Y), math.min(lo.Z, p.Z - half.Z)) or p - half
+								hi = hi and Vector3.new(math.max(hi.X, p.X + half.X), math.max(hi.Y, p.Y + half.Y), math.max(hi.Z, p.Z + half.Z)) or p + half
+							end
+						end
+						return lo, hi
+					end
+					local REF = Vector3.new(5572.6, 90.3, -435.7)
+					local lo, hi
+					local bestD = math.huge
+					for _, child in ipairs(portalNode:GetChildren()) do
+						local clo, chi = boxOf(child)
+						if clo then
+							local d = ((clo + chi) / 2 - REF).Magnitude
+							if d < bestD then
+								lo, hi, bestD = clo, chi, d
+							end
+						end
+					end
+
+					if lo and bestD < 60 then
+						local spot, size = (lo + hi) / 2, hi - lo
+						local function inBiome()
+							local r = saeApi.Root()
+							return r ~= nil and r.Position.Y > 5000
+						end
+						local stableRot = startRoot.CFrame.Rotation
+						pcall(function()
+							local flat = Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z)
+							if flat.Magnitude > 1 then
+								stableRot = CFrame.lookAt(Vector3.zero, flat).Rotation
+							else
+								local look = startRoot.CFrame.LookVector
+								stableRot = CFrame.lookAt(Vector3.zero, Vector3.new(look.X, 0, look.Z)).Rotation
+							end
+						end)
+						local function placeAt(p)
+							local r = saeApi.Root()
+							if r then
+								pcall(function()
+									r.CFrame = CFrame.new(p) * stableRot
+									r.AssemblyLinearVelocity = Vector3.zero
+									r.AssemblyAngularVelocity = Vector3.zero
+								end)
+							end
+						end
+						local function jumpNow()
+							local character = localPlayer.Character
+							local hum = character and character:FindFirstChildOfClass("Humanoid")
+							if hum then
+								pcall(function()
+									hum.Jump = true
+									hum:ChangeState(Enum.HumanoidStateType.Jumping)
+								end)
+							end
+						end
+						local function unfreeze()
+							if saeApi.SemiFrozen then
+								saeApi.SemiFrozen = false
+								pcall(LinkhiveLib.ReleaseCamera)
+							end
+						end
+
+						local function zoneRoots()
+							local out = {}
+							local base = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+							base = base and base:FindFirstChild("Build")
+							for _, name in ipairs({ "FuseBiomeZone", "EnchantedTreeInterior" }) do
+								local node = base and base:FindFirstChild(name)
+								if node then
+									out[#out + 1] = node
+								end
+							end
+							return out
+						end
+
+						local function zoneExits()
+							local list = {}
+							local all = {}
+							for _, zone in ipairs(zoneRoots()) do
+								for _, d in ipairs(zone:GetDescendants()) do
+									all[#all + 1] = d
+								end
+							end
+							local good = { "exit", "leave", "return", "back", "home", "portal", "gate", "door", "out", "teleport", "warp", "spawn", "lobby", "world", "main" }
+							local bad = { "fusion", "shrine", "pad", "place", "sell", "buy", "shop", "lion", "whale" }
+							local function score(inst, extra)
+								local text = string.lower(inst.Name .. " " .. (inst.Parent and inst.Parent.Name or "") .. " " .. (extra or ""))
+								for _, w in ipairs(bad) do
+									if string.find(text, w, 1, true) then
+										return 0
+									end
+								end
+								for _, w in ipairs(good) do
+									if string.find(text, w, 1, true) then
+										return 1
+									end
+								end
+								return 0
+							end
+							pcall(function()
+								for _, d in ipairs(all) do
+									if d:IsA("ProximityPrompt") and score(d, d.ActionText .. " " .. d.ObjectText) > 0 then
+										list[#list + 1] = d
+									elseif d:IsA("BasePart") and d.Size.Magnitude < 250 and score(d) > 0 then
+										list[#list + 1] = d
+									end
+									if #list >= 16 then
+										break
+									end
+								end
+								if #list == 0 then
+									for _, d in ipairs(all) do
+										if d:IsA("BasePart") and d.Size.Magnitude < 120 and d:FindFirstChildOfClass("TouchInterest") and score(d, "x") == 0 then
+											local skip = false
+											for _, w in ipairs(bad) do
+												if string.find(string.lower(d.Name .. " " .. (d.Parent and d.Parent.Name or "")), w, 1, true) then
+													skip = true
+												end
+											end
+											if not skip then
+												list[#list + 1] = d
+											end
+										end
+										if #list >= 8 then
+											break
+										end
+									end
+								end
+							end)
+							return list
+						end
+
+						local function leaveByExits()
+							local list = zoneExits()
+							local logged = {}
+							for _, c in ipairs(list) do
+								logged[c] = true
+								slog("exit candidate " .. c.ClassName .. " " .. c:GetFullName())
+							end
+							pcall(function()
+								local n = 0
+								for _, zone in ipairs(zoneRoots()) do
+									for _, d in ipairs(zone:GetDescendants()) do
+										if d:IsA("ProximityPrompt") or d:IsA("Folder") or d:IsA("Model") or (d:IsA("BasePart") and d:FindFirstChildOfClass("TouchInterest")) then
+											n += 1
+											if n > 40 then
+												break
+											end
+											slog("zone object " .. d.ClassName .. " " .. d:GetFullName())
+										end
+									end
+								end
+							end)
+							local function posOf(c)
+								if c:IsA("ProximityPrompt") then
+									local part = c.Parent
+									local reach = math.max(3, math.min(c.MaxActivationDistance - 1.5, 8))
+									if part and part:IsA("BasePart") then
+										return part.Position, reach
+									end
+									if part and part:IsA("Attachment") then
+										return part.WorldPosition, reach
+									end
+									return nil, 0
+								end
+								return c.Position, 1.5
+							end
+							local tried = {}
+							local deadline = os.clock() + 16
+							while os.clock() < deadline and not shouldCancelSteal(runToPlayer) do
+								if not inBiome() then
+									return true
+								end
+								local r0 = saeApi.Root()
+								if not r0 then
+									break
+								end
+								local best, bestD, bestReach, bestPos
+								for _, c in ipairs(list) do
+									if not tried[c] and c.Parent then
+										local tp, rc = posOf(c)
+										if tp then
+											local d = (tp - r0.Position).Magnitude
+											if saeApi.SemiExitPath and c:GetFullName() == saeApi.SemiExitPath then
+												d = d - 1e6
+											end
+											if not bestD or d < bestD then
+												best, bestD, bestReach, bestPos = c, d, rc, tp
+											end
+										end
+									end
+								end
+								if not best then
+									if next(tried) == nil then
+										break
+									end
+									tried = {}
+									list = zoneExits()
+									RunService.Heartbeat:Wait()
+								else
+									tried[best] = true
+									slog("walking to " .. best.Name)
+									bestD = math.max(bestD, 0)
+									local speed = math.max(saeApi.WalkSpeed() * math.max(safeCarry.Cap(legSpeed or safeCarry.RunSpeed), 1), saeApi.WalkSpeed() * 1.8, 22)
+									local legEnd = os.clock() + math.min(bestD / speed + 1.5, 7)
+									local lastJump = 0
+									while os.clock() < legEnd and os.clock() < deadline and not shouldCancelSteal(runToPlayer) do
+										if not inBiome() then
+											pcall(function()
+												saeApi.SemiExitPath = best:GetFullName()
+											end)
+											slog("out through " .. best.Name)
+											return true
+										end
+										local r = saeApi.Root()
+										local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+										if not r or not hum then
+											break
+										end
+										local flat = Vector3.new(bestPos.X - r.Position.X, 0, bestPos.Z - r.Position.Z)
+										local dist = (r.Position - bestPos).Magnitude
+										if best:IsA("ProximityPrompt") and dist <= bestReach + 1 then
+											if typeof(fireproximityprompt) == "function" then
+												pcall(fireproximityprompt, best)
+											end
+											local w = 0
+											while w < 1.2 and inBiome() and not shouldCancelSteal(runToPlayer) do
+												w += RunService.Heartbeat:Wait()
+											end
+											break
+										end
+										pcall(function()
+											hum:MoveTo(bestPos)
+											if flat.Magnitude > 2 then
+												local dir = flat.Unit
+												r.AssemblyLinearVelocity = Vector3.new(dir.X * speed, r.AssemblyLinearVelocity.Y, dir.Z * speed)
+											end
+										end)
+										if os.clock() - lastJump > 0.7 and (dist < 14 or (r.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude < 1) then
+											lastJump = os.clock()
+											jumpNow()
+										end
+										RunService.Heartbeat:Wait()
+									end
+								end
+							end
+							return not inBiome()
+						end
+
+						local function eggPos()
+							local ok, cf = pcall(function()
+								return runToEgg.CFrame
+							end)
+							return ok and typeof(cf) == "CFrame" and cf.Position or position
+						end
+						local function holdPause(t)
+							local w = 0
+							while w < t and not shouldCancelSteal(runToPlayer) do
+								w += RunService.Heartbeat:Wait()
+							end
+						end
+						local groundSkip, groundSkipAt = nil, 0
+						local function groundAt(pos, from)
+							local found = nil
+							pcall(function()
+								if not groundSkip or os.clock() - groundSkipAt > 1 then
+									groundSkip = { saeApi.StealClone }
+									groundSkipAt = os.clock()
+									local slots = workspace:FindFirstChild("AreaEggSlotsClient")
+									if slots then
+										groundSkip[#groundSkip + 1] = slots
+									end
+									for _, child in ipairs(workspace:GetChildren()) do
+										if child:IsA("Model") and #child.Name == 32 and child:FindFirstChild("Hitbox") then
+											groundSkip[#groundSkip + 1] = child
+										end
+									end
+								end
+								local list = { localPlayer.Character }
+								for _, v in ipairs(groundSkip) do
+									list[#list + 1] = v
+								end
+								local params = RaycastParams.new()
+								params.FilterType = Enum.RaycastFilterType.Exclude
+								params.FilterDescendantsInstances = list
+								params.IgnoreWater = true
+								pcall(function()
+									params.RespectCanCollide = true
+								end)
+								local origin = Vector3.new(pos.X, from, pos.Z)
+								for _ = 1, 4 do
+									local hit = workspace:Raycast(origin, Vector3.new(0, -400, 0), params)
+									if not hit then
+										break
+									end
+									if hit.Material ~= Enum.Material.Water and hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 then
+										found = hit.Position
+										break
+									end
+									origin = hit.Position - Vector3.new(0, 0.05, 0)
+								end
+							end)
+							return found
+						end
+						local function recoverBody()
+							local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+							if hum then
+								pcall(function()
+									hum.PlatformStand = false
+									local state = hum:GetState()
+									if state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Ragdoll or state == Enum.HumanoidStateType.FallingDown then
+										hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+										if typeof(firesignal) == "function" then
+											pcall(firesignal, hum.StateChanged, state, Enum.HumanoidStateType.GettingUp)
+										end
+									end
+								end)
+							end
+						end
+						local function standHeight()
+							local h = 3
+							pcall(function()
+								local character2 = localPlayer.Character
+								local r = saeApi.Root()
+								local hum = character2 and character2:FindFirstChildOfClass("Humanoid")
+								if character2 and r then
+									local box, boxSize = character2:GetBoundingBox()
+									local value = r.Position.Y - (box.Position.Y - boxSize.Y / 2)
+									if value > 1 and value < 12 then
+										h = value
+									end
+									if hum and hum.HipHeight > 0.2 then
+										local exact = hum.HipHeight + r.Size.Y / 2
+										if exact > 1 and exact < 12 then
+											h = exact
+										end
+									end
+								end
+							end)
+							return h + 0.05
+						end
+						local approachDir = nil
+						pcall(function()
+							local flat = Vector3.new(startRoot.Position.X - position.X, 0, startRoot.Position.Z - position.Z)
+							if flat.Magnitude > 1 then
+								approachDir = flat.Unit
+							end
+						end)
+						local function landFor(egg)
+							local dir = approachDir or Vector3.new(-1, 0, 0)
+							local stand = 2.5
+							pcall(function()
+								if runToEgg.CanCollide then
+									stand = math.clamp(math.sqrt(runToEgg.Size.X ^ 2 + runToEgg.Size.Z ^ 2) / 2 + 2.2, 2.5, 7)
+								end
+							end)
+							local base = Vector3.new(egg.X + dir.X * stand, egg.Y + 3, egg.Z + dir.Z * stand)
+							local hit = groundAt(base, egg.Y + 6)
+							if hit and math.abs(hit.Y - egg.Y) < 12 then
+								return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
+							end
+							hit = groundAt(base, egg.Y + 40)
+							if hit and math.abs(hit.Y - egg.Y) < 40 then
+								return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
+							end
+							return base
+						end
+						local function settle(land)
+							local r = saeApi.Root()
+							if not r then
+								return land
+							end
+							pcall(function()
+								r.Anchored = true
+								local since = os.clock()
+								while os.clock() - since < 2.5 and not shouldCancelSteal(runToPlayer) do
+									local hit = groundAt(Vector3.new(land.X, land.Y + 2, land.Z), land.Y + 2)
+									if hit and hit.Y > land.Y - 14 then
+										land = Vector3.new(land.X, hit.Y + standHeight(), land.Z)
+										break
+									end
+									placeAt(land)
+									RunService.Heartbeat:Wait()
+								end
+								placeAt(land)
+							end)
+							pcall(function()
+								r.Anchored = false
+							end)
+							return land
+						end
+						local function holdOnEgg()
+							str2 = "Semi TP: clown going to the egg"
+							local function carried()
+								return saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(runToEgg.Uid)
+							end
+							local halfDone = false
+							for round = 1, 3 do
+								if shouldCancelSteal(runToPlayer) then
+									return false
+								end
+								local land = landFor(eggPos())
+								if not halfDone and safeCarry.SemiSplit ~= false then
+									halfDone = true
+									local egg0 = eggPos()
+									if Vector3.new(egg0.X - spot.X, 0, egg0.Z - spot.Z).Magnitude > 600 then
+										local mx, mz = (spot.X + land.X) / 2, (spot.Z + land.Z) / 2
+										local hit = groundAt(Vector3.new(mx, land.Y + 2, mz), land.Y + 60)
+										if hit and math.abs(hit.Y - land.Y) < 15 then
+											local mid = Vector3.new(mx, hit.Y + standHeight(), mz)
+											local midStart = os.clock()
+											local midOk = false
+											pcall(function()
+												local rm = saeApi.Root()
+												if rm then
+													rm.Anchored = true
+												end
+											end)
+											while os.clock() - midStart < 0.25 and not shouldCancelSteal(runToPlayer) do
+												placeAt(mid)
+												RunService.Heartbeat:Wait()
+												local cm = saeApi.Root()
+												if cm and not inBiome() and os.clock() - midStart > 0.12 then
+													midOk = Vector3.new(cm.Position.X - mid.X, 0, cm.Position.Z - mid.Z).Magnitude <= 12
+													if midOk then
+														break
+													end
+												end
+											end
+											pcall(function()
+												local rm = saeApi.Root()
+												if rm then
+													rm.Anchored = false
+													rm.AssemblyLinearVelocity = Vector3.zero
+												end
+											end)
+											slog(string.format("half way hop to %.0f,%.0f,%.0f: %s", mid.X, mid.Y, mid.Z, midOk and "accepted" or "not taken, going direct"))
+										end
+									end
+								end
+								local since = os.clock()
+								while os.clock() - since < 1.2 and not shouldCancelSteal(runToPlayer) do
+									local egg = eggPos()
+									if math.abs(egg.X - land.X) > 6 or math.abs(egg.Z - land.Z) > 6 then
+										land = landFor(egg)
+									end
+									placeAt(land)
+									RunService.Heartbeat:Wait()
+									local now = saeApi.Root()
+									if now and not inBiome() and Vector3.new(now.Position.X - land.X, 0, now.Position.Z - land.Z).Magnitude <= 12 and now.Position.Y >= land.Y - 25 then
+										placeAt(land)
+										land = settle(land)
+										local holdStart = os.clock()
+										local limit = os.clock() + 3
+										pcall(function()
+											local r0 = saeApi.Root()
+											if r0 then
+												r0.Anchored = true
+											end
+										end)
+										pcall(function()
+											while os.clock() - holdStart < 1.4 and os.clock() < limit and not shouldCancelSteal(runToPlayer) do
+												local cur = saeApi.Root()
+												if not cur or inBiome() or Vector3.new(cur.Position.X - land.X, 0, cur.Position.Z - land.Z).Magnitude > 12 or cur.Position.Y < land.Y - 25 then
+													slog("pulled back after the exit, back on the egg")
+												end
+												placeAt(land)
+												if carried() then
+													break
+												end
+												pcall(grabEggTimed, runToEgg, runToPlayer, 0.04, nil)
+											end
+										end)
+										pcall(function()
+											local r1 = saeApi.Root()
+											if r1 then
+												placeAt(land)
+												r1.Anchored = false
+												r1.AssemblyLinearVelocity = Vector3.zero
+												r1.AssemblyAngularVelocity = Vector3.zero
+											end
+										end)
+										local hadIt = carried()
+										if hadIt then
+											holdPause(0.25)
+											local rf = saeApi.Root()
+											local still = carried() and rf ~= nil and not inBiome() and Vector3.new(rf.Position.X - land.X, 0, rf.Position.Z - land.Z).Magnitude <= 14
+											slog(string.format("on the egg, offset %.1f, in hand after 0.4 s = %s", rf and (rf.Position - land).Magnitude or -1, tostring(still)))
+											recoverBody()
+											return still == true
+										end
+										slog("on the egg on the client but the egg is not in hand: the server did not take the teleport")
+										recoverBody()
+										return false
+									end
+								end
+								recoverBody()
+							end
+							return false
+						end
+
+						do
+							local camera = workspace.CurrentCamera
+							local camOffset = camera and (camera.CFrame.Position - startRoot.Position) or Vector3.new(0, 8, 14)
+							local camRot = camera and camera.CFrame.Rotation or CFrame.new()
+							local land = Vector3.new(position.X + 2.5, position.Y + 3, position.Z)
+							local where = "the egg"
+							saeApi.SemiLaneZ = nil
+							saeApi.SemiStop = nil
+							saeApi.SemiAtDrop = false
+							local stopFreeze = saeApi.SafeCarry.StopMode and not saeApi.SafeCarry.Teleport and saeApi.SafeCarry.Hops
+							if (saeApi.SafeCarry.Teleport and not saeApi.AntiGuard.Enabled) or stopFreeze then
+								local lineX, lineY = 552.2, 67.67
+								pcall(function()
+									local areas = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+									areas = areas and areas:FindFirstChild("Areas")
+									areas = areas and areas:FindFirstChild("SeparationLine")
+									if areas and areas:IsA("BasePart") then
+										lineX, lineY = areas.Position.X, areas.Position.Y
+									end
+								end)
+								local laneZ = -364.11
+								pcall(function()
+									local homeAt = stealHome()
+									if homeAt then
+										laneZ = math.clamp(homeAt.Z, -425, -300)
+									end
+								end)
+								local params = RaycastParams.new()
+								params.FilterType = Enum.RaycastFilterType.Exclude
+								params.FilterDescendantsInstances = { character }
+								local function solidAt(x, fallbackY)
+									local y = nil
+									pcall(function()
+										params.IgnoreWater = false
+										local hit = workspace:Raycast(Vector3.new(x, fallbackY + 60, laneZ), Vector3.new(0, -140, 0), params)
+										if hit and hit.Material ~= Enum.Material.Water and math.abs(hit.Position.Y - fallbackY) < 40 then
+											y = hit.Position.Y + 3.5
+										end
+									end)
+									return y
+								end
+								local dropX = lineX + 22
+								local dropY = solidAt(dropX, lineY + 3.35) or (lineY + 3.35)
+								where = "the first drop spot (line)"
+								land = Vector3.new(dropX, dropY, laneZ)
+								saeApi.SemiAtDrop = true
+								if stopFreeze then
+									local sc = saeApi.SafeCarry
+									local vecX = lineX + (sc.HopStop or sc.LineGap or 14)
+									local wanted = (not sc.Straight) and math.clamp(math.floor(tonumber(sc.Stops) or 3) - 1, 0, 5) or 0
+									land = Vector3.new(vecX, solidAt(vecX, lineY + 3.35) or (lineY + 3.35), laneZ)
+									if wanted > 0 then
+										local startX = position.X
+										local step = math.max(saeApi.WalkSpeed() * (sc.HopRatio or 1.515), 40)
+										local stopX
+										local fixedX = lineX + 150
+										local fixedY = (fixedX > vecX + 40) and solidAt(fixedX, lineY + 3.35) or nil
+										if fixedY and startX - fixedX > 10 then
+											stopX = fixedX
+											land = Vector3.new(fixedX, fixedY, laneZ)
+											where = "the first Delivery Stop (fixed)"
+										else
+											local total = startX - vecX
+											local k = math.max(1, math.ceil(total / (wanted + 1) / step))
+											stopX = startX - k * step
+											local y = (total > step * 2 and stopX > vecX + 1) and solidAt(stopX, position.Y) or nil
+											if y then
+												land = Vector3.new(stopX, y, laneZ)
+												where = "the first Delivery Stop"
+											else
+												where = "the line drop spot"
+											end
+										end
+									else
+										where = "the line drop spot"
+									end
+								end
+							end
+							saeApi.SemiLand = nil
+							local okFreeze, froze = pcall(LinkhiveLib.FreezeView, character, land - startRoot.Position, CFrame.new(land + camOffset) * camRot)
+							saeApi.SemiFrozen = okFreeze and froze == true
+							saeApi.SemiHome = saeApi.SemiFrozen and land or nil
+							slog("player frozen at " .. where .. " = " .. tostring(saeApi.SemiFrozen))
+						end
+
+						for _ = 1, 3 do
+							RunService.Heartbeat:Wait()
+						end
+						local shieldSince = os.clock()
+						while saeApi.Swapped and not saeApi.Swapped() and os.clock() - shieldSince < 5 and not shouldCancelSteal(runToPlayer) do
+							pcall(function()
+								local r0 = saeApi.Root()
+								if r0 then
+									r0.AssemblyLinearVelocity = Vector3.zero
+								end
+								if humanoid then
+									humanoid:Move(Vector3.zero, false)
+								end
+							end)
+							RunService.Heartbeat:Wait()
+						end
+						slog("shield=" .. tostring(saeApi.Swapped and saeApi.Swapped()))
+						pcall(function()
+							local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+							if hum then
+								saeApi.SemiRotate = { Hum = hum, Old = hum.AutoRotate }
+								hum.AutoRotate = false
+							end
+						end)
+
+						local function enterBiome()
+							local entered = inBiome()
+							local since = os.clock()
+							while not entered and os.clock() - since < 2.5 and not shouldCancelSteal(runToPlayer) do
+								placeAt(spot)
+								RunService.Heartbeat:Wait()
+								entered = inBiome()
+							end
+							for _ = 1, 4 do
+								if entered or shouldCancelSteal(runToPlayer) then
+									break
+								end
+								placeAt(spot)
+								jumpNow()
+								local w = 0
+								while w < 0.7 and not entered do
+									w += RunService.Heartbeat:Wait()
+									entered = inBiome()
+									if not entered and w < 0.5 then
+										placeAt(spot)
+									end
+								end
+							end
+							return entered
+						end
+
+						local function walkOut()
+							str2 = "Semi TP: clown waiting for the return"
+							local t0 = os.clock()
+							while inBiome() and os.clock() - t0 < 5.5 and not shouldCancelSteal(runToPlayer) do
+								RunService.Heartbeat:Wait()
+							end
+							if not inBiome() then
+								return true
+							end
+							str2 = "Semi TP: clown looking for the exit"
+							leaveByExits()
+							if not inBiome() then
+								return true
+							end
+							str2 = "Semi TP: clown going back"
+							local arrival = saeApi.Root() and saeApi.Root().Position or nil
+							local function goBack(dir)
+								local r = saeApi.Root()
+								if not r or not arrival then
+									return
+								end
+								local origin = r.Position
+								local moveEnd = os.clock() + 0.6
+								while inBiome() and os.clock() < moveEnd and not shouldCancelSteal(runToPlayer) do
+									pcall(function()
+										r.AssemblyLinearVelocity = Vector3.new(dir.X * 110, 0, dir.Z * 110)
+									end)
+									RunService.Heartbeat:Wait()
+									if (r.Position - origin).Magnitude >= 30 or r.Position.Y < arrival.Y - 6 then
+										break
+									end
+								end
+								pcall(function()
+									r.AssemblyLinearVelocity = Vector3.zero
+								end)
+							end
+							local backDirs = {}
+							do
+								local r = saeApi.Root()
+								if r then
+									local look = r.CFrame.LookVector
+									local flat = Vector3.new(look.X, 0, look.Z)
+									if flat.Magnitude > 0.1 then
+										backDirs[#backDirs + 1] = -flat.Unit
+										backDirs[#backDirs + 1] = flat.Unit
+									end
+								end
+								backDirs[#backDirs + 1] = Vector3.new(-1, 0, 0)
+							end
+							local stepsDone = 0
+							for _, dir in ipairs(backDirs) do
+								for _ = 1, 2 do
+									if not inBiome() or shouldCancelSteal(runToPlayer) then
+										break
+									end
+									goBack(dir)
+									stepsDone += 1
+									task.wait(0.3)
+								end
+								if not inBiome() then
+									break
+								end
+								if arrival and saeApi.Root() then
+									placeAt(arrival)
+								end
+							end
+							slog("went back " .. stepsDone .. " times, inBiome=" .. tostring(inBiome()))
+							local t1 = os.clock()
+							while inBiome() and os.clock() - t1 < 8 and not shouldCancelSteal(runToPlayer) do
+								RunService.Heartbeat:Wait()
+							end
+							return not inBiome()
+						end
+
+						str2 = "Semi TP: clown to the portal"
+						saeApi.SemiTrip = true
+						saeApi.SemiKind = "semi"
+						slog(string.format("departure from %.0f,%.0f,%.0f to the portal %.0f,%.0f,%.0f (egg %.0f,%.0f,%.0f)", startRoot.Position.X, startRoot.Position.Y, startRoot.Position.Z, spot.X, spot.Y, spot.Z, position.X, position.Y, position.Z))
+						local entered = enterBiome()
+						do
+							local r = saeApi.Root()
+							slog(string.format("after the first pass at %.0f,%.0f,%.0f", r and r.Position.X or 0, r and r.Position.Y or 0, r and r.Position.Z or 0))
+						end
+						slog(entered and "first pass: in the biome" or "first pass: NOT in the biome")
+
+						for tryNo = 2, 4 do
+							if entered or shouldCancelSteal(runToPlayer) then
+								break
+							end
+							task.wait(0.25)
+							entered = enterBiome()
+							slog(entered and ("try " .. tryNo .. ": in the biome") or ("try " .. tryNo .. ": NOT in the biome"))
+						end
+
+						if not entered then
+							unfreeze()
+							local r = saeApi.Root()
+							if r then
+								pcall(function()
+									r.CFrame = startCF
+									r.AssemblyLinearVelocity = Vector3.zero
+									r.AssemblyAngularVelocity = Vector3.zero
+								end)
+							end
+							task.wait(0.2)
+						else
+							local eggAt = eggPos()
+							local far = Vector3.new(eggAt.X - spot.X, 0, eggAt.Z - spot.Z).Magnitude > 700
+							local memoKey = far and "ExitTPFar" or "ExitTPNear"
+							saeApi.SemiTune = saeApi.SemiTune or {}
+							local mode
+							if saeApi.SemiTune[memoKey] == nil then
+								mode = "tp"
+							else
+								mode = saeApi.SemiTune[memoKey] and "tp" or "walk"
+							end
+							local won = false
+							for attempt = 1, 2 do
+								if shouldCancelSteal(runToPlayer) then
+									break
+								end
+								if not inBiome() and attempt > 1 then
+									task.wait(0.25)
+									entered = enterBiome()
+									slog("second trip through the portal: in the biome = " .. tostring(entered))
+								end
+								if not inBiome() and not entered then
+									break
+								end
+								local out = true
+								if mode == "walk" then
+									out = walkOut()
+								end
+								local done = false
+								if mode == "walk" and far then
+									slog("far egg after the walk-out: no second teleport, flying to it")
+									break
+								end
+								if out then
+									done = holdOnEgg()
+								end
+								slog("exit mode " .. mode .. (done and " worked" or " failed"))
+								if done then
+									saeApi.SemiTune[memoKey] = mode == "tp"
+									won = true
+									break
+								end
+								mode = mode == "walk" and "tp" or "walk"
+							end
+
+							if won then
+								arrivedByTp = true
+								str2 = "Semi TP: clown on the egg"
+								slog("clown on the egg, carrying=" .. tostring(saeApi.Steal.Carrying))
+							else
+								if inBiome() then
+									walkOut()
+								end
+								if inBiome() then
+									str2 = "Portal: still in the biome"
+									slog("still in the biome after waiting")
+									unfreeze()
+									return false
+								end
+								task.wait(0.15)
+								if humanoid then
+									pcall(function()
+										humanoid.PlatformStand = false
+									end)
+								end
+								str2 = "Semi TP: clown out, flying to the egg"
+								slog("out of the biome, flying on")
+								legSpeed = 1.1
+							end
+						end
+					end
+				end
+
+				if str3 == "field" and not arrivedByTp then
+					raiseToRunHeight()
+				end
+
+				local now = os.clock()
+				local now2 = os.clock()
+				local now3 = os.clock()
+				local position2 = runRoot and runRoot.Position or nil
+
+				local function moveToward(moveTowardRoot, moveTowardTarget, speedMul, stop)
+					local vector = Vector3.new(moveTowardTarget.X - moveTowardRoot.Position.X, 0, moveTowardTarget.Z - moveTowardRoot.Position.Z)
+					local magnitude = vector.Magnitude
+					local unit = magnitude > 0.01 and vector.Unit or Vector3.zero
+
+					if runHeight > 0.5 and str3 == "field" and not stop then
+						local runSpeed = safeCarry.Cap(legSpeed or safeCarry.RunSpeed)
+						local runStyleSpeed = math.max(saeApi.WalkSpeed() * runSpeed * speedMul, 8)
+						local runClimbShare = math.clamp(safeCarry.ClimbShare, 0.1, 0.9)
+						local magnitude2 = Vector3.new(position.X - moveTowardRoot.Position.X, 0, position.Z - moveTowardRoot.Position.Z).Magnitude
+
+						if magnitude2 <= 3 then
+							if snapToHeight(runY) then
+								return
+							end
+						end
+
+						local runWantY = magnitude2 <= 3 and runY or runY + runHeight
+						if math.abs(runWantY - moveTowardRoot.Position.Y) > 2 and snapToHeight(runWantY) then
+							return
+						end
+						local runVy = math.clamp((runWantY - moveTowardRoot.Position.Y) / 0.12, -runStyleSpeed * runClimbShare, runStyleSpeed * runClimbShare)
+						local runHorizontal = unit * math.min(math.sqrt(math.max(runStyleSpeed * runStyleSpeed - runVy * runVy, 0)), magnitude / 0.05)
+
+						pcall(function()
+							moveTowardRoot.AssemblyLinearVelocity = Vector3.new(runHorizontal.X, runVy, runHorizontal.Z)
+						end)
+
+						return
+					end
+
+					pcall(function()
+						if stop or magnitude <= 0.01 then
+							if humanoid then
+								if safeCarry.RunStyle == "Walk" then
+									humanoid:MoveTo(moveTowardRoot.Position)
+								end
+
+								humanoid:Move(Vector3.zero, false)
+							end
+
+							if safeCarry.RunStyle ~= "Walk" then
+								moveTowardRoot.AssemblyLinearVelocity = Vector3.new(0, moveTowardRoot.AssemblyLinearVelocity.Y, 0)
+							end
+						elseif safeCarry.RunStyle == "Walk" then
+							if humanoid then
+								humanoid:MoveTo(moveTowardRoot.Position + unit * math.min(magnitude, 30))
+							end
+						else
+							local runSpeed = safeCarry.Cap(legSpeed or safeCarry.RunSpeed)
+							local flatVelocity = unit * math.min(math.max(saeApi.WalkSpeed() * runSpeed * speedMul, 8), magnitude / 0.05)
+							moveTowardRoot.AssemblyLinearVelocity = Vector3.new(flatVelocity.X, moveTowardRoot.AssemblyLinearVelocity.Y, flatVelocity.Z)
+
+							if safeCarry.RunAnimate and humanoid then
+								humanoid:Move(unit, false)
+							end
+						end
+					end)
+				end
+
+				while os.clock() - now < 240 do
+					if shouldCancelSteal(runToPlayer) then
+						return false
+					end
+					if arrivedByTp then
+						break
+					end
+					local runLoopRoot = saeApi.Root()
+					if not runLoopRoot then
+						return false
+					end
+					local now4 = os.clock()
+					local runDelta = math.max(now4 - now2, 0.0041666666666666666)
+					local vector = Vector3.new(position.X - runLoopRoot.Position.X, 0, position.Z - runLoopRoot.Position.Z)
+					if str3 == "field" and vector.Magnitude <= 2.5 and (runHeight <= 0.5 or runLoopRoot.Position.Y - runY < 4) then
+						break
+					end
+					local runStepSpeed, runStepLane, flag3 = runHuman.Step(runDelta, humanoid, humanoid and humanoid.FloorMaterial ~= Enum.Material.Air)
+
+					if vector.Magnitude <= 15 then
+						flag3 = false
+					end
+
+					local vector2 = position
+
+					if str3 == "safe" and runHome then
+						if (Vector3.new(runHome.X, 0, runHome.Z) - Vector3.new(runLoopRoot.Position.X, 0, runLoopRoot.Position.Z)).Magnitude <= 6 then
+							str3 = "field"
+							raiseToRunHeight()
+						end
+
+						str2 = "Walking out to the safe zone"
+						vector2 = runHome
+					else
+						if not safeCarry.StraightRun and runHeight <= 0.5 and math.abs(position.X - runLoopRoot.Position.X) > 25 then
+							vector2 = Vector3.new(position.X, position.Y, math.clamp(runLaneZ + runStepLane, -425, -300))
+						end
+
+						str2 = string.format("Running to the egg, %d studs left", math.floor(vector.Magnitude + 0.5))
+					end
+
+					local runAvoidedPoint, runDangerName = safeCarry.Avoid(runLoopRoot.Position, vector2)
+
+					if runDangerName then
+						str2 = "Walking around " .. tostring(runDangerName)
+					end
+
+					moveToward(runLoopRoot, runAvoidedPoint, runStepSpeed, flag3)
+
+					if now4 - now3 >= 1.5 then
+						if not flag3 and position2 and (runLoopRoot.Position - position2).Magnitude < 3 and humanoid then
+							pcall(jumpHumanoid, humanoid)
+						end
+
+						position2 = runLoopRoot.Position
+						now3 = now4
+					end
+
+					RunService.Heartbeat:Wait()
+					now2 = now4
+				end
+
+				local postRunRoot = saeApi.Root()
+
+				if postRunRoot then
+					moveToward(postRunRoot, postRunRoot.Position, 1, true)
+				end
+
+				local vector = nil
+
+				if postRunRoot then
+					local vector2 = Vector3.new(postRunRoot.Position.X - position.X, 0, postRunRoot.Position.Z - position.Z)
+					local vector3 = vector2.Magnitude > 0.1 and vector2.Unit * 2 or Vector3.zero
+					vector = Vector3.new(position.X + vector3.X, postRunRoot.Position.Y, position.Z + vector3.Z)
+				end
+
+				--!mv:omit
+				local function applyHoldPose(holdRoot, holdX, holdZ)
+					local diff = Vector3.new(holdX - holdRoot.Position.X, 0, holdZ - holdRoot.Position.Z)
+					if diff.Magnitude > 1.5 then
+						local rotation = holdRoot.CFrame.Rotation
+						holdRoot.CFrame = CFrame.new(holdX, holdRoot.Position.Y, holdZ) * rotation
+					end
+					holdRoot.AssemblyLinearVelocity = Vector3.new(0, math.min(holdRoot.AssemblyLinearVelocity.Y, 0), 0)
+				end
+
+				local connection = RunService.Heartbeat:Connect(MV_OMIT(function()
+					local waitRoot = saeApi.Root()
+					if not waitRoot or not vector or saeApi.Steal.Carrying or saeApi.AntiGuard.Busy then
+						return
+					end
+					pcall(applyHoldPose, waitRoot, vector.X, vector.Z)
+				end))
+
+				local function finishRun(result)
+					connection:Disconnect()
+					return result
+				end
+
+				local runGuard = guardForArea(runToEgg)
+				local now4 = os.clock()
+				local reactDelay = safeCarry.React(safeCarry.ReactMin, safeCarry.ReactMax)
+
+				while true do
+					if shouldCancelSteal(runToPlayer) then
+						return (finishRun(false))
+					elseif arrivedByTp and saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(runToEgg.Uid) then
+						break
+					else
+						local guardWaited = os.clock() - now4
+						local guardWaitTime = safeCarry.RunWait + reactDelay
+						local flag3 = not safeCarry.WaitGuard or not runGuard or runGuard:GetAttribute("GuardState") == "Sleeping"
+						if guardWaited >= guardWaitTime and (flag3 or guardWaited >= guardWaitTime + 15) then
+							break
+						end
+						str2 = guardWaited < guardWaitTime and string.format("Waiting before the grab, %.1fs", guardWaitTime - guardWaited) or "Waiting for the guard to sleep"
+						RunService.Heartbeat:Wait()
+					end
+				end
+
+				str2 = "Taking the egg"
+				local runGrabbed = grabEggTimed(runToEgg, runToPlayer, 0.8, nil)
+
+				if not runGrabbed and not shouldCancelSteal(runToPlayer) then
+					runGrabbed = grabEggAtPrompt(runToEgg, runToPlayer)
+				end
+
+				finishRun()
+				if not runGrabbed then
+					return false
+				end
+				saeApi.Steal.LastFinishedAt = os.clock()
+				return true
+			end
+
+			do
+				local innerRunTo = saeApi.SafeCarry.RunTo
+				saeApi.SafeCarry.RunTo = function(...)
+					local packed = table.pack(pcall(innerRunTo, ...))
+					if saeApi.SemiRotate then
+						local info = saeApi.SemiRotate
+						saeApi.SemiRotate = nil
+						pcall(function()
+							info.Hum.AutoRotate = info.Old
+						end)
+					end
+					if saeApi.SemiFrozen and not (packed[1] and packed[2] == true) then
+						saeApi.SemiFrozen = false
+						pcall(LinkhiveLib.ReleaseCamera)
+					end
+					if not packed[1] then
+						error(packed[2], 0)
+					end
+					return table.unpack(packed, 2, packed.n)
+				end
+			end
+
+			saeApi.SafeCarry.Pace = function()
+				local paceRunSpeed = tonumber(saeApi.SafeCarry.RunSpeed) or 1
+				paceRunSpeed = saeApi.SafeCarry.Cap(paceRunSpeed)
+				return math.max(saeApi.WalkSpeed() * paceRunSpeed, 16)
+			end
+
+			saeApi.SafeCarry.Plan = function(areaId, distance, mult)
+				local safeCarry = saeApi.SafeCarry
+				local character = localPlayer.Character
+
+				if character then
+					character:FindFirstChildOfClass("Humanoid")
+				end
+
+				local planWalkSpeed = saeApi.WalkSpeed()
+				mult = mult or safeCarry.Mult or 1
+
+				if safeCarry.SameSpeedBigEggs then
+					mult = math.max(mult, safeCarry.LightMult)
+				end
+
+				local planCarrySpeed = planWalkSpeed * safeCarry.Cap(safeCarry.CarryRatio) * mult
+				local fastSpeed = planCarrySpeed * safeCarry.SpeedRatio
+				local excess = safeCarry.ExcessSeconds * planCarrySpeed
+				local limit
+
+				if distance and distance > excess then
+					limit = math.min(fastSpeed, planCarrySpeed * distance / (distance - excess))
+				else
+					limit = fastSpeed
+				end
+
+				local guards = tbl.Guards
+				local flag3 = type(guards) == "table" and type(guards.Directory) == "table" and guards.Directory[tostring(areaId)] or nil
+				local planGuardSpeed = type(flag3) == "table" and tonumber(flag3.WalkSpeed) or 0
+
+				if not safeCarry.BeatGuard then
+					return math.min(math.max(math.min(planCarrySpeed * safeCarry.EasyRatio, limit), planCarrySpeed), math.max(planWalkSpeed * 1.15, planCarrySpeed)), true, planCarrySpeed, limit, planGuardSpeed
+				end
+				local guardTarget = math.max(planGuardSpeed + safeCarry.GuardMargin, planCarrySpeed * safeCarry.MinRatio)
+				local planBeatSpeed = math.max(guardTarget, planGuardSpeed * safeCarry.GuardRatio)
+
+				if limit < guardTarget then
+					local stretchFast = planCarrySpeed * safeCarry.SpeedRatio
+					local stretchExcess = safeCarry.StretchSeconds * planCarrySpeed
+					local stretchLimit
+
+					if distance and distance > stretchExcess then
+						stretchLimit = math.min(stretchFast, planCarrySpeed * distance / (distance - stretchExcess))
+					else
+						stretchLimit = stretchFast
+					end
+
+					local stretchTarget = planGuardSpeed + math.max(safeCarry.GuardMargin, 1)
+					if stretchTarget <= stretchLimit then
+						return stretchTarget, true, planCarrySpeed, stretchLimit, planGuardSpeed
+					end
+				end
+
+				return math.max(math.min(planBeatSpeed, limit), planCarrySpeed), guardTarget <= limit, planCarrySpeed, limit, planGuardSpeed
+			end
+
+			saeApi.SafeCarry.Unsafe = function(unsafeEgg)
+				local safeCarry = saeApi.SafeCarry
+				if not safeCarry.Enabled or type(unsafeEgg) ~= "table" or not unsafeEgg.Uid or not safeCarry.Blocked[unsafeEgg.Uid] then
+					return nil
+				end
+				return string.format("the guard caught you with this %s before, skipping it", tostring(unsafeEgg.Category))
+			end
+
+			saeApi.SafeCarry.Settle = function(settlePlayer, settleEgg)
+				local safeCarry = saeApi.SafeCarry
+				local character = localPlayer.Character
+
+				if character then
+					character:FindFirstChildOfClass("Humanoid")
+				end
+
+				math.max(saeApi.WalkSpeed() * safeCarry.CarryRatio * (safeCarry.Seen[tostring(settleEgg.Category)] or safeCarry.GuessMult) * safeCarry.WaitRate, 1)
+				local baseWait = safeCarry.BaseWait
+				local settleGuard = guardForArea(settleEgg)
+
+				while true do
+					if shouldCancelSteal(settlePlayer) then
+						return false
+					else
+						local settleElapsed = os.clock() - (safeCarry.JumpAt or 0)
+						local flag3 = not safeCarry.WaitGuard or not settleGuard or settleGuard:GetAttribute("GuardState") == "Sleeping"
+						if settleElapsed >= baseWait and (flag3 or settleElapsed >= baseWait + 15) then
+							break
+						end
+
+						if settleElapsed < baseWait then
+							str2 = string.format("Letting the jump settle, %.1fs", baseWait - settleElapsed)
+						else
+							str2 = "Waiting for the guard to sleep"
+						end
+
+						RunService.Heartbeat:Wait()
+					end
+				end
+
+				return true
+			end
+
+			saeApi.MonitorAction = saeApi.MonitorAction or function(monitorFn)
+				local ok, result = pcall(debug.getconstants, monitorFn)
+				if not ok or type(result) ~= "table" then
+					return false
+				end
+
+				for _, constant in pairs(result) do
+					local flag3 = type(constant) == "string"
+
+					if flag3 then
+						flag3 = constant == "Relocate" or constant == "SetWalkSpeed" or constant == "BeginRagdoll" or constant == "EndRagdoll" or constant == "BeginImpulse"
+					end
+
+					if flag3 then
+						return true
+					end
+				end
+
+				return false
+			end
+
+			saeApi.SafeCarry.Regrab = function(regrabPlayer, uid, force)
+				local sc = saeApi.SafeCarry
+
+				if saeApi.Steal.Carrying then
+					return true
+				end
+
+				if not sc.Teleport or (saeApi.AntiGuard.Enabled and not force) then
+					return false
+				end
+
+				local eggPos = eggBottomPosition(uid or saeApi.Steal.CarryUid)
+				local root = saeApi.Root()
+
+				if eggPos and root and Vector3.new(root.Position.X - eggPos.X, 0, root.Position.Z - eggPos.Z).Magnitude > 40 then
+					str2 = "Instant TP: the egg fell far behind, teleporting onto it"
+					pcall(function()
+						root.CFrame = CFrame.new(eggPos + Vector3.new(0, 3, 0)) * CFrame.Angles(0, 1.5707963267948966, 0)
+						root.AssemblyLinearVelocity = Vector3.zero
+						root.AssemblyAngularVelocity = Vector3.zero
+					end)
+				else
+					str2 = "Instant TP: the egg fell close, running back to it"
+				end
+
+				return chaseAndGrabEgg(regrabPlayer, uid) and saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(uid or saeApi.Steal.CarryUid)
+			end
+
+			saeApi.SafeCarry.LineDropHome = function(lineDropPlayer)
+				if LinkhiveLib.ReleaseCamera and not (LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen()) then pcall(LinkhiveLib.ReleaseCamera) end
+				local safeCarry = saeApi.SafeCarry
+				local steal = saeApi.Steal
+				local carryUid = steal.CarryUid
+				local lineDropHome = stealHome()
+				local lineDropRoot = saeApi.Root()
+				if type(carryUid) ~= "string" or not lineDropHome or not lineDropRoot then
+					return false
+				end
+				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+				world = world and world:FindFirstChild("Areas")
+				world = world and world:FindFirstChild("SeparationLine")
+				local x = world and world:IsA("BasePart") and world.Position.X or 552.2
+				local y = world and world:IsA("BasePart") and world.Position.Y or 67.67
+				local disabledConnections = {}
+
+				pcall(function()
+					for _, signal in ipairs({ RunService.Heartbeat, RunService.PreSimulation, RunService.PostSimulation }) do
+						for _, connection in ipairs(getconnections(signal)) do
+							local ok, result = pcall(function()
+								return connection.Function
+							end)
+
+							if ok and type(result) == "function" then
+								local ok2, result2 = pcall(debug.info, result, "s")
+
+								if ok2 and string.find(tostring(result2), "UGI", 1, true) and not saeApi.MonitorAction(result) then
+									local ok3, result3 = pcall(function()
+										return connection.Enabled
+									end)
+
+									if not ok3 or result3 ~= false then
+										if pcall(function()
+											connection:Disable()
+										end) then
+											table.insert(disabledConnections, connection)
+										end
+									end
+								end
+							end
+						end
+					end
+				end)
+
+				local flag3 = false
+				local connection = nil
+
+				pcall(function()
+					connection = networking["RE/RigSync/Refresh"].OnClientEvent:Connect(function(rigSyncAction)
+						if type(rigSyncAction) == "table" and rigSyncAction.Action == "Relocate" then
+							flag3 = true
+						end
+					end)
+				end)
+
+				local currentCamera = workspace.CurrentCamera
+				local cameraState = nil
+
+				local function freezeCamera()
+					if cameraState or not currentCamera or safeCarry.StopMode then
+						return
+					end
+					cameraState = { Type = currentCamera.CameraType, CFrame = currentCamera.CFrame }
+					saeApi.CameraFrozen = cameraState.Type
+
+					pcall(function()
+						currentCamera.CameraType = Enum.CameraType.Scriptable
+						currentCamera.CFrame = cameraState.CFrame
+					end)
+				end
+
+				local function restoreCamera()
+					if not cameraState or not currentCamera then
+						return
+					end
+					local savedCamera = cameraState
+					cameraState = nil
+					saeApi.CameraFrozen = nil
+
+					pcall(function()
+						currentCamera.CameraType = savedCamera.Type
+					end)
+				end
+
+				local function cleanupLineDrop()
+					restoreCamera()
+					pcall(saeApi.CarryCap.Off)
+					pcall(saeApi.DropClone)
+
+					if connection then
+						connection:Disconnect()
+						connection = nil
+					end
+
+					for _, reEnableConnection in ipairs(disabledConnections) do
+						pcall(function()
+							reEnableConnection:Enable()
+						end)
+					end
+
+					table.clear(disabledConnections)
+				end
+
+				local now = os.clock()
+
+				local function moveToForDuration(durationTarget, durationSpeed, moveDuration, stopFn)
+					local durationElapsed = 0
+
+					while durationElapsed < moveDuration and not shouldCancelSteal(lineDropPlayer) do
+						local moveLoopRoot = saeApi.Root()
+						if not moveLoopRoot then
+							return false
+						end
+
+						if stopFn and stopFn() then
+							return true
+						end
+						local vector = Vector3.new(durationTarget.X - moveLoopRoot.Position.X, 0, durationTarget.Z - moveLoopRoot.Position.Z)
+						if vector.Magnitude < 2.5 then
+							return true
+						end
+						local moveVelocity = vector.Unit * math.min(durationSpeed, vector.Magnitude / 0.05)
+
+						pcall(setPartVelocityXZ, moveLoopRoot, moveVelocity.X, moveVelocity.Z)
+
+						durationElapsed += RunService.Heartbeat:Wait()
+					end
+
+					return false
+				end
+
+				detach()
+				local lineLaneZ = math.clamp(lineDropRoot.Position.Z, -425, -300)
+				local vector = Vector3.new(x + (safeCarry.Hops and safeCarry.HopStop or safeCarry.LineGap), y + 3.35, lineLaneZ)
+
+				local crossCheckpoint = Vector3.new(x - 7, lineDropHome.Y, lineLaneZ)
+				local function crossLine(ratio, stopFn)
+					moveToForDuration(crossCheckpoint, saeApi.WalkSpeed() * ratio, 6, stopFn)
+
+					if steal.Carrying and safeCarry.LastDelivered < now and not shouldCancelSteal(lineDropPlayer) then
+						moveToForDuration(lineDropHome, saeApi.WalkSpeed() * ratio, 6, stopFn)
+					end
+				end
+
+				if lineDropRoot.Position.X < x - 2 then
+					str2 = "Already in the safe zone"
+
+					if not steal.Carrying then
+						chaseAndGrabEgg(lineDropPlayer, carryUid)
+					end
+
+					if steal.Carrying then
+						saeApi.ClearClones()
+					end
+
+					if steal.Carrying and safeCarry.LastDelivered < now and not shouldCancelSteal(lineDropPlayer) then
+						crossLine(safeCarry.Cap(safeCarry.CrossRatio), function()
+							return safeCarry.LastDelivered >= now or not steal.Carrying
+						end)
+					end
+					local settle = 0
+
+					while settle < 2 and safeCarry.LastDelivered < now and steal.Carrying and not shouldCancelSteal(lineDropPlayer) do
+						settle += RunService.Heartbeat:Wait()
+					end
+					cleanupLineDrop()
+					return safeCarry.LastDelivered >= now
+				end
+
+				local function findEggRecord()
+					local rfEggWorldAskFieldEggSnapshot = networking:FindFirstChild("RF/EggWorld/AskFieldEggSnapshot")
+
+					local ok, result = pcall(function()
+						return rfEggWorldAskFieldEggSnapshot:InvokeServer()
+					end)
+
+					local records = ok and type(result) == "table" and result.Records or nil
+
+					if type(records) == "table" then
+						for _, record in pairs(records) do
+							if type(record) == "table" and record.Uid == carryUid then
+								return record
+							end
+						end
+					end
+
+					return nil
+				end
+
+				local magnitude = Vector3.new(lineDropRoot.Position.X - x, 0, lineDropRoot.Position.Z - lineLaneZ).Magnitude
+				local max = math.max
+				local carryRatio = safeCarry.Cap(safeCarry.CarryRatio)
+				local directCarrySpeed = max(saeApi.WalkSpeed() * carryRatio * (tonumber(safeCarry.Mult) or safeCarry.LightMult), 1)
+				local directMargin = safeCarry.DirectMargin
+				local directTime = math.max(0, (magnitude - safeCarry.DirectBudget) / directCarrySpeed) + directMargin
+
+				if safeCarry.CrossNow then
+					directTime = safeCarry.DirectMargin
+				end
+
+				local function landAtLine()
+					local landRoot = saeApi.Root()
+					if not landRoot then
+						return
+					end
+
+					if safeCarry.Teleport and landRoot.Position.X <= vector.X + 1 and landRoot.Position.Y > vector.Y - 25 then
+						pcall(function()
+							landRoot.AssemblyLinearVelocity = Vector3.zero
+						end)
+						return
+					end
+
+					pcall(function()
+						landRoot.CFrame = CFrame.new(vector) * CFrame.Angles(0, 1.5707963267948966, 0)
+						landRoot.AssemblyLinearVelocity = Vector3.zero
+						landRoot.AssemblyAngularVelocity = Vector3.zero
+					end)
+				end
+
+				freezeCamera()
+
+				if safeCarry.Hops then
+					local hopRoot = saeApi.Root()
+
+					if hopRoot then
+						local hopY = hopRoot.Position.Y + safeCarry.HopLift
+						local x2 = hopRoot.Position.X
+						local hopRatio = safeCarry.HopRatio
+						local hopStep = math.max(saeApi.WalkSpeed() * hopRatio, 40)
+						local hopStartX = x2
+						local hopStops = 0
+						local hopRetries = 0
+						local lastImpulse = saeApi.Analyzer.ImpulseAt
+						local function eggAtNest()
+							local record = findEggRecord()
+							return record ~= nil and record.State == "Slot"
+						end
+						local hopStopsWanted = safeCarry.StopMode and not safeCarry.Straight and math.clamp(math.floor(tonumber(safeCarry.Stops) or 3) - 1, 0, 5) or 0
+
+						if not (LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen()) then
+							pcall(saeApi.PostClone)
+						end
+
+						if not (safeCarry.Teleport and safeCarry.TpFpsCap == false) then
+							pcall(saeApi.CarryCap.On)
+						end
+
+						local midRegrabs = 0
+
+						while x2 - hopStep > vector.X and (steal.Carrying or (safeCarry.Teleport and not safeCarry.StopMode and midRegrabs < 4 and not shouldCancelSteal(lineDropPlayer) and (function()
+							midRegrabs += 1
+							local regrabbed = saeApi.SafeCarry.Regrab(lineDropPlayer, carryUid)
+							local regrabRoot = saeApi.Root()
+
+							if regrabbed and regrabRoot then
+								x2 = math.min(x2, regrabRoot.Position.X)
+							end
+
+							return regrabbed
+						end)())) and not shouldCancelSteal(lineDropPlayer) do
+							x2 -= hopStep
+							saeApi.Trip = { Phase = "Hopping", Progress = (hopStartX - x2) / math.max(hopStartX - vector.X, 1), Stop = hopStops + 1, Stops = hopStopsWanted + 1, At = os.clock() }
+							pcall(saeApi.Analyzer.Event, "hop", string.format("x=%.0f", x2))
+							str2 = string.format("Line Drop: hopping home, X %d", math.floor(x2))
+							local hopHeld = 0
+
+							while hopHeld < safeCarry.HopGap do
+								local hopLoopRoot = saeApi.Root()
+
+								if hopLoopRoot then
+									pcall(placePart, hopLoopRoot, CFrame.new(x2, hopY, lineLaneZ) * CFrame.Angles(0, 1.5707963267948966, 0))
+								end
+
+								hopHeld += RunService.Heartbeat:Wait()
+							end
+
+							local checkRoot = saeApi.Root()
+							local impulsed = saeApi.Analyzer.ImpulseAt > lastImpulse
+							lastImpulse = math.max(lastImpulse, saeApi.Analyzer.ImpulseAt)
+							local tooFast = checkRoot ~= nil and checkRoot.AssemblyLinearVelocity.Magnitude > 150
+							local pulledBack = flag3 or impulsed or tooFast or (checkRoot ~= nil and checkRoot.Position.X - x2 > 10)
+
+							if pulledBack and steal.Carrying and not shouldCancelSteal(lineDropPlayer) then
+								flag3 = false
+								if eggAtNest() then
+									cleanupLineDrop()
+									str2 = "Delivery Stop: the egg went back to its nest, stopping"
+									pcall(saeApi.Analyzer.Event, "nest", "egg back at its origin")
+									return false
+								end
+								hopRetries += 1
+								pcall(saeApi.Analyzer.Event, "pullback", string.format("retry %d at x=%.0f", hopRetries, x2))
+
+								if hopRetries <= 6 then
+									str2 = string.format("Delivery Stop: pulled back, retry %d/6", hopRetries)
+									saeApi.Trip = { Phase = "Hopping", Progress = (hopStartX - x2) / math.max(hopStartX - vector.X, 1), Stop = hopStops + 1, Stops = hopStopsWanted + 1, At = os.clock() }
+									local settleT = 0
+
+									while settleT < 0.25 and not shouldCancelSteal(lineDropPlayer) do
+										settleT += RunService.Heartbeat:Wait()
+									end
+
+									local realRoot = saeApi.Root()
+
+									if realRoot then
+										x2 = math.min(realRoot.Position.X, hopStartX)
+									end
+
+									continue
+								else
+									str2 = "Delivery Stop: pulled back too often, finishing from here"
+								end
+							end
+
+							if hopStops < hopStopsWanted and (hopStartX - x2) / math.max(hopStartX - vector.X, 1) >= (hopStops + 1) / (hopStopsWanted + 1) then
+								hopStops += 1
+								str2 = string.format("Delivery step %d/%d", hopStops, hopStopsWanted + 1)
+								pcall(saeApi.Analyzer.Event, "step", string.format("%d/%d at x=%.0f", hopStops, hopStopsWanted + 1, x2))
+
+								local function tripStop()
+									saeApi.Trip = { Phase = "Stop", Progress = (hopStartX - x2) / math.max(hopStartX - vector.X, 1), Stop = hopStops, Stops = hopStopsWanted + 1, At = os.clock() }
+								end
+
+								tripStop()
+								local stepRoot = saeApi.Root()
+								local ground = nil
+
+								if stepRoot then
+									local params = RaycastParams.new()
+									params.FilterType = Enum.RaycastFilterType.Exclude
+									params.FilterDescendantsInstances = { localPlayer.Character, saeApi.StealClone }
+									params.IgnoreWater = true
+									local hit = workspace:Raycast(Vector3.new(x2, hopY + 5, lineLaneZ), Vector3.new(0, -400, 0), params)
+
+									if hit and hit.Material ~= Enum.Material.Water then
+										ground = hit.Position
+									end
+								end
+
+								pcall(saeApi.Analyzer.Event, "ground", ground ~= nil and string.format("y=%.1f", ground.Y) or "none")
+
+								if ground and carryUid then
+									pcall(function()
+										stepRoot.CFrame = CFrame.new(ground + Vector3.new(0, 3.5, 0)) * CFrame.Angles(0, 1.5707963267948966, 0)
+										stepRoot.AssemblyLinearVelocity = Vector3.zero
+										stepRoot.AssemblyAngularVelocity = Vector3.zero
+									end)
+
+									local settle = 0
+
+									while settle < 0.12 and not shouldCancelSteal(lineDropPlayer) do
+										settle += RunService.Heartbeat:Wait()
+										tripStop()
+									end
+
+									str2 = string.format("Delivery step %d/%d: dropping the egg", hopStops, hopStopsWanted + 1)
+									pcall(function()
+										local list = (LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen()) and LinkhiveLib.SemiLog
+										if list and stepRoot then
+											list[#list + 1] = string.format("%.1f Delivery Stop: the clown drops the egg (step %d) at x=%.0f z=%.0f", os.clock() % 1000, hopStops, stepRoot.Position.X, stepRoot.Position.Z)
+										end
+									end)
+									local eggState = tbl.EggState
+
+									if type(eggState) == "table" and type(eggState.DropFieldEgg) == "function" then
+										pcall(eggState.DropFieldEgg, "PlayerRequest")
+									end
+
+									local dropWait = 0
+
+									while steal.Carrying and dropWait < 1 and not shouldCancelSteal(lineDropPlayer) do
+										dropWait += RunService.Heartbeat:Wait()
+										tripStop()
+									end
+
+									if hopStops == 1 and saeApi.SemiAtDrop and LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen() then
+										saeApi.SemiFrozen = false
+										saeApi.SemiAtDrop = false
+										pcall(LinkhiveLib.ReleaseCamera)
+									end
+
+									if not steal.Carrying and eggAtNest() then
+										cleanupLineDrop()
+										str2 = "Delivery Stop: the egg went back to its nest, stopping"
+										return false
+									end
+
+									if not steal.Carrying then
+										str2 = string.format("Delivery step %d/%d: taking the egg back", hopStops, hopStopsWanted + 1)
+										tripStop()
+
+										if not chaseAndGrabEgg(lineDropPlayer, carryUid) or not steal.Carrying then
+											cleanupLineDrop()
+											str2 = "Delivery Stop: could not take the egg back"
+											return false
+										end
+									end
+
+									local backRoot = saeApi.Root()
+
+									if backRoot then
+										pcall(function()
+											backRoot.CFrame = CFrame.new(x2, hopY, lineLaneZ) * CFrame.Angles(0, 1.5707963267948966, 0)
+											backRoot.AssemblyLinearVelocity = Vector3.zero
+											backRoot.AssemblyAngularVelocity = Vector3.zero
+										end)
+									end
+								else
+									local held = 0
+
+									while held < 0.3 and steal.Carrying and not shouldCancelSteal(lineDropPlayer) do
+										local stopRoot = saeApi.Root()
+
+										if stopRoot then
+											pcall(placePart, stopRoot, CFrame.new(x2, hopY, lineLaneZ) * CFrame.Angles(0, 1.5707963267948966, 0))
+										end
+
+										held += RunService.Heartbeat:Wait()
+										tripStop()
+									end
+								end
+							end
+						end
+					end
+				end
+
+				if safeCarry.StopMode and not steal.Carrying then
+					local nestRecord = findEggRecord()
+
+					if nestRecord and nestRecord.State == "Slot" then
+						cleanupLineDrop()
+						str2 = "Delivery Stop: the egg went back to its nest, stopping"
+						return false
+					end
+				end
+
+				str2 = "Line Drop: landing next to the line"
+
+				pcall(function()
+					local params = RaycastParams.new()
+					params.FilterType = Enum.RaycastFilterType.Exclude
+					params.FilterDescendantsInstances = { localPlayer.Character, saeApi.StealClone }
+					params.IgnoreWater = true
+					local hit = workspace:Raycast(vector + Vector3.new(0, 60, 0), Vector3.new(0, -140, 0), params)
+
+					if hit and hit.Material ~= Enum.Material.Water and math.abs(hit.Position.Y - vector.Y) < 40 then
+						vector = Vector3.new(vector.X, hit.Position.Y + 3.5, vector.Z)
+					end
+				end)
+
+				landAtLine()
+
+				for attempt = 1, 3 do
+					local settle = 0
+
+					while settle < (safeCarry.Teleport and 0.08 or 0.15) and not shouldCancelSteal(lineDropPlayer) do
+						settle += RunService.Heartbeat:Wait()
+					end
+					local landed = saeApi.Root()
+
+					if steal.Carrying and landed and ((safeCarry.Teleport and landed.Position.X - vector.X > 12) or (not safeCarry.Teleport and Vector3.new(landed.Position.X - vector.X, 0, landed.Position.Z - vector.Z).Magnitude > 12) or landed.Position.Y < vector.Y - 25) then
+						str2 = "Line Drop: landing retry " .. attempt
+						landAtLine()
+					else
+						break
+					end
+				end
+
+				if safeCarry.Teleport then
+					saeApi.ClearClones()
+				end
+
+				if safeCarry.Hops and steal.Carrying then
+					local hopWait = 0
+
+					while hopWait < (safeCarry.Teleport and 0.05 or safeCarry.DropDelay) and steal.Carrying and not shouldCancelSteal(lineDropPlayer) do
+						hopWait += RunService.Heartbeat:Wait()
+					end
+
+					if steal.Carrying then
+						str2 = "Line Drop: dropping the egg next to the line"
+						local eggState = tbl.EggState
+
+						if type(eggState) == "table" and type(eggState.DropFieldEgg) == "function" then
+							pcall(eggState.DropFieldEgg, "PlayerRequest")
+						end
+
+						local dropWait = 0
+
+												while steal.Carrying and dropWait < 1 and not shouldCancelSteal(lineDropPlayer) do
+							dropWait += RunService.Heartbeat:Wait()
+						end
+
+						if saeApi.SemiAtDrop and not steal.Carrying and LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen() then
+							saeApi.SemiFrozen = false
+							saeApi.SemiAtDrop = false
+							pcall(LinkhiveLib.ReleaseCamera)
+						end
+
+						if safeCarry.Teleport and not steal.Carrying then
+							restoreCamera()
+							saeApi.ClearClones()
+							str2 = "Instant TP: egg down, forcing the grab"
+							local dropRoot = saeApi.Root()
+
+							if dropRoot then
+								pcall(function()
+									dropRoot.AssemblyLinearVelocity = Vector3.zero
+									dropRoot.AssemblyAngularVelocity = Vector3.zero
+								end)
+							end
+							chaseAndGrabEgg(lineDropPlayer, carryUid)
+
+							if steal.Carrying then
+								saeApi.ClearClones()
+
+								if not saeApi.AntiGuard.Enabled then
+									cleanupLineDrop()
+									str2 = "Instant TP: egg retaken, heading to the safe zone"
+									return saeApi.SafeCarry.Home(lineDropPlayer)
+								end
+							end
+						end
+					end
+				end
+
+				restoreCamera()
+
+				if safeCarry.ShakeTime > 0 then
+					local vector2 = Vector3.new(x - safeCarry.ShakeInside, vector.Y, lineLaneZ)
+					local flag4 = false
+					local shakeElapsed = 0
+
+					while shakeElapsed < safeCarry.ShakeTime and steal.Carrying and not shouldCancelSteal(lineDropPlayer) do
+						str2 = "Line Drop: shaking at the line"
+						flag4 = not flag4
+						local shakeRoot = saeApi.Root()
+
+						if shakeRoot then
+							pcall(placePart, shakeRoot, CFrame.new(flag4 and vector2 or vector) * CFrame.Angles(0, 1.5707963267948966, 0))
+						end
+
+						shakeElapsed += RunService.Heartbeat:Wait()
+					end
+
+					landAtLine()
+				end
+
+				local flag4 = directTime < safeCarry.LineWait
+				local lineWaitElapsed = 0
+				local reJumpCount = 1
+
+				while true do
+					local flag5 = steal.Carrying and lineWaitElapsed < safeCarry.LineWait
+
+					if flag5 then
+						flag5 = not (flag4 and lineWaitElapsed >= directTime)
+					end
+
+					if flag5 and not shouldCancelSteal(lineDropPlayer) then
+						if flag4 then
+							str2 = string.format("Line Drop: stepping over the line in %.1fs", math.max(directTime - lineWaitElapsed, 0))
+						else
+							str2 = string.format("Line Drop: crossing needs %.1fs, waiting for the guard, %.0fs left", directTime, safeCarry.LineWait - lineWaitElapsed)
+						end
+
+						if flag3 and safeCarry.ReJump and reJumpCount < 40 and not isRagdolled() then
+							flag3 = false
+							reJumpCount += 1
+							str2 = "Line Drop: pulled back, jumping to the line again"
+							landAtLine()
+						end
+
+						lineWaitElapsed += RunService.Heartbeat:Wait()
+						continue
+					end
+
+					break
+				end
+
+				if steal.Carrying and flag4 and lineWaitElapsed >= directTime and not shouldCancelSteal(lineDropPlayer) then
+					str2 = "Line Drop: stepping over the line"
+					local crossRatio = safeCarry.Cap(safeCarry.CrossRatio)
+
+					crossLine(crossRatio, function()
+						return safeCarry.LastDelivered >= now or not steal.Carrying
+					end)
+
+					local crossWait = 0
+
+					while crossWait < 1.5 and safeCarry.LastDelivered < now and steal.Carrying and not shouldCancelSteal(lineDropPlayer) do
+						crossWait += RunService.Heartbeat:Wait()
+					end
+
+					if safeCarry.LastDelivered >= now then
+						cleanupLineDrop()
+						return true
+					end
+				end
+
+				if steal.Carrying then
+					cleanupLineDrop()
+					str2 = "Line Drop: the guard never came, dropping the egg"
+					local eggState = tbl.EggState
+
+					if type(eggState) == "table" and type(eggState.DropFieldEgg) == "function" then
+						pcall(eggState.DropFieldEgg, "PlayerRequest")
+					end
+
+					return false
+				end
+
+				if safeCarry.GetUp then
+					task.spawn(function()
+						local getUpWait = 0
+
+						while getUpWait < 1.5 do
+							local character = localPlayer.Character
+							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+							if humanoid then
+								pcall(standHumanoid, humanoid)
+							end
+
+							getUpWait += RunService.Heartbeat:Wait()
+						end
+					end)
+				end
+
+				local snapWait = 0
+
+				while not safeCarry.SnapPickup and not safeCarry.GetUp and isRagdolled() and snapWait < 6 and not shouldCancelSteal(lineDropPlayer) do
+					str2 = "Line Drop: egg is down at the line, getting up"
+					snapWait += RunService.Heartbeat:Wait()
+				end
+
+				local pickupAttempts = 0
+
+				while not shouldCancelSteal(lineDropPlayer) and pickupAttempts < 6 do
+					pickupAttempts += 1
+					local lineEggPos = eggBottomPosition(carryUid)
+
+					if not lineEggPos then
+						cleanupLineDrop()
+						str2 = "Line Drop: the egg is gone"
+						return false
+					end
+
+					local lineEggRecord = findEggRecord()
+
+					if lineEggRecord and lineEggRecord.State == "Slot" then
+						cleanupLineDrop()
+						str2 = "Line Drop: the egg went back to its nest"
+						return false
+					end
+
+					str2 = "Line Drop: picking the egg up at the line"
+
+					if safeCarry.Teleport then
+						str2 = "Instant TP: taking the egg back"
+
+						if chaseAndGrabEgg(lineDropPlayer, carryUid) and steal.Carrying then
+							break
+						end
+					end
+					local pickupTime
+
+					if safeCarry.SnapPickup then
+						local snapPickupRoot = saeApi.Root()
+
+						if snapPickupRoot then
+							pcall(function()
+								snapPickupRoot.CFrame = CFrame.new(lineEggPos + Vector3.new(0, 3, 0)) * CFrame.Angles(0, 1.5707963267948966, 0)
+								snapPickupRoot.AssemblyLinearVelocity = Vector3.zero
+							end)
+						end
+
+						pickupTime = 5
+					else
+						local pickupRatio = safeCarry.Cap(safeCarry.PickupRatio)
+						moveToForDuration(lineEggPos, saeApi.WalkSpeed() * pickupRatio, 5)
+						pickupTime = 2.5
+					end
+
+					local pickupElapsed = 0
+
+					while not steal.Carrying and pickupElapsed < pickupTime and not shouldCancelSteal(lineDropPlayer) do
+						if safeCarry.Teleport and flag3 then
+							flag3 = false
+							lineEggPos = eggBottomPosition(carryUid) or lineEggPos
+							local backRoot = saeApi.Root()
+
+							if backRoot then
+								str2 = "Instant TP: pulled back, returning to the egg"
+								pcall(function()
+									backRoot.CFrame = CFrame.new(lineEggPos + Vector3.new(0, 3, 0)) * CFrame.Angles(0, 1.5707963267948966, 0)
+									backRoot.AssemblyLinearVelocity = Vector3.zero
+								end)
+							end
+						end
+
+						task.spawn(carryFieldEggByUid, carryUid)
+
+						if safeCarry.SnapPickup then
+							local snapFollowRoot = saeApi.Root()
+							lineEggPos = eggBottomPosition(carryUid) or lineEggPos
+
+							if snapFollowRoot and Vector3.new(snapFollowRoot.Position.X - lineEggPos.X, 0, snapFollowRoot.Position.Z - lineEggPos.Z).Magnitude > 3 then
+								pcall(function()
+									snapFollowRoot.CFrame = CFrame.new(lineEggPos + Vector3.new(0, 3, 0)) * CFrame.Angles(0, 1.5707963267948966, 0)
+									snapFollowRoot.AssemblyLinearVelocity = Vector3.zero
+								end)
+							end
+						end
+
+						pickupElapsed += task.wait((safeCarry.SnapPickup or safeCarry.Teleport) and 0.08 or 0.15)
+					end
+
+					if steal.Carrying and not steal.WrongEgg(carryUid) then
+						if safeCarry.Teleport then
+							saeApi.ClearClones()
+						end
+						break
+					end
+				end
+
+				if not steal.Carrying then
+					cleanupLineDrop()
+					str2 = "Line Drop: could not pick the egg up again"
+					return false
+				end
+
+				local lineFinalRoot = saeApi.Root()
+
+				if lineFinalRoot and lineFinalRoot.Position.X - x > safeCarry.FarFromLine then
+					cleanupLineDrop()
+					str2 = "Line Drop: egg ended up far from the line, carrying it home safely"
+					return saeApi.SafeCarry.Home(lineDropPlayer)
+				end
+
+				if safeCarry.Teleport and not saeApi.AntiGuard.Enabled then
+					cleanupLineDrop()
+					return saeApi.SafeCarry.Home(lineDropPlayer)
+				end
+
+				str2 = "Line Drop: stepping over the line"
+				local crossRatio = safeCarry.Cap(safeCarry.CrossRatio)
+
+				crossLine(crossRatio, function()
+					return safeCarry.LastDelivered >= now or not steal.Carrying
+				end)
+
+				local finalRoot = saeApi.Root()
+
+				if finalRoot then
+					pcall(function()
+						finalRoot.AssemblyLinearVelocity = Vector3.new(0, finalRoot.AssemblyLinearVelocity.Y, 0)
+					end)
+				end
+
+				local finalWait = 0
+
+				while finalWait < 2 and safeCarry.LastDelivered < now and steal.Carrying and not shouldCancelSteal(lineDropPlayer) do
+					finalWait += RunService.Heartbeat:Wait()
+				end
+
+				cleanupLineDrop()
+				return safeCarry.LastDelivered >= now
+			end
+
+			saeApi.SafeCarry.Home = function(homePlayer)
+				local safeCarry = saeApi.SafeCarry
+				local carryHome = stealHome()
+				local homeRoot = saeApi.Root()
+				if not carryHome or not homeRoot then
+					return false
+				end
+				detach()
+				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+				world = world and world:FindFirstChild("Areas")
+				world = world and world:FindFirstChild("SeparationLine")
+				local checkpointX = (world and world:IsA("BasePart") and world.Position.X or 552) - 7
+				local character = localPlayer.Character
+				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+				if humanoid then
+					humanoid.PlatformStand = false
+				end
+
+				local now = os.clock()
+				local baseSpeed = 0
+
+				local function planCarry()
+					local planRoot = saeApi.Root()
+					if not planRoot then
+						return
+					end
+					local homeCarrySpeed, planOk, homeGuardSpeed, planMaxSpeed, beatGuardSpeed = safeCarry.Plan(saeApi.Steal.CarryAreaId, (Vector3.new(planRoot.Position.X, 0, planRoot.Position.Z) - Vector3.new(carryHome.X, 0, carryHome.Z)).Magnitude + math.max(0, safeCarry.Height) * 2, safeCarry.Mult)
+					local scaledSpeed = homeCarrySpeed * safeCarry.CarryScale
+					if saeApi.SemiSlowRun then
+						scaledSpeed = math.min(scaledSpeed, math.max(saeApi.WalkSpeed() * 0.8, 8))
+					end
+					baseSpeed = scaledSpeed
+					safeCarry.PlanOk = planOk
+					safeCarry.FloorSpeed = safeCarry.BeatGuard and math.min(beatGuardSpeed + math.max(safeCarry.GuardMargin, 1), planMaxSpeed) or 0
+					str2 = string.format("Carrying home at %d (carry %d, guard %d, max %d)%s", math.floor(scaledSpeed + 0.5), math.floor(homeGuardSpeed + 0.5), math.floor(beatGuardSpeed + 0.5), math.floor(planMaxSpeed + 0.5), planOk and "" or ", guard is faster, going at your max safe speed")
+				end
+
+				local function raiseToCarryHeight()
+					local carryHeight = saeApi.SemiSlowRun and 0 or math.max(0, safeCarry.Height)
+					local raiseRoot = saeApi.Root()
+					local character2 = localPlayer.Character
+					if carryHeight <= 0.5 or not raiseRoot or not character2 then
+						return
+					end
+					local targetY = carryHome.Y + carryHeight
+					if targetY - 2 <= raiseRoot.Position.Y then
+						return
+					end
+					local rotation = raiseRoot.CFrame.Rotation
+					local targetCFrame = CFrame.new(Vector3.new(raiseRoot.Position.X, targetY, raiseRoot.Position.Z)) * rotation
+
+					pcall(function()
+						character2:PivotTo(targetCFrame)
+						raiseRoot.AssemblyLinearVelocity = Vector3.zero
+						raiseRoot.AssemblyAngularVelocity = Vector3.zero
+					end)
+				end
+
+				planCarry()
+				local homeHuman = safeCarry.NewHuman(true)
+				local homeHumanRoot = saeApi.Root()
+				local homeLaneZ = math.clamp((homeHumanRoot and homeHumanRoot.Position.Z or carryHome.Z) + homeHuman.Lane, -425, -300)
+				local now2 = os.clock()
+
+				if safeCarry.CarryReact > 0 and not (safeCarry.Teleport and not saeApi.AntiGuard.Enabled) then
+					local reactUntil = os.clock() + safeCarry.React(0, safeCarry.CarryReact)
+
+					while os.clock() < reactUntil and not shouldCancelSteal(homePlayer) do
+						RunService.Heartbeat:Wait()
+					end
+				end
+
+				local recoverTries = 0
+
+				if safeCarry.CarryStyle ~= "Walk" then
+					raiseToCarryHeight()
+				end
+
+				while not shouldCancelSteal(homePlayer) do
+					local carryLoopRoot = saeApi.Root()
+					if not carryLoopRoot then
+						return false
+					end
+
+					if not saeApi.Steal.Carrying then
+						if now <= safeCarry.LastDelivered then
+							return true
+						end
+						task.wait(safeCarry.Teleport and 0.03 or 0.1)
+						if now <= safeCarry.LastDelivered then
+							return true
+						end
+
+						if now <= safeCarry.LastFailed then
+							str2 = "Delivery was rewound, too fast for your speed"
+							return false
+						end
+
+						if not safeCarry.PlanOk and saeApi.Steal.CarryUid then
+							safeCarry.Blocked[saeApi.Steal.CarryUid] = true
+							str2 = string.format("The guard caught you with %s, it is faster than your max safe speed, skipping this egg", tostring(safeCarry.Category))
+							return false
+						end
+
+						recoverTries += 1
+						if safeCarry.RecoverTries < recoverTries then
+							str2 = "The egg is gone"
+							return false
+						end
+						str2 = "Egg dropped, taking it back"
+						if not (saeApi.SafeCarry.Teleport and not saeApi.AntiGuard.Enabled and saeApi.SafeCarry.Regrab(homePlayer, saeApi.Steal.CarryUid)) and not chaseAndGrabEgg(homePlayer) then
+							str2 = "Could not take the egg back"
+							return false
+						end
+						local recoverWait = 0
+
+						while isRagdolled() and recoverWait < 4 and not shouldCancelSteal(homePlayer) do
+							recoverWait += RunService.Heartbeat:Wait()
+						end
+
+						local deliverTime = math.min(now, os.clock())
+						planCarry()
+
+						if safeCarry.CarryStyle ~= "Walk" then
+							raiseToCarryHeight()
+						end
+
+						carryLoopRoot = saeApi.Root()
+						if not carryLoopRoot then
+							return false
+						end
+						now = deliverTime
+					end
+
+					local now3 = os.clock()
+					local homeDelta = math.max(now3 - now2, 0.0041666666666666666)
+					local flag3 = safeCarry.CarryStyle == "Walk"
+					local climbHeight = (flag3 or saeApi.SemiSlowRun) and 0 or math.max(0, safeCarry.Height)
+					local homeStepSpeed, homeStepLane = homeHuman.Step(homeDelta, climbHeight <= 0.5 and humanoid or nil, humanoid and humanoid.FloorMaterial ~= Enum.Material.Air)
+					if safeCarry.Teleport and not saeApi.AntiGuard.Enabled then
+						homeStepSpeed, homeStepLane = 1, 0
+					end
+					local laneZClamped = math.clamp(homeLaneZ + homeStepLane, -425, -300)
+					local vector = carryLoopRoot.Position.X > checkpointX + 2 and Vector3.new(checkpointX, carryLoopRoot.Position.Y, laneZClamped) or carryHome
+					local homeAvoidedPoint, homeDangerName = safeCarry.Avoid(carryLoopRoot.Position, vector)
+
+					if not homeDangerName then
+						homeAvoidedPoint = vector
+					end
+
+					local vector2 = Vector3.new(homeAvoidedPoint.X - carryLoopRoot.Position.X, 0, homeAvoidedPoint.Z - carryLoopRoot.Position.Z)
+					if vector2.Magnitude < 2 and homeAvoidedPoint == carryHome then
+						break
+					end
+					local carryStepSpeed = math.max(baseSpeed * homeStepSpeed, safeCarry.FloorSpeed or 0)
+
+					if os.clock() < (safeCarry.SlowUntil or 0) then
+						carryStepSpeed *= safeCarry.SlowFactor
+					end
+
+					if flag3 then
+						if humanoid and vector2.Magnitude > 0.01 then
+							pcall(moveHumanoidTo, humanoid, carryLoopRoot.Position + vector2.Unit * math.min(vector2.Magnitude, 30))
+						end
+					elseif climbHeight > 0.5 then
+						local homeClimbShare = math.clamp(safeCarry.ClimbShare, 0.1, 0.9)
+						local y = carryHome.Y
+						local remainingX = math.max(0, carryLoopRoot.Position.X - checkpointX)
+						local descent = climbHeight * math.sqrt(1 - homeClimbShare * homeClimbShare) / homeClimbShare
+						local homeWantY = y + climbHeight
+
+						if homeAvoidedPoint == carryHome or remainingX <= descent then
+							homeWantY = y + climbHeight * math.clamp((homeAvoidedPoint == carryHome and 0 or remainingX) / math.max(descent, 1), 0, 1)
+						end
+
+						local homeVy = math.clamp((homeWantY - carryLoopRoot.Position.Y) / 0.12, -carryStepSpeed * homeClimbShare, carryStepSpeed * homeClimbShare)
+						local homeHorizontal = math.sqrt(math.max(carryStepSpeed * carryStepSpeed - homeVy * homeVy, 0))
+						local vector3 = vector2.Magnitude > 0.01 and vector2.Unit * math.min(homeHorizontal, vector2.Magnitude / 0.05) or Vector3.zero
+
+						pcall(drivePartVelocity, carryLoopRoot, Vector3.new(vector3.X, homeVy, vector3.Z))
+					else
+						local vector3 = vector2.Magnitude > 0.01 and vector2.Unit * math.min(carryStepSpeed, vector2.Magnitude / 0.05) or Vector3.zero
+
+						pcall(runHumanoid, humanoid, carryLoopRoot, vector3.X, vector3.Z,
+							(safeCarry.RunAnimate and humanoid and vector2.Magnitude > 0.01) and vector2.Unit or nil)
+					end
+
+					RunService.Heartbeat:Wait()
+					now2 = now3
+				end
+
+				if humanoid then
+					pcall(function()
+						local endRoot = saeApi.Root()
+
+						if safeCarry.CarryStyle == "Walk" and endRoot then
+							humanoid:MoveTo(endRoot.Position)
+						end
+
+						humanoid:Move(Vector3.zero, false)
+					end)
+				end
+
+				local finalSettle = 0
+
+				while finalSettle < 2 and not shouldCancelSteal(homePlayer) do
+					if safeCarry.LastDelivered >= now then
+						return true
+					end
+
+					if now <= safeCarry.LastFailed then
+						str2 = "Delivery was rewound, too fast for your speed"
+						return false
+					end
+
+					if not saeApi.Steal.Carrying then
+						break
+					end
+					finalSettle += RunService.Heartbeat:Wait()
+				end
+
+				if saeApi.Steal.Carrying then
+					task.wait(0.2)
+					local eggState = tbl.EggState
+
+					if type(eggState) == "table" and type(eggState.DropFieldEgg) == "function" then
+						pcall(eggState.DropFieldEgg, "PlayerRequest")
+					end
+				end
+
+				return safeCarry.LastDelivered >= now
+			end
+
+			local InstantEngine = (function()
+				local conns, alive = {}, true
+				local EggState = tbl.EggState
+				local function remote(name)
+					return networking:FindFirstChild(name)
+				end
+				local function root()
+					return saeApi.Root()
+				end
+				local function walkSpeed()
+					return saeApi.WalkSpeed()
+				end
+
+local CFG = {
+	SpeedCap = 1.15,
+	HopRatio = 1.515,
+	HopMin = 40,
+	HopGap = 0.06,
+	HopGapMin = 0.06,
+	HopGapMax = 0.2,
+	HopRetries = 6,
+	HopLift = 42,
+	LandOffset = 14,
+	LandSettle = 0.08,
+	DropDelay = 0.05,
+	GrabInterval = 0.03,
+	RegrabFar = 40,
+	Height = 70,
+	ClimbShare = 0.5,
+	CarryRatio = 0.9,
+	EasyRatio = 1.3,
+}
+local FPS = { 60, 30, 0.15 }
+
+local state = { Carrying = false, Uid = nil, Delivered = 0, Busy = false, Cancel = false, Mult = 1, PulledAt = 0, HeldSeen = 0, GuessedDrop = false }
+
+if type(EggState) == "table" and type(EggState.CarryChanged) == "table" and type(EggState.CarryChanged.Connect) == "function" then
+	conns[#conns + 1] = EggState.CarryChanged:Connect(function(carryPayload)
+		local carrying = type(carryPayload) == "table" and carryPayload.IsCarrying == true
+		if carrying and carryPayload.GuardDisabled == true then
+			carrying = false
+		end
+		state.GuessedDrop = false
+		if carrying then
+			state.HeldSeen = os.clock()
+		end
+		if carrying and type(carryPayload.Uid) == "string" then
+			state.Uid = carryPayload.Uid
+			local mult = tonumber(carryPayload.SpeedMultiplier)
+			if mult and mult > 0 then
+				state.Mult = mult
+			end
+		end
+		state.Carrying = carrying
+	end)
+end
+
+pcall(function()
+	conns[#conns + 1] = remote("RE/EggWorld/FieldEggRedeemVerdict").OnClientEvent:Connect(function()
+		state.Delivered = os.clock()
+	end)
+end)
+
+pcall(function()
+	conns[#conns + 1] = remote("RE/RigSync/Refresh").OnClientEvent:Connect(function(rigRefreshAction)
+		if type(rigRefreshAction) == "table" and rigRefreshAction.Action == "Relocate" then
+			state.PulledAt = os.clock()
+		end
+	end)
+end)
+
+local function takeEgg(uid)
+	if type(uid) == "string" and type(EggState) == "table" and type(EggState.CarryFieldEgg) == "function" then
+		pcall(EggState.CarryFieldEgg, uid)
+	end
+end
+
+local function dropEgg()
+	if type(EggState) == "table" and type(EggState.DropFieldEgg) == "function" then
+		pcall(EggState.DropFieldEgg, "PlayerRequest")
+	end
+end
+
+local function promptNear(position, radius)
+	local best, bestDistance = nil, radius
+	for _, child in ipairs(workspace:GetChildren()) do
+		if child.Name == "SmartPromptPart" and child:IsA("BasePart") then
+			local prompt = child:FindFirstChild("CarryAreaEgg")
+			if prompt and prompt:IsA("ProximityPrompt") then
+				local distance = (child.Position - position).Magnitude
+				if distance < bestDistance then
+					best, bestDistance = prompt, distance
+				end
+			end
+		end
+	end
+	return best
+end
+
+local function heldByMe(uid)
+	local character = localPlayer.Character
+	if type(uid) ~= "string" or not character then
+		return false
+	end
+	local egg = workspace:FindFirstChild(uid)
+	if not egg then
+		return false
+	end
+	for _, d in ipairs(egg:GetDescendants()) do
+		if d:IsA("WeldConstraint") or d:IsA("JointInstance") then
+			local ok, a, b = pcall(function()
+				return d.Part0, d.Part1
+			end)
+			if ok and ((a and a:IsDescendantOf(character)) or (b and b:IsDescendantOf(character))) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+task.spawn(function()
+	while alive do
+		task.wait(0.2)
+		if not state.Carrying then
+			if state.GuessedDrop and heldByMe(state.Uid) then
+				state.GuessedDrop, state.Carrying, state.HeldSeen = false, true, os.clock()
+			end
+		elseif heldByMe(state.Uid) then
+			state.HeldSeen = os.clock()
+		elseif os.clock() - state.HeldSeen > 0.8 then
+			state.Carrying, state.GuessedDrop = false, true
+		end
+	end
+end)
+
+local function snapshot()
+	local list = {}
+	local ok, result = pcall(function()
+		return remote("RF/EggWorld/AskFieldEggSnapshot"):InvokeServer()
+	end)
+	local records = ok and type(result) == "table" and result.Records or nil
+	if type(records) ~= "table" then
+		return list
+	end
+	for _, record in pairs(records) do
+		if type(record) == "table" and type(record.Uid) == "string" and (record.State == "Slot" or record.State == "Dropped") and typeof(record.BottomCFrame) == "CFrame" then
+			list[#list + 1] = record
+		end
+	end
+	return list
+end
+
+local function eggPosition(uid)
+	for _, record in ipairs(snapshot()) do
+		if record.Uid == uid then
+			return record.BottomCFrame.Position
+		end
+	end
+	return nil
+end
+
+local function status(text)
+	str2 = text
+end
+
+local function frozenCamera()
+	local camera = workspace.CurrentCamera
+	if not camera then
+		return function() end
+	end
+	local oldType = camera.CameraType
+	local frame = camera.CFrame
+	pcall(function()
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = frame
+	end)
+	return function()
+		pcall(function()
+			camera.CameraType = oldType
+		end)
+	end
+end
+
+local fpsGen = 0
+local function fpsOn()
+	if typeof(setfpscap) ~= "function" or saeApi.SafeCarry.TpFpsCap == false then
+		return
+	end
+	fpsGen += 1
+	local mine = fpsGen
+	saeApi.FpsDipOn = true
+	task.spawn(function()
+		local high = true
+		local started = os.clock()
+		while fpsGen == mine and os.clock() - started < 60 do
+			local dipHigh, dipLow = saeApi.DipValues()
+			pcall(setfpscap, high and dipHigh or dipLow)
+			high = not high
+			task.wait(FPS[3])
+		end
+		if fpsGen == mine then
+			saeApi.FpsDipOn = false
+			saeApi.RestoreFps()
+		end
+	end)
+end
+
+local function fpsOff()
+	fpsGen += 1
+	saeApi.FpsDipOn = false
+	saeApi.RestoreFps()
+end
+
+local stealClone = nil
+local function dropClone()
+	local copy = stealClone
+	stealClone = nil
+	if copy then
+		pcall(function()
+			copy:Destroy()
+		end)
+	end
+end
+
+local function postClone()
+	dropClone()
+	local character = localPlayer.Character
+	if not character then
+		return
+	end
+	local was = character.Archivable
+	character.Archivable = true
+	local copy = character:Clone()
+	character.Archivable = was
+	if copy then
+		for _, d in ipairs(copy:GetDescendants()) do
+			if d:IsA("LuaSourceContainer") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("Sound") then
+				pcall(function()
+					d:Destroy()
+				end)
+			elseif d:IsA("Humanoid") then
+				pcall(function()
+					d.PlatformStand = true
+					d.AutoRotate = false
+					d.WalkSpeed = 0
+					d.JumpPower = 0
+					d.JumpHeight = 0
+					d.BreakJointsOnDeath = false
+					d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+					d.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+				end)
+			elseif d:IsA("BasePart") then
+				d.Anchored = true
+				d.CanCollide = false
+				d.CanTouch = false
+				d.CanQuery = false
+			end
+		end
+		copy.Name = "Clone"
+		copy.Parent = workspace
+		stealClone = copy
+	end
+end
+
+local function lineInfo()
+	local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+	world = world and world:FindFirstChild("Areas")
+	world = world and world:FindFirstChild("SeparationLine")
+	local ok = world and world:IsA("BasePart")
+	return ok and world.Position.X or 552.2, ok and world.Position.Y or 67.67
+end
+
+local function homePoint()
+	for _, def in ipairs({
+		{ { "GearGiver_Slap", "Podium" }, Vector3.new(-16.415, 21.072, -6.106) },
+		{ { "World", "Machines", "RiftMachine", "Rift", "Meshes/VoidPortal_Cube.003" }, Vector3.new(-26.776, 1.75, 18.665) },
+		{ { "__OBJECTS", "Machines", "RiftMachine", "Rift", "Meshes/VoidPortal_Cube.003" }, Vector3.new(-26.776, 1.75, 18.665) },
+	}) do
+		local node = workspace
+		for _, name in ipairs(def[1]) do
+			node = node and node:FindFirstChild(name) or nil
+		end
+		if node and node:IsA("BasePart") then
+			return node.CFrame:PointToWorldSpace(def[2])
+		end
+	end
+	return Vector3.new(528.7, 70.57, -364.11)
+end
+
+local function place(position)
+	local r = root()
+	if not r then
+		return
+	end
+	pcall(function()
+		r.CFrame = CFrame.new(position) * CFrame.Angles(0, math.rad(90), 0)
+		r.AssemblyLinearVelocity = Vector3.zero
+		r.AssemblyAngularVelocity = Vector3.zero
+	end)
+end
+
+--!mv:omit
+local function boundsOf(instance)
+	if instance:IsA("Model") then
+		return instance:GetBoundingBox()
+	elseif instance:IsA("BasePart") then
+		return instance.CFrame, instance.Size
+	end
+end
+
+local dangerCache, dangerAt = {}, 0
+local function dangers()
+	if os.clock() - dangerAt < 1.5 then
+		return dangerCache
+	end
+	dangerAt = os.clock()
+	local list = {}
+	local function add(inst)
+		local ok, cf, size = pcall(boundsOf, inst)
+		if ok and cf and size then
+			local half = Vector3.new(math.abs(size.X), 0, math.abs(size.Z)) * 0.5
+			local rot = (cf - cf.Position):VectorToWorldSpace(half)
+			local rx = math.max(math.abs(rot.X), half.X, half.Z)
+			local rz = math.max(math.abs(rot.Z), half.X, half.Z)
+			list[#list + 1] = { MinX = cf.Position.X - rx, MaxX = cf.Position.X + rx, MinZ = cf.Position.Z - rz, MaxZ = cf.Position.Z + rz }
+		end
+	end
+	local function bad(name)
+		if name == "ScrambleLocalVisuals" or name == "DrScrambleEvent" then
+			return false
+		end
+		name = string.lower(name)
+		return string.find(name, "portal", 1, true) or string.find(name, "teleport", 1, true) or string.find(name, "mech", 1, true) or string.find(name, "arena", 1, true) or string.find(name, "scramble", 1, true)
+	end
+	for _, child in ipairs(workspace:GetChildren()) do
+		if (child:IsA("Model") or child:IsA("BasePart") or child:IsA("Folder")) and bad(child.Name) then
+			if child:IsA("Folder") then
+				for _, inner in ipairs(child:GetChildren()) do
+					add(inner)
+				end
+			else
+				add(child)
+			end
+		end
+	end
+	local build = workspace:FindFirstChild("World")
+	build = build and build:FindFirstChild("Build")
+	if build then
+		for _, child in ipairs(build:GetChildren()) do
+			if bad(child.Name) then
+				for _, inner in ipairs(child:GetChildren()) do
+					add(inner)
+				end
+			end
+		end
+	end
+	dangerCache = list
+	return list
+end
+
+local function avoid(from, to)
+	local list = dangers()
+	for i = 1, #list do
+		local d = list[i]
+		local x0, x1, z0, z1 = d.MinX - 12, d.MaxX + 12, d.MinZ - 12, d.MaxZ + 12
+		local inside = from.X >= x0 and from.X <= x1 and from.Z >= z0 and from.Z <= z1
+		if not inside then
+			local t0, t1, hit = 0, 1, true
+			local pos, delta = from.X, to.X - from.X
+			if math.abs(delta) < 1e-6 then
+				if pos < x0 or pos > x1 then
+					hit = false
+				end
+			else
+				local ta, tb = (x0 - pos) / delta, (x1 - pos) / delta
+				if ta > tb then
+					ta, tb = tb, ta
+				end
+				t0, t1 = math.max(t0, ta), math.min(t1, tb)
+				if t0 > t1 then
+					hit = false
+				end
+			end
+			if hit then
+				pos, delta = from.Z, to.Z - from.Z
+				if math.abs(delta) < 1e-6 then
+					if pos < z0 or pos > z1 then
+						hit = false
+					end
+				else
+					local ta, tb = (z0 - pos) / delta, (z1 - pos) / delta
+					if ta > tb then
+						ta, tb = tb, ta
+					end
+					t0, t1 = math.max(t0, ta), math.min(t1, tb)
+					if t0 > t1 then
+						hit = false
+					end
+				end
+			end
+			if hit then
+				local zLow, zHigh = z0 - 2, z1 + 2
+				local z = math.abs(from.Z - zLow) <= math.abs(from.Z - zHigh) and zLow or zHigh
+				if z < -440 or z > -290 then
+					z = z == zLow and zHigh or zLow
+				end
+				local x = math.abs(from.X - x0) <= math.abs(from.X - x1) and x0 or x1
+				if math.abs(from.Z - z) < 3 then
+					x = math.abs(to.X - x0) <= math.abs(to.X - x1) and x0 or x1
+				end
+				return Vector3.new(x, to.Y, z)
+			end
+		end
+	end
+	return to
+end
+
+local function eggNow(uid, cache)
+	local node = workspace:FindFirstChild(uid)
+	local slots = workspace:FindFirstChild("AreaEggSlotsClient")
+	node = node or (slots and slots:FindFirstChild(uid))
+	if node then
+		local ok, pos = pcall(function()
+			return node:GetPivot().Position
+		end)
+		if ok and pos then
+			cache.Pos, cache.At = pos, os.clock()
+			return pos
+		end
+	end
+	if os.clock() - cache.At >= 0.5 then
+		cache.At = os.clock()
+		cache.Pos = eggPosition(uid) or cache.Pos
+	end
+	return cache.Pos
+end
+
+local function grab(uid, timeout)
+	local cache = { At = 0 }
+	local waited, since = 0, 1
+	while not state.Carrying and waited < timeout and not state.Cancel do
+		local r = root()
+		local egg = eggNow(uid, cache)
+		local dt = math.max(RunService.Heartbeat:Wait(), 1 / 240)
+		waited += dt
+		since += dt
+		if r and egg then
+			local delta = egg - r.Position
+			if delta.Magnitude > 2 then
+				local pace = math.max(walkSpeed() * CFG.SpeedCap, 16)
+				local v = delta / math.max(0.08, dt)
+				if v.Magnitude > pace then
+					v = v.Unit * pace
+				end
+				pcall(drivePartVelocity, r, v + Vector3.new(0, workspace.Gravity * dt * 0.5, 0))
+			end
+			if since >= CFG.GrabInterval then
+				since = 0
+				local prompt = promptNear(egg - Vector3.new(0, 3, 0), 10)
+				if prompt and typeof(fireproximityprompt) == "function" then
+					pcall(setPromptHold, prompt)
+					pcall(fireproximityprompt, prompt)
+				end
+				task.spawn(takeEgg, uid)
+			end
+		elseif since >= CFG.GrabInterval then
+			since = 0
+			task.spawn(takeEgg, uid)
+		end
+	end
+	local r = root()
+	if r then
+		pcall(function()
+			r.AssemblyLinearVelocity = Vector3.zero
+		end)
+	end
+	return state.Carrying and state.Uid == uid
+end
+
+local function regrab(uid)
+	if state.Carrying then
+		return true
+	end
+	local r = root()
+	local egg = eggNow(uid, { At = 0 })
+	if r and egg and Vector3.new(r.Position.X - egg.X, 0, r.Position.Z - egg.Z).Magnitude > CFG.RegrabFar then
+		status("The egg fell far behind, teleporting onto it")
+		place(egg + Vector3.new(0, 3, 0))
+	else
+		status("The egg fell close, taking it back")
+	end
+	return grab(uid, 3)
+end
+
+local function groundY(position, fallback)
+	local y = fallback
+	pcall(function()
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { localPlayer.Character }
+		params.IgnoreWater = true
+		local hit = workspace:Raycast(position + Vector3.new(0, 60, 0), Vector3.new(0, -140, 0), params)
+		if hit and hit.Material ~= Enum.Material.Water and math.abs(hit.Position.Y - fallback) < 40 then
+			y = hit.Position.Y + 3.5
+		end
+	end)
+	return y
+end
+
+local function carrySpeed(distance)
+	local ws = walkSpeed()
+	if saeApi.SemiSlowRun then
+		return math.max(ws * 0.8 * state.Mult, 8)
+	end
+	local base = ws * math.min(CFG.CarryRatio, CFG.SpeedCap) * state.Mult
+	local fast = base * 1.5
+	local excess = 5.5 * base
+	local limit = fast
+	if distance and distance > excess then
+		limit = math.min(fast, base * distance / (distance - excess))
+	end
+	return math.min(math.max(math.min(base * CFG.EasyRatio, limit), base), math.max(ws * CFG.SpeedCap, base))
+end
+
+local function tpHome(lineX, laneZ, started)
+	local home = homePoint()
+	local steps = { Vector3.new(lineX - 7, home.Y, laneZ), home }
+	status("Safe zone: teleporting")
+	for _, target in ipairs(steps) do
+		local tries = 0
+		while state.Carrying and state.Delivered < started and not state.Cancel and tries < 3 do
+			tries += 1
+			local pulledBefore = state.PulledAt
+			local held = 0
+			while held < math.max(CFG.HopGap, 0.1) do
+				place(target)
+				held += RunService.Heartbeat:Wait()
+			end
+			local check = root()
+			local pulled = state.PulledAt > pulledBefore or (check ~= nil and Vector3.new(check.Position.X - target.X, 0, check.Position.Z - target.Z).Magnitude > 10)
+			if not pulled then
+				break
+			end
+		end
+	end
+	local waited = 0
+	while state.Carrying and state.Delivered < started and not state.Cancel and waited < 2 do
+		waited += RunService.Heartbeat:Wait()
+	end
+	return state.Delivered >= started
+end
+
+local function runHome(lineX, laneZ)
+	local started = os.clock()
+	local home = homePoint()
+	local checkpoint = lineX - 7
+	local height = saeApi.SemiSlowRun and 0 or CFG.Height
+	local share = math.clamp(CFG.ClimbShare, 0.1, 0.9)
+	local descent = height * math.sqrt(1 - share * share) / share
+	local character = localPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.PlatformStand = false
+	end
+
+	local r = root()
+	if r and character and height > 0.5 and home.Y + height - 2 > r.Position.Y then
+		pcall(function()
+			character:PivotTo(CFrame.new(Vector3.new(r.Position.X, home.Y + height, r.Position.Z)) * r.CFrame.Rotation)
+			r.AssemblyLinearVelocity = Vector3.zero
+			r.AssemblyAngularVelocity = Vector3.zero
+		end)
+	end
+
+	local start = root()
+	local speed = carrySpeed(start and (Vector3.new(start.Position.X - home.X, 0, start.Position.Z - home.Z).Magnitude + math.max(0, height) * 2) or nil)
+
+	local last = os.clock()
+	local timeout = 0
+	status("Safe zone")
+	while state.Carrying and state.Delivered < started and not state.Cancel and timeout < 25 do
+		r = root()
+		if not r then
+			return false
+		end
+		local now = os.clock()
+		local dt = math.max(now - last, 1 / 240)
+		last = now
+		timeout += dt
+
+		local toHome = r.Position.X <= checkpoint + 2
+		local target = toHome and home or Vector3.new(checkpoint, home.Y, laneZ)
+		if toHome and Vector3.new(home.X - r.Position.X, 0, home.Z - r.Position.Z).Magnitude < 2 then
+			break
+		end
+		local aim = avoid(r.Position, target)
+		local flat = Vector3.new(aim.X - r.Position.X, 0, aim.Z - r.Position.Z)
+		local remaining = toHome and 0 or math.max(0, r.Position.X - checkpoint)
+		local wantY = home.Y + height
+		if toHome or remaining <= descent then
+			wantY = home.Y + height * math.clamp(remaining / math.max(descent, 1), 0, 1)
+		end
+		local vy = math.clamp((wantY - r.Position.Y) / 0.12, -speed * share, speed * share)
+		local horizontal = math.sqrt(math.max(speed * speed - vy * vy, 0))
+		local v = flat.Magnitude > 0.01 and flat.Unit * math.min(horizontal, flat.Magnitude / 0.05) or Vector3.zero
+		pcall(drivePartVelocity, r, Vector3.new(v.X, vy, v.Z))
+		RunService.Heartbeat:Wait()
+	end
+
+	if humanoid then
+		pcall(function()
+			humanoid:Move(Vector3.zero, false)
+		end)
+	end
+
+	local settle = 0
+	while settle < 2 and state.Delivered < started and state.Carrying and not state.Cancel do
+		settle += RunService.Heartbeat:Wait()
+	end
+	if state.Carrying and state.Delivered < started and not state.Cancel then
+		task.wait(0.2)
+		dropEgg()
+		local waited = 0
+		while state.Delivered < started and waited < 1 do
+			waited += RunService.Heartbeat:Wait()
+		end
+	end
+	return state.Delivered >= started
+end
+
+local function instantTP(uid)
+	local started = os.clock()
+	local lineX, lineY = lineInfo()
+	local r = root()
+	if not r then
+		return false
+	end
+	local laneZ = math.clamp(saeApi.SemiLaneZ or r.Position.Z, -425, -300)
+	local hopZ = math.clamp(r.Position.Z, -425, -300)
+	local semiFrozen = LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen() or false
+	local landing = Vector3.new(lineX + CFG.LandOffset, lineY + 3.35, laneZ)
+	local semiOnly = semiFrozen and saeApi.SemiKind ~= "decoy"
+
+	local hopStep = math.max(walkSpeed() * CFG.HopRatio * (semiOnly and 0.85 or 1), CFG.HopMin)
+	local hopY = r.Position.Y + CFG.HopLift
+	local x = r.Position.X
+	local retries = 0
+	local shrinks = 0
+	local releaseCamera = semiFrozen and function() end or frozenCamera()
+	state.ReleaseCamera = releaseCamera
+	if not semiFrozen then
+		pcall(postClone)
+	end
+	fpsOn()
+
+	while x - hopStep > landing.X and not state.Cancel do
+		if not state.Carrying then
+			if not regrab(uid) then
+				break
+			end
+			local current = root()
+			if current then
+				x = math.min(x, current.Position.X)
+			end
+			continue
+		end
+
+		local nextX = x - hopStep
+		status(string.format("Instant TP: hopping home, X %d", math.floor(nextX)))
+		local pulledBefore = state.PulledAt
+		local held = 0
+		while held < CFG.HopGap do
+			place(Vector3.new(nextX, hopY, hopZ))
+			held += RunService.Heartbeat:Wait()
+		end
+
+		local check = root()
+		local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position.X - nextX > 10 or check.AssemblyLinearVelocity.Magnitude > 150))
+		if pulled and state.Carrying and not state.Cancel then
+			retries += 1
+			CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
+			if retries > CFG.HopRetries then
+				if shrinks >= 2 then
+					break
+				end
+				shrinks += 1
+				retries = 0
+				hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.5)
+				CFG.HopGap = CFG.HopGapMax
+				status(string.format("Instant TP: pulled back too often, shorter hops (%d/2)", shrinks))
+			end
+			status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
+			local settle = 0
+			while settle < 0.12 and not state.Cancel do
+				place(Vector3.new(x, hopY, hopZ))
+				settle += RunService.Heartbeat:Wait()
+			end
+		else
+			x = nextX
+			CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
+		end
+	end
+
+	status("Instant TP: landing next to the line")
+	landing = Vector3.new(landing.X, groundY(landing, landing.Y), landing.Z)
+	local function land()
+		local current = root()
+		if current and current.Position.X <= landing.X + 1 and current.Position.Y > landing.Y - 25 then
+			pcall(function()
+				current.AssemblyLinearVelocity = Vector3.zero
+			end)
+			return
+		end
+		place(landing)
+	end
+	land()
+	for attempt = 1, 3 do
+		local settle = 0
+		while settle < CFG.LandSettle and not state.Cancel do
+			settle += RunService.Heartbeat:Wait()
+		end
+		local landed = root()
+		if state.Carrying and landed and (landed.Position.X - landing.X > 12 or landed.Position.Y < landing.Y - 25) then
+			status("Instant TP: landing retry " .. attempt)
+			land()
+		else
+			break
+		end
+	end
+	dropClone()
+
+	if state.Carrying and not state.Cancel then
+		local delay = 0
+		while delay < CFG.DropDelay do
+			delay += RunService.Heartbeat:Wait()
+		end
+		if semiFrozen and saeApi.SemiLand then
+			for _ = 1, 4 do
+				place(saeApi.SemiLand)
+				RunService.Heartbeat:Wait()
+				local at = root()
+				if at and Vector3.new(at.Position.X - saeApi.SemiLand.X, 0, at.Position.Z - saeApi.SemiLand.Z).Magnitude <= 2 then
+					break
+				end
+			end
+		end
+		status("Instant TP: dropping the egg")
+		pcall(function()
+			local list = semiFrozen and LinkhiveLib.SemiLog
+			local at = root()
+			if list and at then
+				list[#list + 1] = string.format("%.1f Instant TP: the clown drops the egg at x=%.0f z=%.0f (line %+.0f)", os.clock() % 1000, at.Position.X, at.Position.Z, at.Position.X - lineX)
+			end
+		end)
+		dropEgg()
+		local waited = 0
+		while state.Carrying and waited < 1 and not state.Cancel do
+			waited += RunService.Heartbeat:Wait()
+		end
+		local current = root()
+		if current then
+			pcall(function()
+				current.AssemblyLinearVelocity = Vector3.zero
+				current.AssemblyAngularVelocity = Vector3.zero
+			end)
+		end
+		releaseCamera()
+		if semiFrozen and saeApi.SemiAtDrop == true then
+			saeApi.SemiFrozen = false
+			saeApi.SemiLaneZ = nil
+			pcall(LinkhiveLib.ReleaseCamera)
+		end
+		dropClone()
+		status("Instant TP: taking the egg back")
+		local tookBack = grab(uid, 3) or regrab(uid)
+		for _ = 1, 3 do
+			if tookBack or state.Cancel then
+				break
+			end
+			status("Instant TP: the egg is not in the hands yet, trying again")
+			tookBack = regrab(uid) or grab(uid, 2)
+		end
+		if not tookBack then
+			fpsOff()
+			status("Could not take the egg back")
+			return false
+		end
+		dropClone()
+	end
+	releaseCamera()
+
+	local ok = false
+	local function goHome()
+		if saeApi.SemiSlowRun and tpHome(lineX, laneZ, started) then
+			return true
+		end
+		return runHome(lineX, laneZ)
+	end
+	if state.Carrying then
+		ok = goHome()
+	end
+	local again = 0
+	while not ok and state.Delivered < started and not state.Cancel and again < 2 do
+		again += 1
+		status(string.format("Instant TP: not delivered yet, going home again (%d/2)", again))
+		if not state.Carrying and not regrab(uid) then
+			break
+		end
+		local r = root()
+		if r and r.Position.X > lineX + 8 then
+			place(Vector3.new(lineX + 8, math.max(r.Position.Y, lineY + 3.35), r.Position.Z))
+			RunService.Heartbeat:Wait()
+		end
+		ok = goHome()
+	end
+	fpsOff()
+	return ok or state.Delivered >= started
+end
+
+local decoy = { Clone = nil, Connection = nil, Camera = nil, FixedCFrame = CFrame.new(Vector3.new(528.5, 70.6, -364.6)) * CFrame.Angles(0, math.rad(90), 0), OriginalSubject = nil }
+
+local visualCache = { character = nil, base = {}, tex = {}, frames = 0 }
+
+--!mv:omit
+local function rebuildVisualCache(character)
+	local base, tex = {}, {}
+	local descendants = character:GetDescendants()
+	for i = 1, #descendants do
+		local inst = descendants[i]
+		if inst:IsA("BasePart") then
+			base[#base + 1] = inst
+		elseif inst:IsA("Decal") or inst:IsA("Texture") then
+			tex[#tex + 1] = inst
+		end
+	end
+	visualCache.character = character
+	visualCache.base = base
+	visualCache.tex = tex
+	visualCache.frames = 0
+end
+
+--!mv:omit
+local function applyVisuals(hidden)
+	local character = localPlayer.Character
+	if not character then
+		visualCache.character = nil
+		return
+	end
+	if visualCache.character ~= character or visualCache.frames >= 8 then
+		rebuildVisualCache(character)
+	end
+	visualCache.frames = visualCache.frames + 1
+	local base = visualCache.base
+	for i = 1, #base do
+		local part = base[i]
+		if part.LocalTransparencyModifier ~= hidden then
+			part.LocalTransparencyModifier = hidden
+		end
+	end
+	local tex = visualCache.tex
+	for i = 1, #tex do
+		local inst = tex[i]
+		if inst.Transparency ~= hidden then
+			inst.Transparency = hidden
+		end
+	end
+end
+
+--!mv:omit
+local function restoreCharacterVisuals()
+	applyVisuals(0)
+end
+
+--!mv:omit
+local function hideCharacterVisuals()
+	applyVisuals(1)
+end
+
+local function dropDecoy()
+	if decoy.Connection then
+		pcall(function()
+			decoy.Connection:Disconnect()
+		end)
+		decoy.Connection = nil
+	end
+	if decoy.Clone then
+		pcall(function()
+			decoy.Clone:Destroy()
+		end)
+		decoy.Clone = nil
+	end
+	restoreCharacterVisuals()
+	decoy.Camera = nil
+	decoy.OriginalSubject = nil
+end
+
+local function spawnDecoy()
+	dropDecoy()
+	local character = localPlayer.Character
+	if not character then
+		return
+	end
+
+	local was = character.Archivable
+	character.Archivable = true
+	local copy = character:Clone()
+	character.Archivable = was
+	if not copy then
+		return
+	end
+
+	for _, d in ipairs(copy:GetDescendants()) do
+		if d:IsA("LuaSourceContainer") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("Sound") then
+			pcall(function()
+				d:Destroy()
+			end)
+		elseif d:IsA("Humanoid") then
+			pcall(function()
+				d.PlatformStand = true
+				d.AutoRotate = false
+				d.WalkSpeed = 0
+				d.JumpPower = 0
+				d.JumpHeight = 0
+				d.BreakJointsOnDeath = false
+				d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				d.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+			end)
+		elseif d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanCollide = false
+			d.CanTouch = false
+			d.CanQuery = false
+			d.CastShadow = false
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			pcall(function()
+				d:Destroy()
+			end)
+		end
+	end
+
+	copy.Name = "Decoy"
+	copy.Parent = workspace
+	decoy.Clone = copy
+
+	pcall(function()
+		copy:PivotTo(decoy.FixedCFrame)
+	end)
+
+	local camera = workspace.CurrentCamera
+	if camera then
+		decoy.Camera = camera
+		decoy.OriginalSubject = camera.CameraSubject
+		local subject = copy:FindFirstChild("HumanoidRootPart") or copy:FindFirstChild("Head") or copy:FindFirstChildWhichIsA("BasePart")
+		pcall(function()
+			camera.CameraSubject = subject
+		end)
+	end
+
+	hideCharacterVisuals()
+
+	--!mv:omit
+	local function pivotDecoy(model, cf)
+		model:PivotTo(cf)
+	end
+
+	decoy.Connection = RunService.RenderStepped:Connect(MV_OMIT(function()
+		local clone = decoy.Clone
+		if clone and clone.Parent then
+			pcall(pivotDecoy, clone, decoy.FixedCFrame)
+		end
+		hideCharacterVisuals()
+	end))
+end
+
+local function restoreAfterDecoy()
+	if decoy.Camera then
+		local character = localPlayer.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		local subject = humanoid or decoy.OriginalSubject
+		if subject then
+			pcall(function()
+				decoy.Camera.CameraSubject = subject
+			end)
+		end
+	end
+	restoreCharacterVisuals()
+	dropDecoy()
+end
+
+local function treadmillPoint()
+	for _, def in ipairs({
+		{ { "World", "Machines", "Treadmill" } },
+		{ { "__OBJECTS", "Machines", "Treadmill" } },
+		{ { "World", "Machines", "SpeedMachine" } },
+		{ { "__OBJECTS", "Machines", "SpeedMachine" } },
+	}) do
+		local node = workspace
+		for _, name in ipairs(def[1]) do
+			node = node and node:FindFirstChild(name) or nil
+		end
+		if node then
+			if node:IsA("BasePart") then
+				return node.Position
+			end
+			local part = node:FindFirstChildWhichIsA("BasePart", true)
+			if part then
+				return part.Position
+			end
+		end
+	end
+	return Vector3.new(528.7, 70.57, -364.11)
+end
+
+local function goToTreadmill()
+	local target = treadmillPoint()
+	if not target then
+		return false
+	end
+
+	local r = root()
+	if not r then
+		return false
+	end
+
+	status("Returning to treadmill")
+	local started = os.clock()
+	local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+	while os.clock() - started < 25 and not state.Cancel do
+		r = root()
+		if not r then
+			break
+		end
+		local flat = Vector3.new(target.X - r.Position.X, 0, target.Z - r.Position.Z)
+		if flat.Magnitude <= 5 then
+			break
+		end
+		local unit = flat.Magnitude > 0.01 and flat.Unit or Vector3.zero
+		local speed = math.max(walkSpeed() * CFG.SpeedCap, 16)
+		local v = unit * math.min(speed, flat.Magnitude / 0.05)
+		pcall(runHumanoid, humanoid, r, v.X, v.Z, unit.Magnitude > 0 and unit or nil)
+		RunService.Heartbeat:Wait()
+	end
+
+	r = root()
+	if r then
+		pcall(runHumanoid, humanoid, r, 0, 0, humanoid and Vector3.zero or nil)
+	end
+	return true
+end
+
+local function runToEgg(uid, egg)
+	local lineX = lineInfo()
+	local home = homePoint()
+	local character = localPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.PlatformStand = false
+		if character:FindFirstChildWhichIsA("Tool") then
+			pcall(function()
+				humanoid:UnequipTools()
+			end)
+		end
+	end
+
+	local r = root()
+	if not r then
+		return false
+	end
+	local stage = "field"
+	if r.Position.X < lineX - 2 and Vector3.new(r.Position.X - home.X, 0, r.Position.Z - home.Z).Magnitude > 20 then
+		stage = "safe"
+	end
+
+	local started, lastCheck, lastPos, lastTake = os.clock(), os.clock(), r.Position, 0
+	while os.clock() - started < 120 and not state.Cancel do
+		r = root()
+		if not r then
+			return false
+		end
+		local flatEgg = Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z)
+		if stage == "field" and flatEgg.Magnitude <= 2.5 then
+			break
+		end
+		local target = egg
+		if stage == "safe" then
+			if Vector3.new(home.X - r.Position.X, 0, home.Z - r.Position.Z).Magnitude <= 6 then
+				stage = "field"
+			else
+				target = home
+			end
+		end
+
+		local waypoint = avoid(r.Position, target)
+		local flat = Vector3.new(waypoint.X - r.Position.X, 0, waypoint.Z - r.Position.Z)
+		local unit = flat.Magnitude > 0.01 and flat.Unit or Vector3.zero
+		local speed = math.max(walkSpeed() * CFG.SpeedCap, 8)
+		local v = unit * math.min(speed, flat.Magnitude / 0.05)
+		pcall(runHumanoid, humanoid, r, v.X, v.Z, unit.Magnitude > 0 and unit or nil)
+
+		if os.clock() - lastCheck >= 1.5 then
+			if (r.Position - lastPos).Magnitude < 3 and humanoid and flatEgg.Magnitude > 15 then
+				pcall(jumpHumanoid, humanoid)
+			end
+			lastPos, lastCheck = r.Position, os.clock()
+		end
+
+		if stage == "field" and flatEgg.Magnitude <= 9 and os.clock() - lastTake > 0.1 then
+			lastTake = os.clock()
+			takeEgg(uid)
+		end
+		RunService.Heartbeat:Wait()
+	end
+
+	r = root()
+	if r then
+		pcall(runHumanoid, humanoid, r, 0, 0, humanoid and Vector3.zero or nil)
+	end
+	return state.Carrying or (r ~= nil and Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z).Magnitude <= 6)
+end
+
+				local E = {}
+
+				function E.deliver(uid, cancelFn)
+					state.Cancel = false
+					state.Uid = uid
+					if saeApi.Steal.Carrying == true and not state.Carrying then
+						state.Carrying, state.HeldSeen, state.GuessedDrop = true, os.clock(), false
+					end
+					local running = true
+					task.spawn(function()
+						while running do
+							if cancelFn and cancelFn() then
+								state.Cancel = true
+							end
+							task.wait(0.05)
+						end
+					end)
+					local ok, result = pcall(instantTP, uid)
+					running = false
+					pcall(dropClone)
+					if state.ReleaseCamera then
+						pcall(state.ReleaseCamera)
+						state.ReleaseCamera = nil
+					end
+					pcall(fpsOff)
+					if not ok then
+						status("Instant TP error: " .. tostring(result))
+						return false
+					end
+					return result == true
+				end
+
+				local worldResetTime = 0
+				local lastResetCheck = 0
+
+				local function getWorldTime()
+					local ok, result = pcall(function()
+						local lighting = game:GetService("Lighting")
+						return lighting.ClockTime
+					end)
+					if ok and type(result) == "number" then
+						return result
+					end
+					return 0
+				end
+
+				task.spawn(function()
+					while alive do
+						task.wait(1)
+						if state.Busy then
+							local now = os.clock()
+							if now - lastResetCheck >= 1 then
+								lastResetCheck = now
+								local wt = getWorldTime()
+								if wt < 0.5 and worldResetTime > 0 and os.clock() - worldResetTime > 60 then
+									worldResetTime = 0
+									state.Cancel = true
+									status("World reset detected")
+								elseif wt >= 0.5 then
+									worldResetTime = now
+								end
+							end
+						end
+					end
+				end)
+
+				local function runStandalone(uid, cancelFn, useDecoy, toTreadmill)
+					if state.Busy then
+						return false
+					end
+					state.Busy = true
+					state.Cancel = false
+					state.Uid = uid
+					if saeApi.Steal.Carrying == true and not state.Carrying then
+						state.Carrying, state.HeldSeen, state.GuessedDrop = true, os.clock(), false
+					end
+
+					local running = true
+					task.spawn(function()
+						while running do
+							if cancelFn and cancelFn() then
+								state.Cancel = true
+							end
+							task.wait(0.05)
+						end
+					end)
+
+					local delivered = false
+					local ok, err = pcall(function()
+						if useDecoy then
+							spawnDecoy()
+						end
+
+						local character = localPlayer.Character
+						local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+						if humanoid then
+							pcall(function()
+								humanoid.Jump = true
+							end)
+							task.wait(0.05)
+						end
+
+						status("Looking for the egg")
+						local egg = eggNow(uid, { At = 0 })
+						if not egg then
+							status("That egg is gone")
+							return
+						end
+
+						if state.Carrying and state.Uid ~= uid then
+							dropEgg()
+							local waited = 0
+							while state.Carrying and waited < 1 do
+								waited += RunService.Heartbeat:Wait()
+							end
+						end
+
+						fpsOn()
+						status("Going to the egg")
+						if not runToEgg(uid, egg) then
+							fpsOff()
+							status("Could not reach the egg")
+							return
+						end
+
+						status("Taking the egg")
+						if not grab(uid, 4) then
+							fpsOff()
+							status("The egg would not come free")
+							return
+						end
+
+						delivered = instantTP(uid)
+						status(delivered and "Delivered" or "Delivery failed")
+						if toTreadmill and delivered and not state.Cancel then
+							goToTreadmill()
+						end
+					end)
+
+					running = false
+					if useDecoy then
+						restoreAfterDecoy()
+					end
+					fpsOff()
+					dropClone()
+					if state.ReleaseCamera then
+						pcall(state.ReleaseCamera)
+						state.ReleaseCamera = nil
+					end
+					if not ok then
+						status("Error: " .. tostring(err))
+					end
+					state.Busy = false
+
+					return ok and delivered == true
+				end
+
+				function E.instantTPRun(uid, cancelFn)
+					return runStandalone(uid, cancelFn, false, false)
+				end
+
+				function E.instantSteal(uid, cancelFn)
+					return runStandalone(uid, cancelFn, true, true)
+				end
+
+				addCleanup(function()
+					alive = false
+					restoreAfterDecoy()
+					for _, c in ipairs(conns) do
+						pcall(function()
+							c:Disconnect()
+						end)
+					end
+				end)
+				return E
+			end)()
+
+			saeApi.InstantEngine = InstantEngine
+			saeApi.SafeCarry.InstantHome = function(instantPlayer)
+				local uid = saeApi.Steal.CarryUid
+				if not saeApi.AntiGuard.Enabled and type(uid) == "string" then
+					return InstantEngine.deliver(uid, function()
+						return shouldCancelSteal(instantPlayer)
+					end)
+				end
+				return saeApi.SafeCarry.LineDropHome(instantPlayer)
+			end
+
+			saeApi.SafeCarry.InstantTPRun = function(instantEgg, instantGen)
+				local instantUid = type(instantEgg) == "table" and instantEgg.Uid or nil
+				if type(instantUid) ~= "string" then
+					return false
+				end
+				return InstantEngine.instantTPRun(instantUid, function()
+					return shouldCancelSteal(instantGen)
+				end)
+			end
+
+			saeApi.SafeCarry.InstantStealRun = function(instantEgg, instantGen)
+				local instantUid = type(instantEgg) == "table" and instantEgg.Uid or nil
+				if type(instantUid) ~= "string" then
+					return false
+				end
+				return InstantEngine.instantSteal(instantUid, function()
+					return shouldCancelSteal(instantGen)
+				end)
+			end
+
+			local function deliverOnce(deliverPlayer)
+				local antiGuard = saeApi.AntiGuard
+
+				if antiGuard.Enabled and not (saeApi.SafeCarry.StopMode or saeApi.SafeCarry.Teleport) then
+					local startWait = 0
+
+					while not antiGuard.Busy and startWait < 1 and not shouldCancelSteal(deliverPlayer) do
+						str2 = "Waiting for Anti Guard to start"
+						startWait += RunService.Heartbeat:Wait()
+					end
+
+					local busy = antiGuard.Busy
+					local busyWait = 0
+
+					while antiGuard.Busy and busyWait < 30 and not shouldCancelSteal(deliverPlayer) do
+						str2 = "Anti Guard is slipping past the guard"
+						busyWait += RunService.Heartbeat:Wait()
+					end
+
+					if busy then
+						local holdWait = 0
+						local idleSettle = 0
+
+						while holdWait < 10 and not shouldCancelSteal(deliverPlayer) do
+							local ragdolled = isRagdolled()
+							local ok, result = pcall(saeApi.Steal.HeldByMe)
+							ok = ok and result == true
+							local flag3 = not ragdolled
+							if flag3 and not ok then
+								break
+							end
+
+							if flag3 and ok and not antiGuard.Busy then
+								idleSettle += RunService.Heartbeat:Wait()
+								if not (idleSettle >= (saeApi.SafeCarry.Teleport and 0.1 or 0.3)) then
+									continue
+								end
+								break
+							end
+
+							str2 = ragdolled and "The guard hit you, waiting until you can move" or "Waiting for Anti Guard to finish"
+							holdWait += RunService.Heartbeat:Wait()
+							idleSettle = 0
+						end
+
+						local ok, result = pcall(saeApi.Steal.HeldByMe)
+
+						if ok and not result then
+							saeApi.Steal.Carrying = false
+						end
+
+						local safeCarry = saeApi.SafeCarry
+						local stealHomePos = stealHome()
+						local riseTargetY = not (safeCarry.Teleport or safeCarry.StopMode) and stealHomePos and safeCarry.Enabled and safeCarry.CarryStyle ~= "Walk" and safeCarry.Height > 0.5 and stealHomePos.Y + safeCarry.Height or nil
+						local riseProgress = (safeCarry.Teleport or safeCarry.StopMode) and 0.7 or 0
+
+						while riseProgress < 0.8 and saeApi.Steal.Carrying and not shouldCancelSteal(deliverPlayer) do
+							str2 = riseProgress < 0.6 and "Anti Guard done, rising up" or "Anti Guard done, getting ready"
+							local carryRoot = saeApi.Root()
+
+							if carryRoot and riseTargetY then
+								local riseDeltaY = riseTargetY - carryRoot.Position.Y
+								local riseVelocity = riseProgress < 0.6 and math.clamp(riseDeltaY / math.max(0.6 - riseProgress, 0.1), -120, 120) or math.clamp(riseDeltaY / 0.2, -30, 30)
+
+								pcall(drivePartVelocity, carryRoot, Vector3.new(0, riseVelocity, 0))
+							end
+
+							riseProgress += RunService.Heartbeat:Wait()
+						end
+
+						local ok2, result2 = pcall(saeApi.Steal.HeldByMe)
+
+						if ok2 and not result2 then
+							saeApi.Steal.Carrying = false
+						else
+							saeApi.SafeCarry.SlowUntil = os.clock() + 2
+						end
+					end
+				end
+
+				local handCheckTimer = 0
+
+				while not saeApi.Steal.Carrying and handCheckTimer < carryTimeout and not shouldCancelSteal(deliverPlayer) do
+					str2 = "Checking the egg in hand"
+					handCheckTimer += RunService.Heartbeat:Wait()
+				end
+
+				if not saeApi.Steal.Carrying then
+					str2 = "The egg is gone, staying to look for it"
+					local retaken = (saeApi.SafeCarry.Teleport and saeApi.SafeCarry.Regrab(deliverPlayer, nil, true)) or chaseAndGrabEgg(deliverPlayer)
+
+					if not retaken then
+						str2 = "The egg is gone"
+						return false
+					end
+
+					if saeApi.SafeCarry.Teleport then
+						saeApi.ClearClones()
+						str2 = "Egg retaken, carrying it home"
+						return saeApi.SafeCarry.Home(deliverPlayer)
+					end
+				end
+
+				if saeApi.SafeCarry.Teleport then
+					if saeApi.Steal.Carrying then
+						saeApi.ClearClones()
+					end
+					return saeApi.SafeCarry.InstantHome(deliverPlayer)
+				end
+
+				if saeApi.SafeCarry.LineDrop then
+					return saeApi.SafeCarry.LineDropHome(deliverPlayer)
+				end
+
+				if saeApi.SafeCarry.Enabled then
+					return saeApi.SafeCarry.Home(deliverPlayer)
+				end
+				local homeTargetPos = stealHome()
+				local homeRoot = saeApi.Root()
+				if not homeTargetPos or not homeRoot then
+					return false
+				end
+				local cruiseY = math.max(homeRoot.Position.Y, homeTargetPos.Y) + carryHeightOffset
+
+				local function priorityStatus()
+					if guardClaim.Uid and guardClaim.Freed and saeApi.Steal.Carrying then
+						return "priority"
+					end
+					return nil
+				end
+
+				local flag3 = true
+				local dropRetryCount = 0
+
+				while true do
+					local loopRoot = saeApi.Root()
+
+					if not loopRoot then
+						return false
+					else
+						str2 = "Flying home"
+						local position = loopRoot.Position
+						local waypointY = math.max(cruiseY, position.Y)
+						local moveOk, moveStatus = moveToPoint(Vector3.new(position.X + (homeTargetPos.X - position.X) * 0.25, position.Y + (waypointY - position.Y) * 0.7, position.Z + (homeTargetPos.Z - position.Z) * 0.25), deliverPlayer, flag3, nil, nil, priorityStatus)
+
+						if moveOk then
+							moveOk, moveStatus = moveToPoint(Vector3.new(homeTargetPos.X, waypointY, homeTargetPos.Z), deliverPlayer, flag3, nil, nil, priorityStatus)
+						end
+
+						if moveOk then
+							moveOk, moveStatus = moveToPoint(homeTargetPos, deliverPlayer, flag3, nil, nil, priorityStatus)
+						end
+
+						if moveOk then
+							local character = localPlayer.Character
+							character = character and character:FindFirstChildOfClass("Humanoid")
+
+							if character then
+								character.PlatformStand = false
+							end
+
+							task.wait(0.2)
+							if not saeApi.Steal.Carrying then
+								str2 = "Arrived without the egg"
+								return false
+							end
+							local eggState = tbl.EggState
+
+							if type(eggState) == "table" and type(eggState.DropFieldEgg) == "function" then
+								pcall(eggState.DropFieldEgg, "PlayerRequest")
+							end
+
+							return true
+						end
+
+						if moveStatus == "priority" then
+							local uid2 = guardClaim.Uid
+							local freed = guardClaim.Freed
+							local bestEggRecord = guardClaim
+							guardClaim.Uid = nil
+							bestEggRecord.Freed = nil
+							local swapRoot = saeApi.Root()
+							if not swapRoot or not uid2 or not freed then
+								return false
+							end
+
+							if (freed - swapRoot.Position).Magnitude <= maxRunSpeed * claimRange then
+								str2 = "Best egg fell nearby, swapping eggs"
+								local eggState = tbl.EggState
+
+								if type(eggState) == "table" and type(eggState.DropFieldEgg) == "function" then
+									pcall(eggState.DropFieldEgg, "PlayerRequest")
+								end
+
+								local swapCarryTimer = 0
+
+								while saeApi.Steal.Carrying and swapCarryTimer < 1 do
+									swapCarryTimer += RunService.Heartbeat:Wait()
+								end
+
+								if not chaseAndGrabEgg(deliverPlayer, uid2) then
+									return false
+								end
+							else
+								str2 = "Best egg fell far away, riding a guard hit to it"
+								if not strikeGuardThenChase(deliverPlayer, uid2, freed) then
+									return false
+								end
+							end
+
+							local postSwapRoot = saeApi.Root()
+							dropRetryCount = 0
+
+							if postSwapRoot then
+								cruiseY = math.max(postSwapRoot.Position.Y, homeTargetPos.Y) + carryHeightOffset
+							end
+
+							continue
+						end
+
+						if moveStatus == "dropped" and dropRetryCount < huge then
+							dropRetryCount += 1
+							if not chaseAndGrabEgg(deliverPlayer) then
+								return false
+							end
+							continue
+						end
+
+						break
+					end
+				end
+
+				return false
+			end
+
+			local function deliverAttempt(deliveryEgg)
+				local sc = saeApi.SafeCarry
+				local A = saeApi.Analyzer
+				local mode = saeApi.Method.Current()
+				local island = A.Island()
+				pcall(A.Begin, mode, { mode })
+				saeApi.Tune.Apply()
+				if sc.Teleport and not saeApi.AntiGuard.Enabled then
+					sc.HopGap = math.max(0.05, (tonumber(sc.HopGap) or 0.1) * 0.6)
+					sc.DirectMargin = math.max(0.6, math.min(tonumber(sc.DirectMargin) or 1.2, 0.9))
+				end
+				A.Event("tune", string.format("hop %.2f every %.2fs, walk %.2f", saeApi.Tune.HopRatio, saeApi.Tune.HopGap, saeApi.Tune.Ratio))
+
+				local attemptAt = os.clock()
+				A.Event("attempt", mode)
+				local okCall, callResult = pcall(deliverOnce, deliveryEgg)
+				pcall(saeApi.CarryCap.Off)
+
+				if saeApi.CameraFrozen then
+					local cam = workspace.CurrentCamera
+					local savedType = saeApi.CameraFrozen
+					saeApi.CameraFrozen = nil
+
+					if cam then
+						pcall(function()
+							cam.CameraType = savedType
+						end)
+					end
+				end
+				local ok = okCall and callResult == true
+
+				if not okCall then
+					A.Event("error", tostring(callResult))
+				end
+
+				local rejected = sc.LastFailed >= attemptAt
+				local relocated = A.RelocateAt >= attemptAt
+				local cancelled = shouldCancelSteal(deliveryEgg)
+				local reason
+
+				if ok then
+					reason = "delivered with " .. mode
+				elseif rejected then
+					reason = "server rejected the delivery"
+					sc.DirectMargin = math.min((tonumber(sc.DirectMargin) or 1.2) + 0.3, 3)
+					A.Event("margin", sc.DirectMargin)
+				elseif relocated then
+					reason = "server moved the player back"
+				elseif cancelled then
+					reason = "cancelled"
+				else
+					reason = "the egg was lost on the way"
+				end
+
+				if ok or rejected or relocated or not cancelled then
+					A.Record(island, mode, ok)
+					saeApi.Tune.Learn(mode, island, ok, rejected or relocated)
+				end
+
+				if ok then
+					sc.DirectMargin = math.max((sc.Teleport and not saeApi.AntiGuard.Enabled) and 0.6 or 1.0, (tonumber(sc.DirectMargin) or 1.2) - 0.05)
+				end
+
+				pcall(A.Finish, ok, reason)
+				return ok
+			end
+
+			--!mv:omit
+			local function formatCompactNumber(numValue)
+				local scaledNumber = tonumber(numValue) or 0
+				local unitSuffixes = { "", "K", "M", "B", "T", "Qa", "Qi" }
+				local suffixIndex = 1
+
+				while math.abs(scaledNumber) >= 1000 and suffixIndex < #unitSuffixes do
+					scaledNumber /= 1000
+					suffixIndex += 1
+				end
+
+				return string.format(suffixIndex == 1 and "%.0f%s" or "%.2f%s", scaledNumber, unitSuffixes[suffixIndex])
+			end
+
+			--!mv:omit
+			local function describeEgg(eggInfo)
+				if not eggInfo then
+					return "None"
+				end
+				local format = string.format
+				local str3 = tostring(eggInfo.Category)
+				local eggScale = tonumber(eggInfo.Scale) or 0
+				local tostring = tostring
+				local areaId = eggInfo.AreaId
+				local baseDesc = format("%s  %.2fx  |  value %s  |  %s", str3, eggScale, formatCompactNumber(eggInfo.Value), tostring(areaId))
+				local str4
+
+				if eggInfo.State == "Dropped" then
+					str4 = baseDesc .. "  |  dropped"
+				elseif eggInfo.State == "Carried" then
+					str4 = baseDesc .. "  |  carried by a player"
+				else
+					str4 = baseDesc
+				end
+
+				return str4
+			end
+
+			local flag3 = false
+			local stealRetryInterval = 0.5
+			local stealCooldown = 0.6
+			local nextScanAt = 0
+			local nextIdleAt = 0
+
+			local function runSteal()
+				local stealGen = stealGeneration
+				saeApi.Steal.Active = true
+
+				saeApi.Steal.Carrying = saeApi.Steal.Carrying == true
+
+				if not saeApi.Steal.Carrying then
+					saeApi.Steal.CarryUid = nil
+				end
+
+				local eggList = buildStealList(false, true)
+				local targetEgg = nil
+				local carriedEgg = nil
+				local lastSkip = nil
+
+				for _, eggEntry in ipairs(eggList) do
+					if eggEntry.State == "Carried" then
+						carriedEgg = carriedEgg or eggEntry
+					else
+						local unsafeReason = saeApi.SafeCarry.Unsafe(eggEntry)
+
+						if unsafeReason then
+							lastSkip = lastSkip or unsafeReason
+						else
+							targetEgg = eggEntry
+							break
+						end
+					end
+				end
+
+				local candidateEggs = { targetEgg }
+				uid = targetEgg and targetEgg.Uid or nil
+				saeApi.Steal.Wanted = targetEgg ~= nil
+				str = describeEgg(targetEgg)
+
+				if carriedEgg then
+					str ..= "  |  watching " .. tostring(carriedEgg.Category)
+				end
+
+				if not targetEgg then
+					saeApi.Steal.Active = false
+					lastSkip = lastSkip or saeApi.SafeCarry.LastSkip
+					saeApi.SafeCarry.LastSkip = nil
+					str2 = carriedEgg and "Best egg is carried, waiting for it" or lastSkip and "Skipped: " .. lastSkip or "No egg matches"
+					return false
+				end
+
+				if not saeApi.ClaimMovement("steal") then
+					saeApi.Steal.Active = false
+					str2 = "Waiting for Auto Place"
+					return false
+				end
+
+				if saeApi.Treadmill.Riding or saeApi.OnBelt() then
+					saeApi.ExitBelt()
+				end
+
+				flag3 = true
+				saeApi.HoldBelt()
+
+				if saeApi.SafeCarry.Teleport and saeApi.SafeCarry.TpFpsCap ~= false then
+					pcall(saeApi.CarryCap.On, "pulse")
+					task.spawn(function()
+						while saeApi.Steal.Active do
+							task.wait(0.25)
+						end
+						pcall(saeApi.CarryCap.Off)
+					end)
+				end
+
+				if (saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal) and not (saeApi.SafeCarry.GoMethod == "Semi TP" and not saeApi.SafeCarry.InstantSteal) then
+					local isInstantSteal = saeApi.SafeCarry.InstantSteal == true
+					local instantOk, instantDelivered = pcall(function()
+						if isInstantSteal then
+							return saeApi.SafeCarry.InstantStealRun(targetEgg, stealGen)
+						else
+							return saeApi.SafeCarry.InstantTPRun(targetEgg, stealGen)
+						end
+					end)
+					stopTeleport()
+					saeApi.Steal.Active = false
+					saeApi.Steal.LastFinishedAt = os.clock()
+					local methodName = isInstantSteal and "Instant Steal" or "Instant TP"
+					if not instantOk then
+						str2 = methodName .. " error: " .. tostring(instantDelivered)
+					else
+						str2 = instantDelivered and "Delivered" or str2
+					end
+					if uid then
+						local finishedRecord = forcedQueue[uid]
+						if finishedRecord and finishedRecord.Once then
+							forcedQueue[uid] = nil
+						end
+						uid = nil
+					end
+					guardClaim.Uid = nil
+					guardClaim.Freed = nil
+					guardClaim.Token = nil
+
+					if str2 == "Delivered" and not saeApi.IsNight() then
+						saeApi.Movement.StealFirst = true
+					end
+
+					if not saeApi.Steal.Wanted then
+						nextIdleAt = os.clock() + stealCooldown
+					end
+
+					saeApi.ReleaseMovement("steal")
+					flag2 = false
+					scheduler.Wake()
+					return true
+				end
+
+				local function finishSteal(statusMessage)
+					str2 = statusMessage
+					local reachedTarget = flyAndGrabEgg(targetEgg, stealGen)
+					local flag4 = false
+					local str3 = nil
+
+					if reachedTarget then
+						if waitForCorrectEgg(targetEgg.Uid, stealGen) then
+							flag4 = deliverAttempt(stealGen)
+							str3 = nil
+						else
+							str3 = str2
+						end
+					end
+
+					stopTeleport()
+					saeApi.Steal.Active = false
+					saeApi.Steal.LastFinishedAt = os.clock()
+					str3 = flag4 and "Delivered" or str3
+					local str4
+
+					if str3 then
+						str4 = str3
+					else
+						str4 = reachedTarget and "Run ended" or "That egg would not come free"
+					end
+
+					str2 = str4
+					return true
+				end
+
+				local playerRoot = saeApi.Root()
+				local position = typeof(targetEgg.CFrame) == "CFrame" and targetEgg.CFrame.Position or nil
+
+				if playerRoot and position then
+					local flag4 = (position - playerRoot.Position).Magnitude <= teleportSnapDistance
+					local areaId = targetEgg.AreaId
+					local flag5 = localPlayer:GetAttribute("AreaId") == areaId
+					local semiRoute = false
+					pcall(function()
+						if saeApi.SafeCarry.GoMethod == "Semi TP" and saeApi.SafeCarry.Enabled and saeApi.SafeCarry.Approach == "Run" then
+							local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+							local portal = world and world:FindFirstChild("Build") and world.Build:FindFirstChild("FuseBiomeLanePortals")
+							semiRoute = portal ~= nil
+						end
+					end)
+					if (flag4 or flag5) and not semiRoute then
+						return (finishSteal("Target is right here, taking it"))
+					end
+				end
+
+				if saeApi.SafeCarry.Enabled and saeApi.SafeCarry.Approach == "Run" then
+					local runToResult = saeApi.SafeCarry.RunTo(targetEgg, stealGen)
+					local semiTrip = saeApi.SemiTrip == true
+					saeApi.SemiTrip = false
+					local function semiNote(msg)
+						local list = LinkhiveLib.SemiLog
+						if semiTrip and list then
+							list[#list + 1] = string.format("%.1f %s", os.clock() % 1000, msg)
+						end
+					end
+					semiNote("RunTo returned " .. tostring(runToResult) .. ", carrying=" .. tostring(saeApi.Steal.Carrying) .. ", " .. tostring(str2))
+					local flag4, runFailReason
+
+					if runToResult then
+						saeApi.SemiSlowRun = semiTrip and saeApi.SafeCarry.GoMethod == "Semi TP"
+						if waitForCorrectEgg(targetEgg.Uid, stealGen) then
+							flag4 = deliverAttempt(stealGen)
+							saeApi.SemiSlowRun = nil
+							runFailReason = nil
+						else
+							runFailReason = str2
+							flag4 = false
+						end
+					else
+						nextAttemptByUid[targetEgg.Uid] = os.clock() + attemptCooldown
+						runFailReason = nil
+						flag4 = false
+					end
+
+					if LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen() then
+						saeApi.SemiFrozen = false
+						pcall(LinkhiveLib.ReleaseCamera)
+					end
+					saeApi.SemiLaneZ = nil
+					saeApi.SemiStop = nil
+					saeApi.SemiAtDrop = false
+					saeApi.SemiSlowRun = nil
+					saeApi.SemiLand = nil
+					saeApi.SemiHome = nil
+					semiNote("delivery " .. (flag4 and "DONE" or "NOT done") .. ", " .. tostring(runFailReason or str2))
+					if semiTrip then
+						if flag4 then
+							saeApi.SemiFails = 0
+						else
+							saeApi.SemiFails = (saeApi.SemiFails or 0) + 1
+							local untilAt = os.clock() + 1.5
+							while os.clock() < untilAt and not shouldCancelSteal(stealGen) do
+								RunService.Heartbeat:Wait()
+							end
+						end
+					end
+					stopTeleport()
+					saeApi.Steal.Active = false
+					saeApi.Steal.LastFinishedAt = os.clock()
+					str2 = flag4 and "Delivered" or runFailReason or (runToResult and "Run ended" or "That egg would not come free")
+					return true
+				end
+
+				local priorityEggList = buildStealList(true)
+				local str3 = "FirstAreaEgg_" .. tostring(localPlayer.UserId)
+				local filteredEggs = {}
+
+				for _, scannedEgg in ipairs(priorityEggList) do
+					if isGuardSleeping(scannedEgg) or type(scannedEgg.Uid) == "string" and string.sub(scannedEgg.Uid, 1, #str3) == str3 then
+						table.insert(filteredEggs, scannedEgg)
+					end
+				end
+
+				if #filteredEggs ~= 0 then
+					priorityEggList = filteredEggs
+				end
+
+				local closestEgg, closestDist = nearestNodeTo(priorityEggList)
+
+				if not closestEgg then
+					saeApi.Steal.Active = false
+					str2 = "No egg matches"
+					return false
+				end
+
+				if closestEgg.Uid == targetEgg.Uid then
+					return (finishSteal("Target is the closest egg, taking it"))
+				end
+				local _, guardHitPos = guardStrikePoint(closestEgg)
+				local sleepingEgg
+
+				if guardHitPos and playerRoot then
+					local ipairsIter, ipairsState, ipairsControl = ipairs(priorityEggList)
+					local huge3 = math.huge
+					sleepingEgg = closestEgg
+
+					for _, nearbyEgg in ipairsIter, ipairsState, ipairsControl do
+						local position2 = typeof(nearbyEgg.CFrame) == "CFrame" and nearbyEgg.CFrame.Position or nil
+
+						if nearbyEgg.Uid ~= targetEgg.Uid and nearbyEgg.AreaId == closestEgg.AreaId and position2 then
+							local magnitude = (position2 - playerRoot.Position).Magnitude
+
+							if snapDistance < (position2 - guardHitPos).Magnitude then
+								magnitude += snapDistance
+							end
+
+							if magnitude < huge3 then
+								huge3 = magnitude
+								sleepingEgg = nearbyEgg
+							end
+						end
+					end
+				else
+					sleepingEgg = closestEgg
+				end
+
+				str2 = string.format("Sleeping guard egg %d studs away", math.floor(closestDist + 0.5))
+
+				if not sleepingEgg then
+					saeApi.Steal.Active = false
+					str2 = "No egg matches"
+					return false
+				end
+
+				local holdOk, holdHandle = secureEgg(sleepingEgg, stealGen, false, candidateEggs[1])
+				if not holdOk then
+					saeApi.Steal.Active = false
+					return false
+				end
+				local uid2 = nil
+				local uid3 = targetEgg.Uid
+				local candidateIndex = 0
+
+				while true do
+					if holdHandle and not shouldCancelSteal(stealGen) then
+						str2 = "Holding for the guard hit"
+
+						if awaitLanding(stealGen, holdHandle, function(heldEgg)
+							if not uid2 and guardClaim.Uid and guardClaim.Freed then
+								uid2 = guardClaim.Uid
+								heldEgg.Destination = guardClaim.Freed + Vector3.new(0, 3, 0)
+								local fallenEggRecord = guardClaim
+								guardClaim.Uid = nil
+								fallenEggRecord.Freed = nil
+								str2 = "Best egg fell, jumping to it instead"
+							end
+						end) then
+							candidateIndex += 1
+
+							if uid2 then
+								uid3 = uid2
+								chaseAndGrabEgg(stealGen, uid2)
+								break
+							else
+								local nextCandidate = candidateEggs[candidateIndex]
+								local holdOk2
+								holdOk2, holdHandle = secureEgg(nextCandidate, stealGen, true, candidateEggs[candidateIndex + 1])
+
+								if holdOk2 then
+									if nextCandidate and type(nextCandidate.Uid) == "string" then
+										uid3 = nextCandidate.Uid
+									end
+
+									continue
+								end
+							end
+						end
+					end
+
+					break
+				end
+
+				if not waitForCorrectEgg(uid3, stealGen) then
+					local savedStatus = str2
+					stopTeleport()
+					saeApi.Steal.Active = false
+					saeApi.Steal.LastFinishedAt = os.clock()
+					str2 = savedStatus
+					return true
+				end
+
+				local deliverResult = deliverAttempt(stealGen)
+				stopTeleport()
+				saeApi.Steal.Active = false
+				saeApi.Steal.LastFinishedAt = os.clock()
+				str2 = deliverResult and "Delivered" or "Run ended"
+				return true
+			end
+
+			local eggState = tbl.EggState
+
+			if type(eggState) == "table" then
+				for _, eggEventName in ipairs({ "FieldRefreshed", "FieldShifted", "FieldGone", "SnapshotRefreshed" }) do
+					local eggSignal = eggState[eggEventName]
+
+					if type(eggSignal) == "table" and type(eggSignal.Connect) == "function" then
+						local ok, result = pcall(eggSignal.Connect, eggSignal, function()
+							scheduler.Wake()
+						end)
+
+						if ok and result then
+							addCleanup(function()
+								pcall(function()
+									result:Disconnect()
+								end)
+							end)
+						end
+					end
+				end
+			end
+
+			scheduler.Add(function()
+				local flag4 = nil
+
+				if stateStatusHandle then
+					flag4 = type(stateStatusHandle.Set) == "function"
+				end
+
+				if flag4 then
+					pcall(stateStatusHandle.Set, nil, str2)
+				end
+
+				local flag5 = nil
+
+				if eggStatusHandle then
+					flag5 = type(eggStatusHandle.Set) == "function"
+				end
+
+				if flag5 then
+					pcall(eggStatusHandle.Set, nil, str)
+				end
+
+				if not saeApi.Toggle(stealToggleRef, false) then
+					return false
+				end
+				local nightDeadline, fieldPhase, phaseNow = computeNextReset()
+
+				if nightDeadline then
+					if fieldPhase == "night" then
+						resetSnapshot()
+					end
+
+					saeApi.Movement.StealFirst = true
+					saeApi.Steal.Wanted = false
+
+					if flag2 then
+						stealGeneration += 1
+						saeApi.Steal.Active = false
+						stopTeleport()
+						saeApi.StopWalking()
+					end
+
+					local phaseSecondsLeft = math.max(0, math.ceil(nightDeadline - phaseNow))
+
+					if fieldPhase == "wall" then
+						str2 = string.format("Field wall up, %ds", phaseSecondsLeft)
+					else
+						str2 = string.format("Night, going again in %ds", phaseSecondsLeft)
+					end
+
+					return false
+				end
+
+				if priorUids and snapshotDeadline == math.huge then
+					snapshotDeadline = os.clock() + resetDelay
+				end
+
+				if flag2 then
+					return true
+				end
+
+				if isSnapshotSatisfied() then
+					str2 = "Night over, waiting for the field to reset"
+					scheduler.Wake()
+					return false
+				end
+
+				local stealFirst = saeApi.Movement.StealFirst
+				local owner = saeApi.Movement.Owner
+				local flag6 = saeApi.Movement.PlaceWanted and not stealFirst
+
+				if not flag6 then
+					flag6 = owner ~= nil and owner ~= "steal" and owner ~= "treadmill" and owner ~= "scramble"
+				end
+
+				if flag6 then
+					if os.clock() >= nextScanAt then
+						nextScanAt = os.clock() + stealRetryInterval
+						local ok, result = pcall(buildStealList, false, false)
+						ok = ok and type(result) == "table" and result[1] ~= nil
+						saeApi.Steal.Wanted = ok
+
+						if ok then
+							saeApi.Movement.StealFirst = true
+						end
+					end
+
+					if saeApi.Steal.Wanted then
+						local tostring = tostring
+						owner = owner or "Auto Place"
+						str2 = "Egg found, waiting for " .. tostring(owner) .. " to stop"
+					else
+						str2 = "Waiting for " .. tostring(owner or "Auto Place")
+					end
+
+					return true
+				end
+
+				if os.clock() < nextIdleAt then
+					return true
+				end
+				saeApi.Movement.StealFirst = false
+				flag2 = true
+
+				task.spawn(function()
+					local ok = pcall(runSteal)
+
+					if flag3 then
+						flag3 = false
+						saeApi.ReleaseBelt()
+					end
+
+					if not ok then
+						stopTeleport()
+						saeApi.Steal.Active = false
+					end
+
+					local finishedUid = uid
+					uid = nil
+					local finishedRecord = finishedUid and forcedQueue[finishedUid]
+
+					if finishedRecord and finishedRecord.Once then
+						forcedQueue[finishedUid] = nil
+					end
+
+					local bestEggRecord2 = guardClaim
+					local bestEggRecord3 = guardClaim
+					guardClaim.Uid = nil
+					bestEggRecord2.Freed = nil
+					bestEggRecord3.Token = nil
+
+					if str2 == "Delivered" and not saeApi.IsNight() then
+						saeApi.Movement.StealFirst = true
+					end
+
+					if not saeApi.Steal.Wanted then
+						nextIdleAt = os.clock() + stealCooldown
+					end
+
+					saeApi.ReleaseMovement("steal")
+					flag2 = false
+					scheduler.Wake()
+				end)
+
+				return true
+			end)
+		end
+
+		stealToggleRef = autoStealToggle
+
+		stopSteal = function()
+			stealGeneration += 1
+			table.clear(nextAttemptByUid)
+			saeApi.Steal.Active = false
+			saeApi.Steal.Wanted = false
+			local stealToggleOn = saeApi.Toggle(stealToggleRef, false)
+			saeApi.Shield("steal", stealToggleOn)
+			if not stealToggleOn and LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen() then
+				saeApi.SemiFrozen = false
+				pcall(LinkhiveLib.ReleaseBackHome, saeApi.SemiHome)
+			end
+
+			if not stealToggleOn then
+				saeApi.Movement.StealFirst = false
+				table.clear(forcedQueue)
+				table.clear(priorityUids)
+				table.clear(cancelledUids)
+			end
+
+			stopTeleport()
+			saeApi.StopWalking()
+			scheduler.Wake()
+		end
+
+		do
+			local function resetStealState()
+				stealGeneration += 1
+				saeApi.Steal.Active = false
+				if LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen() then
+					saeApi.SemiFrozen = false
+					pcall(LinkhiveLib.ReleaseBackHome, saeApi.SemiHome)
+				end
+				stopTeleport()
+				saeApi.StopWalking()
+			end
+
+			local function isStealToggleOn()
+				if saeApi.Toggle(stealToggleRef, false) then
+					return true
+				end
+
+				if stealToggleRef and type(stealToggleRef.Set) == "function" then
+					pcall(stealToggleRef.Set, stealToggleRef, true)
+				end
+
+				return false
+			end
+
+			saeApi.CancelSteal = function(cancelledUid)
+				if type(cancelledUid) ~= "string" then
+					return
+				end
+				forcedQueue[cancelledUid] = nil
+				priorityUids[cancelledUid] = nil
+				cancelledUids[cancelledUid] = true
+
+				if flag2 and uid == cancelledUid then
+					resetStealState()
+				end
+
+				scheduler.Wake()
+			end
+
+			saeApi.StealQueue = function()
+				local queueUids = {}
+
+				for k in pairs(forcedQueue) do
+					table.insert(queueUids, k)
+				end
+
+				table.sort(queueUids, function(uidA, uidB)
+					local at = forcedQueue[uidA].At
+					local at2 = forcedQueue[uidB].At
+					if at ~= at2 then
+						return at < at2
+					end
+					return uidA < uidB
+				end)
+
+				return queueUids
+			end
+
+			saeApi.PrioritizeSteal = function(priorityUid)
+				if type(priorityUid) ~= "string" or isNightPending() then
+					return
+				end
+				local minAt = 0
+
+				for _, queueRecord in pairs(forcedQueue) do
+					if queueRecord.At < minAt then
+						minAt = queueRecord.At
+					end
+				end
+
+				forcedQueue[priorityUid] = { At = minAt - 1, Once = false }
+				cancelledUids[priorityUid] = nil
+				nextAttemptByUid[priorityUid] = nil
+
+				if isStealToggleOn() and flag2 and not saeApi.Steal.Carrying and uid ~= priorityUid then
+					resetStealState()
+				end
+
+				scheduler.Wake()
+			end
+
+			saeApi.MoveInPlan = function(movedUid, moveDir)
+				if type(movedUid) ~= "string" or moveDir ~= -1 and moveDir ~= 1 or isNightPending() then
+					return
+				end
+				local stealPlan = saeApi.StealPlan()
+				local planIndex = table.find(stealPlan, movedUid)
+				local newPlanIndex = planIndex and planIndex + moveDir
+				if not newPlanIndex or newPlanIndex < 1 or newPlanIndex > #stealPlan then
+					return
+				end
+				table.remove(stealPlan, planIndex)
+				table.insert(stealPlan, newPlanIndex, movedUid)
+				local maxChangedIndex = math.max(planIndex, newPlanIndex)
+
+				for i, planUid in ipairs(stealPlan) do
+					if i <= maxChangedIndex or forcedQueue[planUid] then
+						local planRecord = forcedQueue[planUid]
+
+						if planRecord then
+							planRecord.At = i
+						else
+							forcedQueue[planUid] = { At = i, Once = false }
+						end
+
+						cancelledUids[planUid] = nil
+					end
+				end
+
+				if flag2 and not saeApi.Steal.Carrying and uid and stealPlan[1] ~= uid then
+					resetStealState()
+				end
+
+				scheduler.Wake()
+			end
+
+			saeApi.StealPlan = function()
+				if not saeApi.Toggle(stealToggleRef, false) or saeApi.IsNight() then
+					return {}, nil
+				end
+				local planUids = {}
+
+				if uid then
+					table.insert(planUids, uid)
+				end
+
+				local ok, result = pcall(buildStealList, false, true)
+
+				if ok and type(result) == "table" then
+					for _, planEgg in ipairs(result) do
+						if planEgg.Uid ~= uid then
+							table.insert(planUids, planEgg.Uid)
+						end
+					end
+				end
+
+				return planUids, uid
+			end
+
+			saeApi.SetPriority = function(setPriorityUid, priorityOn)
+				if priorityOn then
+					saeApi.PrioritizeSteal(setPriorityUid)
+				else
+					saeApi.CancelSteal(setPriorityUid)
+				end
+			end
+
+			saeApi.ResortSteal = function()
+				if flag2 and not saeApi.Steal.Carrying and uid and not forcedQueue[uid] then
+					local ok, result = pcall(buildStealList, false, true)
+
+					if ok and type(result) == "table" then
+						local firstAvailableEgg = nil
+
+						for _, resortEgg in ipairs(result) do
+							if resortEgg.State ~= "Carried" then
+								firstAvailableEgg = resortEgg
+								break
+							else
+								firstAvailableEgg = nil
+							end
+						end
+
+						if not firstAvailableEgg or firstAvailableEgg.Uid ~= uid then
+							resetStealState()
+						end
+					end
+				end
+
+				scheduler.Wake()
+			end
+
+			saeApi.StealNow = function(stealNowUid, stealOnce)
+				if type(stealNowUid) ~= "string" or isNightPending() then
+					return
+				end
+
+				if not forcedQueue[stealNowUid] then
+					local maxAt = 0
+
+					for _, nowRecord in pairs(forcedQueue) do
+						if maxAt < nowRecord.At then
+							maxAt = nowRecord.At
+						end
+					end
+
+					forcedQueue[stealNowUid] = { At = maxAt + 1, Once = stealOnce == true }
+				end
+
+				cancelledUids[stealNowUid] = nil
+				nextAttemptByUid[stealNowUid] = nil
+				local flag3 = isStealToggleOn() and flag2 and not saeApi.Steal.Carrying and uid ~= stealNowUid
+
+				if flag3 then
+					flag3 = not (uid and forcedQueue[uid])
+				end
+
+				if flag3 then
+					resetStealState()
+				end
+
+				scheduler.Wake()
+			end
+		end
+
+		addCleanup(function()
+			saeApi.GodMode(false)
+			saeApi.ReleaseMovement("steal")
+			stopTeleport()
+		end)
+
+		saeApi.UiQueue = {}
+
+		saeApi.UiDefer = function(uiCallback)
+			table.insert(saeApi.UiQueue, uiCallback)
+		end
+
+		saeApi.Notify = function(notifyTitle, notifyText)
+			if type(v) == "table" and type(v.Notify) == "function" then
+				pcall(v.Notify, notifyTitle, notifyText, 5)
+			end
+		end
+
+		local flushUiQueue = MV_OMIT(function()
+			local uiQueue = saeApi.UiQueue
+			if #uiQueue == 0 then
+				return
+			end
+			saeApi.UiQueue = {}
+
+			for _, queuedCallback in ipairs(uiQueue) do
+				pcall(queuedCallback)
+			end
+		end)
+
+		local connection = RunService.Heartbeat:Connect(flushUiQueue)
+
+		addCleanup(function()
+			pcall(function()
+				connection:Disconnect()
+			end)
+		end)
+
+		saeApi.Rift = { Requirements = {}, At = 0, Busy = false, Next = 0, Handles = {}, Restart = {} }
+
+		saeApi.RiftOn = function(riftKey)
+			local riftHandle = saeApi.Rift.Handles[riftKey]
+			return riftHandle ~= nil and saeApi.Toggle(riftHandle, false) == true
+		end
+
+		do
+			local riftCooldown = 8
+
+			--!mv:omit
+			local function findAssetEntry(assetCategory)
+				local directory = tbl.Assets and tbl.Assets.Directory
+				local flag3 = type(directory) == "table" and directory[tostring(assetCategory)] or nil
+				return type(flag3) == "table" and flag3 or nil
+			end
+
+			saeApi.EggRarity = function(rarityEgg)
+				local rarity = findAssetEntry(rarityEgg.AssetCategory)
+				rarity = rarity and rarity.Rarity or nil
+				local flag3 = type(rarity) == "table"
+
+				if flag3 then
+					flag3 = tonumber(rarity.RarityNumber or rarity.Rank)
+				end
+
+				return flag3 or 0
+			end
+
+			saeApi.EggIncome = function(incomeEgg)
+				local incomeEntry = findAssetEntry(incomeEgg.AssetCategory)
+				incomeEntry = incomeEntry and tonumber(incomeEntry.EarningRate) or 0
+				local incomeScale = tonumber(incomeEgg.AssetScale) or 0
+				if incomeScale <= 0 then
+					return 0
+				end
+				local baseIncome = incomeScale > 5 and (incomeScale / 5) ^ 1.2 * 19.637875755794113 or incomeScale ^ 1.85
+				local mutations = tbl.Mutations
+				local flag3 = type(mutations) == "table" and type(mutations.EarningsFor) == "function"
+				local mutationMult = 1
+
+				if flag3 then
+					local ok
+					ok, mutationMult = pcall(mutations.EarningsFor, type(incomeEgg.Mutations) == "table" and incomeEgg.Mutations or {})
+					local flag4 = ok and type(mutationMult) == "number"
+					local defaultMult = 1
+
+					if not flag4 then
+						mutationMult = defaultMult
+					end
+				end
+
+				return incomeEntry * baseIncome * mutationMult
+			end
+
+			saeApi.RiftShortfall = function()
+				local shortfallCounts = {}
+
+				for _, requirement in ipairs(saeApi.Rift.Requirements) do
+					shortfallCounts[requirement] = (shortfallCounts[requirement] or 0) + 1
+				end
+
+				if next(shortfallCounts) == nil then
+					return shortfallCounts
+				end
+				local save2 = tbl.Save
+				local flag3 = type(save2) == "table" and type(save2.Get) == "function"
+				local result = nil
+
+				if flag3 then
+					local ok
+					ok, result = pcall(save2.Get)
+					result = ok and type(result) == "table" and result or nil
+				end
+
+				if not result then
+					return {}
+				end
+				local equippedSet = {}
+				local pairs = pairs
+				local equippedAssets = result.EquippedAssets or {}
+
+				for _, equippedAsset in pairs(equippedAssets) do
+					equippedSet[equippedAsset] = true
+				end
+
+				local pairsFn = pairs
+				local inventory = result.Inventory or {}
+
+				for k, invItem in pairsFn(inventory) do
+					local str3 = type(invItem) == "table" and tostring(invItem.Category) or nil
+					local flag4
+
+					if str3 then
+						flag4 = (shortfallCounts[str3] or 0) > 0
+					else
+						flag4 = str3
+					end
+
+					flag4 = flag4 and invItem.InFuse ~= true and invItem.IsFavorite ~= true and not equippedSet[k]
+
+					if flag4 then
+						shortfallCounts[str3] = shortfallCounts[str3] - 1
+					end
+				end
+
+				for k, leftCount in pairs(shortfallCounts) do
+					if leftCount <= 0 then
+						shortfallCounts[k] = nil
+					end
+				end
+
+				return shortfallCounts
+			end
+
+			--!mv:omit
+			local function isAnyRiftOn()
+				for k in pairs(saeApi.Rift.Handles) do
+					if saeApi.RiftOn(k) then
+						return true
+					end
+				end
+
+				return false
+			end
+
+			scheduler.Add(function()
+				local rift = saeApi.Rift
+				local busy = rift.Busy
+
+				if not busy then
+					local next_ = rift.Next
+					busy = os.clock() < next_
+				end
+
+				if busy or not isAnyRiftOn() then
+					return false
+				end
+				rift.Busy = true
+				rift.Next = os.clock() + riftCooldown
+
+				task.spawn(function()
+					local rfScrambleTradeInAskState = networking:FindFirstChild("RF/ScrambleTradeIn/AskState")
+
+					if rfScrambleTradeInAskState and rfScrambleTradeInAskState:IsA("RemoteFunction") then
+						local ok, result = pcall(rfScrambleTradeInAskState.InvokeServer, rfScrambleTradeInAskState)
+
+						if ok and type(result) == "table" then
+							local requirements = {}
+
+							if result.Unlocked == true and type(result.Requirements) == "table" then
+								for _, requirement in ipairs(result.Requirements) do
+									table.insert(requirements, tostring(requirement))
+								end
+							end
+
+							rift.Requirements = requirements
+							rift.At = os.clock()
+						end
+					end
+
+					rift.Busy = false
+					scheduler.Wake()
+				end)
+
+				return false
+			end)
+		end
+
+		local placeRuleOptions = { "Always", "Steal Idle", "After Steal", "Night Only" }
+		local placeOrderOptions = { "Biggest Size", "Highest Value", "Smallest Size", "Backpack Order" }
+		local selectedPlaceRule = placeRuleOptions[1]
+		local selectedPlaceOrder = placeOrderOptions[2]
+		local placeRaritySet = {}
+		local placeSpecificSet = {}
+		local placeMinValue = 0
+
+		do
+			--!mv:omit
+			local function refreshPlaceEggs()
+				if type(saeApi.PlaceEggRefresh) == "function" then
+					saeApi.PlaceEggRefresh()
+				end
+			end
+
+			--!mv:omit
+			local function selectedNames(selection)
+				local nameList = {}
+
+				if type(selection) == "table" then
+					for k, selValue in pairs(selection) do
+						k = selValue == true and type(k) == "string" and k or type(selValue) == "string" and selValue or nil
+
+						if k then
+							table.insert(nameList, k)
+						end
+					end
+				end
+
+				return nameList
+			end
+
+			saeApi.PlaceEggStatusRow = autoPlaceEggSection:CreateText({ Name = "Pen Status", Text = "Pen status unknown" })
+
+			saeApi.PlaceEggHandle = autoPlaceEggSection:CreateToggle({
+				Name = "Auto Place Egg",
+				Default = false,
+				Callback = function()
+					if type(saeApi.PlaceEggRestart) == "function" then
+						saeApi.PlaceEggRestart()
+					end
+				end,
+			})
+
+			local placeEggHandle = saeApi.PlaceEggHandle
+
+			autoPlaceEggSection:CreateDropdown({
+				Name = "Place Egg Rule",
+				Options = placeRuleOptions,
+				Default = placeRuleOptions[1],
+				SubOf = placeEggHandle,
+				Callback = function(ruleArg)
+					if table.find(placeRuleOptions, ruleArg) then
+						selectedPlaceRule = ruleArg
+					end
+				end,
+			})
+
+			autoPlaceEggSection:CreateDropdown({
+				Name = "Place Egg Order",
+				Options = placeOrderOptions,
+				Default = placeOrderOptions[2],
+				SubOf = placeEggHandle,
+				Callback = function(orderArg)
+					if table.find(placeOrderOptions, orderArg) then
+						selectedPlaceOrder = orderArg
+					end
+				end,
+			})
+
+			local rarityOptions = {}
+
+			for i = 2, #minRarityOptions do
+				table.insert(rarityOptions, minRarityOptions[i])
+			end
+
+			if #rarityOptions > 0 then
+				fixNoneLabel(autoPlaceEggSection:CreateMultiDropdown({
+					Name = "Place Rarities",
+					Note = "Only place eggs of the picked rarities (empty = all)",
+					Options = rarityOptions,
+					Default = {},
+					SubOf = placeEggHandle,
+					Callback = function(raritySel)
+						local raritySet = {}
+
+						for _, rarityName in ipairs(selectedNames(raritySel)) do
+							local rarityNum = rarityNumberByName[rarityName]
+
+							if rarityNum and rarityNum > 0 then
+								raritySet[rarityNum] = true
+							end
+						end
+
+						placeRaritySet = raritySet
+						refreshPlaceEggs()
+					end,
+				}))
+			end
+
+			local eggOptions = {}
+			local displayToCategory = {}
+			local directory = tbl.Assets and tbl.Assets.Directory
+			local sortedEggEntries = {}
+
+			if type(directory) == "table" then
+				for k, assetEntry in pairs(directory) do
+					local rarity = type(assetEntry) == "table" and assetEntry.Rarity or nil
+					local rarity2 = type(rarity) == "table"
+
+					if rarity2 then
+						rarity2 = tonumber(rarity.RarityNumber or rarity.Rank)
+					end
+
+					rarity2 = rarity2 or nil
+
+					if rarity2 then
+						local insert = table.insert
+						local eggEntryRecord = { Category = tostring(k) }
+						local tostring = tostring
+						k = assetEntry.DisplayName or k
+						eggEntryRecord.Name = tostring(k)
+						eggEntryRecord.Rarity = rarity2
+						eggEntryRecord.RarityName = tostring(rarity.DisplayName or rarity._id or rarity2)
+						insert(sortedEggEntries, eggEntryRecord)
+					end
+				end
+			end
+
+			table.sort(sortedEggEntries, function(entryA, entryB)
+				if entryA.Rarity ~= entryB.Rarity then
+					return entryA.Rarity > entryB.Rarity
+				end
+				return entryA.Name < entryB.Name
+			end)
+
+			for _, sortedEntry in ipairs(sortedEggEntries) do
+				local str3 = string.format("%s [%s]", sortedEntry.Name, sortedEntry.RarityName)
+
+				if displayToCategory[str3] then
+					str3 = string.format("%s [%s] (%s)", sortedEntry.Name, sortedEntry.RarityName, sortedEntry.Category)
+				end
+
+				table.insert(eggOptions, str3)
+				displayToCategory[str3] = sortedEntry.Category
+			end
+
+			if #eggOptions > 0 then
+				fixNoneLabel(autoPlaceEggSection:CreateMultiDropdown({
+					Name = "Place Specific Eggs",
+					Note = "Only place these eggs (empty = all)",
+					Options = eggOptions,
+					Default = {},
+					SubOf = placeEggHandle,
+					Callback = function(eggSel)
+						local specificSet = {}
+
+						for _, selName in ipairs(selectedNames(eggSel)) do
+							if displayToCategory[selName] then
+								specificSet[displayToCategory[selName]] = true
+							end
+						end
+
+						placeSpecificSet = specificSet
+						refreshPlaceEggs()
+					end,
+				}))
+			end
+
+			local valueUnits = {
+				["K/s"] = { Min = 0, Max = 1000, Mult = 1000 },
+				["M/s"] = { Min = 0, Max = 1000, Mult = 1000000 },
+				["B/s"] = { Min = 0, Max = 100, Mult = 1e9 },
+			}
+
+			local minValueNumber = 0
+			local str3 = "M/s"
+
+			--!mv:omit
+			local function setMinPlaceValue(valueArg, unitArg)
+				if valueArg ~= nil then
+					minValueNumber = math.max(0, math.floor(tonumber(valueArg) or minValueNumber))
+				end
+
+				if unitArg ~= nil then
+					str3 = tostring(unitArg)
+				end
+
+				placeMinValue = minValueNumber * (valueUnits[str3] or valueUnits["M/s"]).Mult
+			end
+
+			createValueSlider(autoPlaceEggSection, {
+				Name = "Min Place Value",
+				Note = "Skip eggs worth less than this (0 = off)",
+				SubOf = placeEggHandle,
+				Legacy = "Place Min Value",
+				SectionName = "Auto Place Egg",
+				OnRaw = function(rawValue)
+					setMinPlaceValue(math.floor(rawValue / 1000), "K/s")
+				end,
+			})
+		end
+
+		do
+			local penReachDist = 5
+			local penFlyDist = 26
+			local placeRetryDelay = 6
+			local maxPlaceAttempts = 8
+			local placeNextAt = 0
+			local maxPlacedEggs = 30
+			local recentStealWindow = 12
+			local placeEggHandle = nil
+			local placeEggStatusRow = nil
+			local str3 = "Pen status unknown"
+			local flag3 = false
+			local failedPlaceUids = {}
+			local placeRunGen = 0
+			local lastPlacedCount = nil
+			local penAltOffset = 30
+
+			--!mv:omit
+			local function invokeRemoteFn(remoteName, remoteArgs)
+				local remoteInst = networking:FindFirstChild(remoteName)
+				if not remoteInst or not remoteInst:IsA("RemoteFunction") then
+					return false, nil
+				end
+				return pcall(remoteInst.InvokeServer, remoteInst, remoteArgs)
+			end
+
+			--!mv:omit
+			local function findEggAsset(lookupEgg)
+				local directory = tbl.Assets and tbl.Assets.Directory
+				local flag4 = type(directory) == "table" and directory[tostring(lookupEgg.AssetCategory)] or nil
+				return type(flag4) == "table" and flag4 or nil
+			end
+
+			--!mv:omit
+			local function eggRarityOf(rarityLookupEgg)
+				local rarity = findEggAsset(rarityLookupEgg)
+				rarity = rarity and rarity.Rarity or nil
+				local flag4 = type(rarity) == "table"
+				local num
+
+				if flag4 then
+					num = tonumber(rarity.RarityNumber or rarity.Rank)
+				else
+					num = flag4
+				end
+
+				return num or 0
+			end
+
+			--!mv:omit
+			local function eggIncomeOf(incomeLookupEgg)
+				local incomeEntry2 = findEggAsset(incomeLookupEgg)
+				incomeEntry2 = incomeEntry2 and tonumber(incomeEntry2.EarningRate) or 0
+				local incomeScale2 = tonumber(incomeLookupEgg.AssetScale) or 0
+				if incomeScale2 <= 0 then
+					return 0
+				end
+				local baseIncome2 = incomeScale2 > 5 and (incomeScale2 / 5) ^ 1.2 * 19.637875755794113 or incomeScale2 ^ 1.85
+				local mutations = tbl.Mutations
+				local flag4 = type(mutations) == "table" and type(mutations.EarningsFor) == "function"
+				local mutationMult2 = 1
+
+				if flag4 then
+					local ok
+					ok, mutationMult2 = pcall(mutations.EarningsFor, type(incomeLookupEgg.Mutations) == "table" and incomeLookupEgg.Mutations or {})
+					ok = ok and type(mutationMult2) == "number"
+					local defaultMult2 = 1
+
+					if not ok then
+						mutationMult2 = defaultMult2
+					end
+				end
+
+				return incomeEntry2 * baseIncome2 * mutationMult2
+			end
+
+			--!mv:omit
+			local function backpackSlots()
+				local slotMap = {}
+				local backpack = localPlayer:FindFirstChildOfClass("Backpack")
+				if not backpack then
+					return slotMap
+				end
+				local slotCounter = 0
+
+				for _, child in ipairs(backpack:GetChildren()) do
+					local attribute = child:GetAttribute("UID")
+
+					if type(attribute) == "string" then
+						slotCounter += 1
+						slotMap[attribute] = slotCounter
+					end
+				end
+
+				return slotMap
+			end
+
+			--!mv:omit
+			local function collectPlaceCandidates()
+				local eggState = tbl.EggState
+				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
+					return {}
+				end
+				local ok, result = pcall(eggState.ReadOwnerEggs, localPlayer.UserId)
+				if not ok or type(result) ~= "table" then
+					return {}
+				end
+				local slotMap2 = backpackSlots()
+				local riftShortfall = {}
+
+				if saeApi.RiftOn("Place") then
+					riftShortfall = saeApi.RiftShortfall()
+
+					for _, ownerEgg in pairs(result) do
+						if type(ownerEgg) == "table" and ownerEgg.Placement ~= nil then
+							local str4 = tostring(ownerEgg.AssetCategory)
+
+							if (riftShortfall[str4] or 0) > 0 then
+								riftShortfall[str4] = riftShortfall[str4] - 1
+							end
+						end
+					end
+				end
+
+				local candidates = {}
+
+				for k, candidateEggRec in pairs(result) do
+					if type(candidateEggRec) == "table" and candidateEggRec.Placement == nil and not failedPlaceUids[k] then
+						local candidateIncome = eggIncomeOf(candidateEggRec)
+						local str4 = tostring(candidateEggRec.AssetCategory)
+						local flag4 = next(placeRaritySet) == nil or placeRaritySet[eggRarityOf(candidateEggRec)] == true
+						local flag5 = next(placeSpecificSet) == nil or placeSpecificSet[str4] == true
+						local flag6 = placeMinValue <= 0 or candidateIncome >= placeMinValue
+						local flag7 = (riftShortfall[str4] or 0) > 0
+
+						if flag7 then
+							riftShortfall[str4] = riftShortfall[str4] - 1
+						end
+
+						if flag7 then
+							flag6 = flag7
+						else
+							flag6 = flag4 and flag5 and flag6
+						end
+
+						if flag6 then
+							table.insert(candidates, {
+								Uid = k,
+								Scale = tonumber(candidateEggRec.AssetScale) or 0,
+								Income = candidateIncome,
+								Slot = slotMap2[k] or math.huge,
+								Rift = flag7,
+							})
+						end
+					end
+				end
+
+				table.sort(candidates, function(candA, candB)
+					if candA.Rift ~= candB.Rift then
+						return candA.Rift
+					end
+
+					if selectedPlaceOrder == placeOrderOptions[2] and candA.Income ~= candB.Income then
+						return candA.Income > candB.Income
+					end
+
+					if selectedPlaceOrder == placeOrderOptions[3] and candA.Scale ~= candB.Scale then
+						return candA.Scale < candB.Scale
+					end
+
+					if selectedPlaceOrder == placeOrderOptions[4] and candA.Slot ~= candB.Slot then
+						return candA.Slot < candB.Slot
+					end
+					return candA.Scale > candB.Scale
+				end)
+
+				return candidates
+			end
+
+			--!mv:omit
+			local function canPlaceNow(placedCountArg)
+				if placedCountArg == 0 then
+					return false
+				end
+				local steal = saeApi.Steal
+				if selectedPlaceRule == placeRuleOptions[2] then
+					return not steal.Active and not steal.Carrying
+				end
+
+				if selectedPlaceRule == placeRuleOptions[3] then
+					local flag4 = steal.LastFinishedAt > 0
+
+					if flag4 then
+						local lastFinishedAt = steal.LastFinishedAt
+						flag4 = os.clock() - lastFinishedAt <= recentStealWindow
+					end
+
+					return flag4
+				end
+
+				if selectedPlaceRule == placeRuleOptions[4] then
+					return saeApi.IsNight()
+				end
+				return true
+			end
+
+			--!mv:omit
+			local function computeCapacity()
+				local eggState = tbl.EggState
+				local flag4 = type(eggState) == "table" and type(eggState.ReadOwnerEggs) == "function"
+				local placedEggCount = 0
+
+				if flag4 then
+					local ok, result = pcall(eggState.ReadOwnerEggs, localPlayer.UserId)
+
+					if ok and type(result) == "table" then
+						for _, capEgg in pairs(result) do
+							if type(capEgg) == "table" and capEgg.Placement ~= nil then
+								placedEggCount += 1
+							end
+						end
+					end
+				end
+
+				local save2 = tbl.Save
+				local flag5 = type(save2) == "table" and type(save2.Get) == "function"
+				local result = nil
+
+				if flag5 then
+					local ok
+					ok, result = pcall(save2.Get)
+					result = ok and type(result) == "table" and result or nil
+				end
+
+				local flag6 = result and type(result.EquippedAssets) == "table"
+				local equippedCount = 0
+
+				if flag6 then
+					for k in pairs(result.EquippedAssets) do
+						equippedCount += 1
+					end
+				end
+
+				local basesModule = safeRequire(function()
+					return ReplicatedStorage.Data.Bases
+				end)
+
+				local flag7 = type(basesModule) == "table" and type(basesModule.GetAssetEquipCapacity) == "function"
+				local ok = nil
+
+				if flag7 then
+					local result2
+					ok, result2 = pcall(basesModule.GetAssetEquipCapacity, result and tonumber(result.BaseUpgradeLevel) or 0)
+					ok = ok and tonumber(result2) or nil
+				end
+
+				if not ok then
+					local rfPenRosterAskWearLimit = networking:FindFirstChild("RF/PenRoster/AskWearLimit")
+
+					if rfPenRosterAskWearLimit and rfPenRosterAskWearLimit:IsA("RemoteFunction") then
+						local result2
+						ok, result2 = pcall(rfPenRosterAskWearLimit.InvokeServer, rfPenRosterAskWearLimit)
+						ok = ok and tonumber(result2) or nil
+					end
+				end
+
+				ok = ok or 0
+				return ok - placedEggCount - equippedCount, ok, placedEggCount, equippedCount
+			end
+
+			local gridY = -0.5
+			local gridMin = -24
+
+			--!mv:omit
+			local function penPositions()
+				local eggState = tbl.EggState
+				local penPosList = {}
+				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
+					return penPosList
+				end
+				local ok, result = pcall(eggState.ReadOwnerEggs, localPlayer.UserId)
+				if not ok or type(result) ~= "table" then
+					return penPosList
+				end
+
+				for _, penEgg in pairs(result) do
+					local placement = type(penEgg) == "table" and penEgg.Placement or nil
+					local localCFrame = type(placement) == "table" and placement.LocalCFrame or nil
+
+					if typeof(localCFrame) == "CFrame" then
+						table.insert(penPosList, Vector2.new(localCFrame.Position.X, localCFrame.Position.Z))
+					end
+				end
+
+				return penPosList
+			end
+
+			local gridRng = Random.new()
+
+			--!mv:omit
+			local function buildGridSlots(occupiedPositions)
+				local gridSlots = {}
+
+				for i = gridMin, 8, 4 do
+					for i2 = 4, 30, 4 do
+						local vector2 = Vector2.new(i, i2)
+						local flag4 = true
+
+						for _, occupiedPos in ipairs(occupiedPositions) do
+							if (occupiedPos - vector2).Magnitude < penReachDist then
+								flag4 = false
+								break
+							end
+						end
+
+						if flag4 then
+							table.insert(gridSlots, CFrame.new(i, gridY, i2))
+						end
+					end
+				end
+
+				for i = #gridSlots, 2, -1 do
+					local swapIndex = gridRng:NextInteger(1, i)
+					local swapTemp = gridSlots[i]
+					gridSlots[i] = gridSlots[swapIndex]
+					gridSlots[swapIndex] = swapTemp
+				end
+
+				return gridSlots
+			end
+
+			--!mv:omit
+			local function updatePlaceStatus()
+				local slotsLeft, capacity, placedCount, equippedCount2 = computeCapacity()
+				local eggState = tbl.EggState
+				local flag4 = type(eggState) == "table" and type(eggState.ReadOwnerEggs) == "function"
+				local unplacedCount = 0
+
+				if flag4 then
+					local ok, result = pcall(eggState.ReadOwnerEggs, localPlayer.UserId)
+
+					if ok and type(result) == "table" then
+						for _, statusEgg in pairs(result) do
+							if type(statusEgg) == "table" and statusEgg.Placement == nil then
+								unplacedCount += 1
+							end
+						end
+					end
+				end
+
+				str3 = string.format("Eggs placed %d/%d  -  %d/%d pets equipped, %d in bag", placedCount, 30, equippedCount2, capacity, unplacedCount)
+				return slotsLeft, placedCount
+			end
+
+			--!mv:omit
+			local function flyPath(flyTarget, cancelFn)
+				local flyRoot = saeApi.Root()
+				if not flyRoot then
+					return false
+				end
+				local position = flyRoot.Position
+				local flyTimeout = (flyTarget - position).Magnitude / math.max(400, 1) + 3
+				local flag4 = nil
+				local flyElapsed = 0
+
+				local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
+					if flag4 ~= nil or saeApi.AntiGuard.Busy then
+						return
+					end
+					flyElapsed += deltaTime
+					local hbRoot = saeApi.Root()
+					if not hbRoot or cancelFn() or flyElapsed > flyTimeout then
+						flag4 = false
+						return
+					end
+
+					if (hbRoot.Position - position).Magnitude > 6 then
+						position = hbRoot.Position
+					end
+
+					local deltaVec = flyTarget - position
+					local stepDist = maxRunSpeed * deltaTime
+					local flag5 = deltaVec.Magnitude <= math.max(stepDist, 0.05)
+					position = flag5 and flyTarget or position + deltaVec.Unit * stepDist
+					local vector = Vector3.new(deltaVec.X, 0, deltaVec.Z)
+					local cframe = vector.Magnitude > 0.05 and CFrame.lookAt(Vector3.zero, vector.Unit) or hbRoot.CFrame.Rotation
+
+					pcall(function()
+						hbRoot.CFrame = CFrame.new(position) * cframe
+						hbRoot.AssemblyLinearVelocity = Vector3.zero
+						hbRoot.AssemblyAngularVelocity = Vector3.zero
+					end)
+
+					if flag5 then
+						flag4 = true
+					end
+				end))
+
+				while flag4 == nil do
+					RunService.Heartbeat:Wait()
+				end
+
+				connection2:Disconnect()
+				return flag4
+			end
+
+			--!mv:omit
+			local function separationLineX()
+				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+				world = world and world:FindFirstChild("Areas")
+				world = world and world:FindFirstChild("SeparationLine")
+				return world and world:IsA("BasePart") and world.Position.X or 552
+			end
+
+			local flyToPoint = nil
+
+			--!mv:omit
+			local function oppositeHomePos(checkPos)
+				local homeCheckRoot = saeApi.Root()
+				if not homeCheckRoot or type(saeApi.StealHome) ~= "function" then
+					return nil
+				end
+				local sepLineX = separationLineX()
+				if homeCheckRoot.Position.X < sepLineX == (checkPos.X < sepLineX) then
+					return nil
+				end
+				local ok, result = pcall(saeApi.StealHome)
+				if not ok or typeof(result) ~= "Vector3" then
+					return nil
+				end
+
+				if (result - checkPos).Magnitude <= 12 or (homeCheckRoot.Position - result).Magnitude <= 12 then
+					return nil
+				end
+				return result
+			end
+
+			flyToPoint = MV_OMIT(function(destPos, destCancel, moveOwner, skipHome)
+				local moveRoot = saeApi.Root()
+				if not moveRoot then
+					return false
+				end
+
+				if not skipHome then
+					local oppHomePos = oppositeHomePos(destPos)
+					if oppHomePos and not flyToPoint(oppHomePos, destCancel, moveOwner, true) then
+						return false
+					end
+
+					if destCancel and destCancel() then
+						return false
+					end
+					moveRoot = saeApi.Root()
+					if not moveRoot then
+						return false
+					end
+				end
+
+				saeApi.Shield(moveOwner or "place", true)
+				saeApi.Driving = saeApi.Driving + 1
+				task.wait(0.2)
+				local raisedDest = destPos + Vector3.new(0, 3, 0)
+				local moveAltitude = (moveOwner == "rally") and (math.max(moveRoot.Position.Y, raisedDest.Y) + 2) or (math.max(moveRoot.Position.Y, raisedDest.Y) + penAltOffset)
+
+				local ok, result = pcall(function()
+					return flyPath(Vector3.new(moveRoot.Position.X, moveAltitude, moveRoot.Position.Z), destCancel) and flyPath(Vector3.new(raisedDest.X, moveAltitude, raisedDest.Z), destCancel) and flyPath(raisedDest, destCancel)
+				end)
+
+				ok = ok and result == true
+				saeApi.Driving = math.max(0, saeApi.Driving - 1)
+				saeApi.Shield(moveOwner or "place", false)
+				return ok
+			end)
+
+			saeApi.FlyTo = function(flyDest, flyCancel, flyOwner)
+				return flyToPoint(flyDest, flyCancel, flyOwner or "fly")
+			end
+
+			saeApi.FlyDirect = function(flyDest, flyCancel, flyOwner)
+				return flyToPoint(flyDest, flyCancel, flyOwner or "rally", true)
+			end
+
+			--!mv:omit
+			local function runPlaceEgg()
+				local eggState = tbl.EggState
+				if type(eggState) ~= "table" or type(eggState.PlantEgg) ~= "function" then
+					return false
+				end
+				local placeCandidates = collectPlaceCandidates()
+				if not canPlaceNow(#placeCandidates) then
+					return false
+				end
+				updatePlaceStatus()
+				local _, _, placedEggsNow = computeCapacity()
+				local remainingSlots = maxPlacedEggs - (tonumber(placedEggsNow) or 0)
+				if remainingSlots <= 0 then
+					return false
+				end
+				local penAnchor = saeApi.PenAnchor()
+				if not penAnchor then
+					return false
+				end
+				saeApi.Movement.PlaceWanted = true
+				if not saeApi.ClaimMovement("place") then
+					return "waiting"
+				end
+				local placeGen = placeRunGen
+
+				--!mv:omit
+				local function isPlaceCancelled()
+					if placeGen ~= placeRunGen or not saeApi.Toggle(placeEggHandle, false) then
+						return true
+					end
+
+					if saeApi.IsNight() then
+						return false
+					end
+					return selectedPlaceRule == placeRuleOptions[4] or saeApi.Movement.StealFirst
+				end
+
+				if saeApi.Treadmill.Riding or saeApi.OnBelt() then
+					saeApi.ExitBelt()
+				end
+
+				--!mv:omit
+				local function flyToPen()
+					saeApi.HoldBelt()
+					local ok, result = pcall(flyToPoint, penAnchor, isPlaceCancelled)
+					saeApi.ReleaseBelt()
+					return ok and result and true or false
+				end
+
+				if penFlyDist < saeApi.DistanceTo(penAnchor) then
+					str3 = "Flying to the pen"
+
+					if not flyToPen() then
+						saeApi.LeaveBelt()
+						placeNextAt = os.clock() + placeRetryDelay
+						return false
+					end
+				end
+
+				saeApi.LeaveBelt()
+				if isPlaceCancelled() then
+					return false
+				end
+
+				--!mv:omit
+				local function ensureAtPen()
+					if saeApi.DistanceTo(penAnchor) <= penFlyDist then
+						return true
+					end
+
+					if isPlaceCancelled() then
+						return false
+					end
+					str3 = "Pen out of reach, flying back"
+					return flyToPen() and saeApi.DistanceTo(penAnchor) <= penFlyDist
+				end
+
+				if not ensureAtPen() then
+					str3 = "Could not reach the pen, trying again soon"
+					placeNextAt = os.clock() + placeRetryDelay
+					return false
+				end
+
+				local occupiedPenPositions = penPositions()
+				local placedThisPass = 0
+				local failStreak = 0
+
+				for _, candEgg in ipairs(placeCandidates) do
+					if not (placedThisPass >= remainingSlots or isPlaceCancelled()) then
+						if not ensureAtPen() then
+							str3 = "Pen out of reach, stopping this pass"
+							break
+						else
+							local ok, result = pcall(eggState.WearEggTool, candEgg.Uid)
+
+							if ok and result ~= false then
+								task.wait(0.15)
+								local slotAttempts = 0
+								local flag4 = false
+
+								for _, slotCFrame in ipairs(buildGridSlots(occupiedPenPositions)) do
+									if not (isPlaceCancelled() or slotAttempts >= maxPlaceAttempts) then
+										slotAttempts += 1
+										local AskPlaceEgg, placeResult = invokeRemoteFn("RF/EggWorld/AskPlaceEgg", { Uid = candEgg.Uid, LocalCFrame = slotCFrame })
+
+										if AskPlaceEgg and placeResult ~= false then
+											table.insert(occupiedPenPositions, Vector2.new(slotCFrame.Position.X, slotCFrame.Position.Z))
+											placedThisPass += 1
+											flag4 = true
+											break
+										else
+											continue
+										end
+									end
+
+									break
+								end
+
+								if flag4 then
+									failStreak = 0
+									continue
+								else
+									failedPlaceUids[candEgg.Uid] = true
+									failStreak += 1
+									if not (failStreak >= 2) then
+										continue
+									end
+								end
+							else
+								failedPlaceUids[candEgg.Uid] = true
+								continue
+							end
+						end
+					end
+
+					break
+				end
+
+				if type(eggState.DoffEggTool) == "function" then
+					pcall(eggState.DoffEggTool)
+				end
+
+				if placedThisPass == 0 then
+					placeNextAt = os.clock() + placeRetryDelay
+				end
+
+				return placedThisPass > 0
+			end
+
+			scheduler.Add(function()
+				local _, placedCountOut = updatePlaceStatus()
+
+				if placeEggStatusRow and type(placeEggStatusRow.Set) == "function" then
+					pcall(placeEggStatusRow.Set, placeEggStatusRow, str3)
+				end
+
+				local num = tonumber(placedCountOut)
+				local flag4 = num ~= nil and lastPlacedCount ~= nil and num < lastPlacedCount
+
+				if num then
+					lastPlacedCount = num
+				end
+
+				if flag4 then
+					table.clear(failedPlaceUids)
+				end
+
+				if not saeApi.Toggle(placeEggHandle, false) then
+					saeApi.Movement.PlaceWanted = false
+					saeApi.ReleaseMovement("place")
+					return false
+				end
+
+				if flag3 then
+					return false
+				end
+
+				if os.clock() < placeNextAt then
+					saeApi.Movement.PlaceWanted = false
+					return false
+				end
+
+				if saeApi.Movement.StealFirst and not saeApi.IsNight() then
+					saeApi.Movement.PlaceWanted = false
+					return false
+				end
+				flag3 = true
+
+				task.spawn(function()
+					local ok, result = pcall(runPlaceEgg)
+
+					if not (ok and result == "waiting") then
+						saeApi.Movement.PlaceWanted = false
+					end
+
+					saeApi.ReleaseMovement("place")
+					flag3 = false
+					scheduler.Wake()
+				end)
+
+				return false
+			end)
+
+			placeEggHandle = saeApi.PlaceEggHandle
+			placeEggStatusRow = saeApi.PlaceEggStatusRow
+
+			saeApi.PlaceEggRestart = function()
+				table.clear(failedPlaceUids)
+				placeRunGen += 1
+				saeApi.StopWalking()
+				scheduler.Wake()
+			end
+
+			saeApi.PlaceEggRefresh = function()
+				table.clear(failedPlaceUids)
+				scheduler.Wake()
+			end
+
+			saeApi.Rift.Restart.Place = function()
+				table.clear(failedPlaceUids)
+				scheduler.Wake()
+			end
+		end
+
+		local save2 = tbl.Save
+
+		if type(save2) == "table" and type(save2.FieldSignal) == "function" then
+			for _, saveFieldName in ipairs({ "EggInventory", "EquippedAssets", "BaseUpgradeLevel" }) do
+				local ok, result = pcall(save2.FieldSignal, saveFieldName)
+
+				if ok and type(result) == "table" and type(result.Connect) == "function" then
+					local ok2, result2 = pcall(result.Connect, result, function()
+						scheduler.Wake()
+					end)
+
+					if ok2 and result2 then
+						addCleanup(function()
+							pcall(function()
+								result2:Disconnect()
+							end)
+						end)
+					end
+				end
+			end
+		end
+
+		saeApi.Steal.HeldByMe = function()
+			local carryUid = saeApi.Steal.CarryUid
+			local character = localPlayer.Character
+			if type(carryUid) ~= "string" or not character then
+				return false
+			end
+			local carriedModel = workspace:FindFirstChild(carryUid)
+			if not carriedModel then
+				return false
+			end
+
+			for _, descendant in ipairs(carriedModel:GetDescendants()) do
+				if descendant:IsA("WeldConstraint") or descendant:IsA("JointInstance") then
+					local ok, result, result2 = pcall(function()
+						return descendant.Part0, descendant.Part1
+					end)
+
+					if ok and (result and result:IsDescendantOf(character) or result2 and result2:IsDescendantOf(character)) then
+						return true
+					end
+				end
+			end
+
+			return false
+		end
+
+		do
+			local hbAccum = 0
+
+			local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
+				hbAccum += deltaTime
+				if hbAccum < 0.2 then
+					return
+				end
+				hbAccum = 0
+				local steal = saeApi.Steal
+
+				if not steal.Carrying then
+					if steal.GuessedDrop then
+						local ok, result = pcall(steal.HeldByMe)
+
+						if ok and result then
+							steal.GuessedDrop = false
+							steal.Carrying = true
+							steal.HeldSeenAt = os.clock()
+						end
+					end
+
+					return
+				end
+
+				local ok, result = pcall(steal.HeldByMe)
+				if not ok or result then
+					steal.HeldSeenAt = os.clock()
+					return
+				end
+
+				if os.clock() - (steal.HeldSeenAt or 0) > 0.8 then
+					steal.Carrying = false
+					steal.GuessedDrop = true
+					steal.LastFinishedAt = os.clock()
+					scheduler.Wake()
+				end
+			end))
+
+			addCleanup(function()
+				pcall(function()
+					connection2:Disconnect()
+				end)
+			end)
+		end
+
+		do
+			local eggState = tbl.EggState
+			local carryChanged = type(eggState) == "table" and eggState.CarryChanged or nil
+
+			if type(carryChanged) == "table" and type(carryChanged.Connect) == "function" then
+				local ok, result = pcall(carryChanged.Connect, carryChanged, function(carryData)
+					local carrying = type(carryData) == "table" and carryData.IsCarrying == true
+
+					if saeApi.Steal.Carrying and not carrying then
+						saeApi.Steal.LastFinishedAt = os.clock()
+					end
+
+					saeApi.Steal.GuessedDrop = false
+
+					if carrying then
+						saeApi.Steal.HeldSeenAt = os.clock()
+					end
+
+					if carrying and type(carryData.Uid) == "string" then
+						saeApi.Steal.CarryUid = carryData.Uid
+						saeApi.Steal.CarryAreaId = carryData.AreaId
+						local mult = tonumber(carryData.SpeedMultiplier)
+
+						if mult and mult > 0 then
+							saeApi.SafeCarry.Mult = mult
+							saeApi.SafeCarry.Category = carryData.AssetCategory
+
+							if carryData.AssetCategory ~= nil then
+								local str3 = tostring(carryData.AssetCategory)
+								saeApi.SafeCarry.Seen[str3] = math.min(saeApi.SafeCarry.Seen[str3] or mult, mult)
+							end
+						end
+					end
+
+					saeApi.Steal.Carrying = carrying
+					scheduler.Wake()
+				end)
+
+				if ok and result then
+					addCleanup(function()
+						pcall(function()
+							result:Disconnect()
+						end)
+					end)
+				end
+			end
+		end
+
+		pcall(function()
+			local reEggWorldFieldEggRedeemVerdict = networking:FindFirstChild("RE/EggWorld/FieldEggRedeemVerdict")
+			local reAlertsRaise = networking:FindFirstChild("RE/Alerts/Raise")
+
+			if reEggWorldFieldEggRedeemVerdict and reEggWorldFieldEggRedeemVerdict:IsA("RemoteEvent") then
+				local connection2 = reEggWorldFieldEggRedeemVerdict.OnClientEvent:Connect(function()
+					saeApi.SafeCarry.LastDelivered = os.clock()
+				end)
+
+				addCleanup(function()
+					connection2:Disconnect()
+				end)
+			end
+
+			if reAlertsRaise and reAlertsRaise:IsA("RemoteEvent") then
+				local connection2 = reAlertsRaise.OnClientEvent:Connect(function(alertData)
+					if type(alertData) == "table" and type(alertData.Text) == "string" and string.find(alertData.Text, "Delivery failed", 1, true) then
+						saeApi.SafeCarry.LastFailed = os.clock()
+					end
+				end)
+
+				addCleanup(function()
+					connection2:Disconnect()
+				end)
+			end
+		end)
+
+		do
+			local treadmillDist = 10
+			local offBeltDelay = 1
+			local treadmillCheckInterval = 5
+
+			--!mv:omit
+			local function invokeTreadmillRemote(treadmillRemoteName)
+				local treadmillRemote = networking:FindFirstChild(treadmillRemoteName)
+				if not treadmillRemote or not treadmillRemote:IsA("RemoteFunction") then
+					return false, nil, nil
+				end
+				local ok, result, result2 = pcall(treadmillRemote.InvokeServer, treadmillRemote)
+				return ok, result, result2
+			end
+
+			local notGroundedCount = 0
+			local flag3 = false
+
+			--!mv:omit
+			local function handleWearResult(wearOk, wearResult, wearErr)
+				if wearOk and wearResult ~= false then
+					notGroundedCount = 0
+					flag3 = false
+					return true
+				end
+
+				if wearOk and tostring(wearErr) == "Already using treadmill" then
+					notGroundedCount = 0
+					flag3 = false
+					return true
+				end
+
+				if wearOk and tostring(wearErr) == "Not grounded" and saeApi.Grounded() then
+					notGroundedCount += 1
+
+					if notGroundedCount >= 2 then
+						notGroundedCount = 0
+
+						if not flag3 then
+							flag3 = true
+							pcall(saeApi.UndoSwap)
+						elseif type(saeApi.RequestRespawn) == "function" then
+							flag3 = false
+							saeApi.RequestRespawn()
+						end
+					end
+				end
+
+				return false
+			end
+
+			local treadmillToggle = nil
+			local stayOnToggle = nil
+			local flag4 = false
+			local treadmillGen = 0
+			local flag5 = false
+			local treadmill = saeApi.Treadmill
+
+			--!mv:omit
+			local function isTreadmillOn()
+				return saeApi.Toggle(treadmillToggle, false)
+			end
+
+			--!mv:omit
+			local function isMovementBusy()
+				local movement = saeApi.Movement
+				return movement.PlaceWanted or movement.ScrambleWanted or movement.MutationWanted or movement.FracturedWanted or movement.Owner ~= nil and movement.Owner ~= "treadmill" or saeApi.Steal.Active or saeApi.Steal.Carrying
+			end
+
+			--!mv:omit
+			local function tryRideTreadmill()
+				local rideGen = treadmillGen
+				if isMovementBusy() or not saeApi.ClaimMovement("treadmill") then
+					return false
+				end
+
+				--!mv:omit
+				local function isRideCancelled()
+					return rideGen ~= treadmillGen or not isTreadmillOn() or saeApi.Movement.Owner ~= "treadmill" or isMovementBusy()
+				end
+
+				if saeApi.BeltHeld() then
+					saeApi.ResetBelt()
+				end
+
+				local beltPart = saeApi.Belt()
+				if not beltPart then
+					return false
+				end
+				local beltTopPos = beltPart.Position + Vector3.new(0, beltPart.Size.Y / 2, 0)
+
+				if saeApi.DistanceTo(beltTopPos + Vector3.new(0, 2, 0)) > treadmillDist then
+					if type(saeApi.FlyTo) ~= "function" or not saeApi.FlyTo(beltTopPos, isRideCancelled, "treadmill") then
+						return false
+					end
+				end
+
+				if isRideCancelled() then
+					return false
+				end
+				treadmill.Riding = handleWearResult(invokeTreadmillRemote("RF/Treadmill/AskWearStill"))
+				return treadmill.Riding
+			end
+
+			scheduler.Add(function()
+				if not isTreadmillOn() then
+					if treadmill.Riding and not flag4 then
+						flag4 = true
+
+						task.spawn(function()
+							pcall(saeApi.ExitBelt)
+							flag4 = false
+							scheduler.Wake()
+						end)
+					end
+
+					return false
+				end
+
+				if flag4 or isMovementBusy() then
+					return false
+				end
+
+				if treadmill.Riding and saeApi.Toggle(stayOnToggle, true) and saeApi.OnBelt() then
+					if os.clock() >= (treadmill.NextCheck or 0) and not saeApi.Flying and saeApi.Grounded() then
+						treadmill.NextCheck = os.clock() + treadmillCheckInterval
+						flag4 = true
+
+						task.spawn(function()
+							local ok, result = pcall(function()
+								return handleWearResult(invokeTreadmillRemote("RF/Treadmill/AskWearStill"))
+							end)
+
+							treadmill.Riding = ok and result == true
+
+							if not treadmill.Riding then
+								treadmill.NextTry = 0
+							end
+
+							flag4 = false
+							scheduler.Wake()
+						end)
+					end
+
+					return false
+				end
+
+				if os.clock() < (treadmill.NextTry or 0) then
+					return false
+				end
+				treadmill.NextCheck = 0
+				treadmill.NextTry = os.clock() + (treadmill.LastFailed and 3 or 4)
+				flag4 = true
+
+				task.spawn(function()
+					local ok, result = pcall(tryRideTreadmill)
+					treadmill.LastFailed = not (ok and result == true)
+					saeApi.ReleaseMovement("treadmill")
+					flag4 = false
+					scheduler.Wake()
+				end)
+
+				return false
+			end)
+
+			task.spawn(function()
+				while not flag5 do
+					task.wait(3)
+
+					if not isTreadmillOn() and not isMovementBusy() and not saeApi.Flying and saeApi.OnBelt() and saeApi.Grounded() then
+						handleWearResult(invokeTreadmillRemote("RF/Treadmill/AskWearStill"))
+					end
+				end
+			end)
+
+			task.spawn(function()
+				local beltTimer = 0
+
+				while not flag5 do
+					local waitDt = task.wait(0.25)
+
+					if not isTreadmillOn() or not treadmill.Riding or isMovementBusy() then
+						beltTimer = 0
+					elseif saeApi.OnBelt() then
+						beltTimer = 0
+					else
+						beltTimer += waitDt
+
+						if beltTimer >= 1.5 then
+							treadmill.Riding = false
+							treadmill.NextTry = 0
+							scheduler.Wake()
+							beltTimer = 0
+						end
+					end
+				end
+			end)
+
+			task.spawn(function()
+				local driftCooldown = 0
+				local driftTimer = 0
+				local position = nil
+
+				while not flag5 do
+					local loopDt = task.wait(0.25)
+					driftCooldown = math.max(0, driftCooldown - loopDt)
+					local flag6 = treadmill.Riding and isTreadmillOn() and not isMovementBusy()
+					local driftRoot = saeApi.Root()
+					local character = localPlayer.Character
+					character = character and character:FindFirstChildOfClass("Humanoid")
+
+					if flag6 or not (saeApi.Flying or saeApi.Movement.Owner ~= nil or saeApi.Movement.PlaceWanted or character ~= nil and character.MoveDirection.Magnitude > 0.1) or not driftRoot or not saeApi.OnBelt() then
+						position = driftRoot and driftRoot.Position
+						driftTimer = 0
+						position = position or nil
+					else
+						local vector = Vector3.new(driftRoot.Position.X, 0, driftRoot.Position.Z)
+						position = position and (vector - Vector3.new(position.X, 0, position.Z)).Magnitude < 0.5
+
+						if position then
+							driftTimer += loopDt
+						else
+							driftTimer = 0
+						end
+
+						position = driftRoot.Position
+
+						if driftTimer >= offBeltDelay and driftCooldown <= 0 then
+							pcall(saeApi.ExitBelt)
+							driftCooldown = 1.5
+							driftTimer = 0
+						end
+					end
+				end
+			end)
+
+			addCleanup(function()
+				flag5 = true
+				treadmill.Riding = false
+			end)
+
+			treadmillToggle = autoTreadmillSection:CreateToggle({
+				Name = "Auto Treadmill",
+				Default = false,
+				Callback = function()
+					treadmillGen += 1
+					saeApi.StopWalking()
+					scheduler.Wake()
+				end,
+			})
+
+			stayOnToggle = autoTreadmillSection:CreateToggle({ Name = "Stay On Treadmill", Default = true })
+		end
+
+		do
+			local maxHatchPerPass = 4
+			local hatchFailCooldown = 10
+			local hatchToggle = nil
+			local flag3 = false
+			local hatchGen = 0
+			local hatchFailTimes = {}
+			local hatchConfig = { MinRarity = 0, MinIncome = 0, Eggs = {} }
+
+			local function invokeHatchRemote(hatchRemoteName, hatchRemoteArgs)
+				local hatchRemote = networking:FindFirstChild(hatchRemoteName)
+				if not hatchRemote or not hatchRemote:IsA("RemoteFunction") then
+					return false, nil
+				end
+				return pcall(hatchRemote.InvokeServer, hatchRemote, hatchRemoteArgs)
+			end
+
+			--!mv:omit
+			local function passesHatchFilter(filterEgg)
+				local flag4 = hatchConfig.MinRarity > 0
+
+				if flag4 then
+					local minRarity = hatchConfig.MinRarity
+					flag4 = saeApi.EggRarity(filterEgg) < minRarity
+				end
+
+				if flag4 then
+					return false
+				end
+				local flag5 = hatchConfig.MinIncome > 0
+
+				if flag5 then
+					local minIncome = hatchConfig.MinIncome
+					flag5 = saeApi.EggIncome(filterEgg) < minIncome
+				end
+
+				if flag5 then
+					return false
+				end
+
+				if next(hatchConfig.Eggs) ~= nil and hatchConfig.Eggs[tostring(filterEgg.AssetCategory)] ~= true then
+					return false
+				end
+				return true
+			end
+
+			--!mv:omit
+			local function listReadyEggs()
+				local eggState = tbl.EggState
+				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
+					return {}
+				end
+				local ok, result = pcall(eggState.ReadOwnerEggs, localPlayer.UserId)
+				if not ok or type(result) ~= "table" then
+					return {}
+				end
+				local flag4 = saeApi.Toggle(hatchToggle, false) == true
+				local Hatch = saeApi.RiftOn("Hatch") and saeApi.RiftShortfall() or {}
+				local readyUids = {}
+				local filteredReadyUids = {}
+
+				for k, hatchEgg in pairs(result) do
+					local flag5 = type(hatchEgg) == "table" and hatchEgg.Placement ~= nil
+
+					if flag5 then
+						flag5 = (hatchFailTimes[k] or 0) <= os.clock()
+					end
+
+					if flag5 then
+						local ok2, result2 = pcall(eggState.IsReadyToHatch, k)
+
+						if ok2 and result2 == true then
+							local str3 = tostring(hatchEgg.AssetCategory)
+
+							if (Hatch[str3] or 0) > 0 then
+								Hatch[str3] = Hatch[str3] - 1
+								table.insert(readyUids, k)
+							elseif flag4 and passesHatchFilter(hatchEgg) then
+								table.insert(filteredReadyUids, k)
+							end
+						end
+					end
+				end
+
+				for _, extraUid in ipairs(filteredReadyUids) do
+					table.insert(readyUids, extraUid)
+				end
+
+				return readyUids
+			end
+
+			--!mv:omit
+			local function isHatchEnabled()
+				return saeApi.Toggle(hatchToggle, false) or saeApi.RiftOn("Hatch")
+			end
+
+			local function performHatch()
+				local hatchRunGen = hatchGen
+				local readyList = listReadyEggs()
+				local hatchedCount = 0
+
+				for _, hatchUid in ipairs(readyList) do
+					if not (hatchedCount >= maxHatchPerPass or hatchRunGen ~= hatchGen or not isHatchEnabled()) then
+						local AskHatch, hatchResult = invokeHatchRemote("RF/EggWorld/AskHatch", hatchUid)
+
+						if AskHatch and hatchResult ~= false then
+							task.wait(0.35)
+							invokeHatchRemote("RF/EggWorld/AskFinishHatch", hatchUid)
+							hatchedCount += 1
+							hatchFailTimes[hatchUid] = nil
+						else
+							hatchFailTimes[hatchUid] = os.clock() + hatchFailCooldown
+						end
+
+						task.wait(0.2)
+						continue
+					end
+
+					break
+				end
+
+				return hatchedCount > 0
+			end
+
+			scheduler.Add(function()
+				if not isHatchEnabled() or flag3 then
+					return false
+				end
+				flag3 = true
+
+				task.spawn(function()
+					pcall(performHatch)
+					flag3 = false
+				end)
+
+				return false
+			end)
+
+			--!mv:omit
+			local function hatch()
+				hatchGen += 1
+				table.clear(hatchFailTimes)
+				scheduler.Wake()
+			end
+
+			hatchToggle = autoHatchEquipSection:CreateToggle({ Name = "Auto Hatch", Default = false, Callback = hatch })
+
+			autoHatchEquipSection:CreateDropdown({
+				Name = "Hatch Min Rarity",
+				Note = "Hatch eggs of the chosen rarity and every rarity above it",
+				Options = minRarityOptions,
+				Default = minRarityOptions[1],
+				SubOf = hatchToggle,
+				Callback = function(hatchRarityArg)
+					hatchConfig.MinRarity = rarityNumberByName[hatchRarityArg] or 0
+					hatch()
+				end,
+			})
+
+			local hatchValueUnits = {
+				["K/s"] = { Min = 0, Max = 1000, Mult = 1000 },
+				["M/s"] = { Min = 0, Max = 1000, Mult = 1000000 },
+				["B/s"] = { Min = 0, Max = 100, Mult = 1e9 },
+			}
+
+			local hatchMinValueState = { Slider = nil, Value = 0, Unit = "M/s" }
+
+			--!mv:omit
+			local function setMinHatchValue(hatchValueArg, hatchUnitArg)
+				if hatchValueArg ~= nil then
+					hatchMinValueState.Value = math.max(0, math.floor(tonumber(hatchValueArg) or hatchMinValueState.Value))
+				end
+
+				if hatchUnitArg ~= nil then
+					hatchMinValueState.Unit = tostring(hatchUnitArg)
+				end
+
+				hatchConfig.MinIncome = hatchMinValueState.Value * (hatchValueUnits[hatchMinValueState.Unit] or hatchValueUnits["M/s"]).Mult
+				hatch()
+			end
+
+			hatchMinValueState.Slider = createValueSlider(autoHatchEquipSection, {
+				Name = "Min Hatch Value",
+				Note = "Skip eggs worth less than this (0 = off)",
+				SubOf = hatchToggle,
+				Legacy = "Hatch Min Value",
+				SectionName = "Auto Hatch & Equip",
+				OnRaw = function(hatchRawValue)
+					setMinHatchValue(math.floor(hatchRawValue / 1000), "K/s")
+				end,
+			})
+
+			local hatchEggOptions = {}
+			local hatchDisplayToCat = {}
+			local directory = tbl.Assets and tbl.Assets.Directory
+			local assetWait = 0
+
+			while (type(directory) ~= "table" or next(directory) == nil) and assetWait < 2 do
+				assetWait += task.wait(0.1)
+
+				if type(tbl.Assets) ~= "table" then
+					tbl.Assets = safeRequire(function()
+						return ReplicatedStorage.Data.Assets
+					end)
+				end
+
+				directory = tbl.Assets and tbl.Assets.Directory
+			end
+
+			local hatchSortedEntries = {}
+
+			if type(directory) == "table" then
+				for k, hatchAssetEntry in pairs(directory) do
+					local rarity = type(hatchAssetEntry) == "table" and hatchAssetEntry.Rarity or nil
+					local flag4 = type(rarity) == "table"
+
+					if flag4 then
+						flag4 = tonumber(rarity.RarityNumber or rarity.Rank)
+					end
+
+					flag4 = flag4 or nil
+
+					if flag4 then
+						table.insert(hatchSortedEntries, {
+							Category = tostring(k),
+							Name = tostring(hatchAssetEntry.DisplayName or k),
+							Rarity = flag4,
+							RarityName = tostring(rarity.DisplayName or rarity._id or flag4),
+						})
+					end
+				end
+			end
+
+			table.sort(hatchSortedEntries, function(hatchEntryA, hatchEntryB)
+				if hatchEntryA.Rarity ~= hatchEntryB.Rarity then
+					return hatchEntryA.Rarity > hatchEntryB.Rarity
+				end
+				return hatchEntryA.Name < hatchEntryB.Name
+			end)
+
+			for _, hatchSortedEntry in ipairs(hatchSortedEntries) do
+				local str3 = string.format("%s [%s]", hatchSortedEntry.Name, hatchSortedEntry.RarityName)
+
+				if hatchDisplayToCat[str3] then
+					str3 = string.format("%s [%s] (%s)", hatchSortedEntry.Name, hatchSortedEntry.RarityName, hatchSortedEntry.Category)
+				end
+
+				table.insert(hatchEggOptions, str3)
+				hatchDisplayToCat[str3] = hatchSortedEntry.Category
+			end
+
+			if #hatchEggOptions > 0 then
+				fixNoneLabel(autoHatchEquipSection:CreateMultiDropdown({
+					Name = "Hatch Specific Eggs",
+					Note = "Only hatch these eggs (empty = all)",
+					Options = hatchEggOptions,
+					Default = {},
+					SubOf = hatchToggle,
+					Callback = function(hatchSel)
+						local eggs = {}
+
+						if type(hatchSel) == "table" then
+							for k, hatchSelValue in pairs(hatchSel) do
+								k = hatchSelValue == true and type(k) == "string" and k or type(hatchSelValue) == "string" and hatchSelValue or nil
+
+								if k and hatchDisplayToCat[k] then
+									eggs[hatchDisplayToCat[k]] = true
+								end
+							end
+						end
+
+						hatchConfig.Eggs = eggs
+						hatch()
+					end,
+				}))
+			end
+
+			saeApi.Rift.Restart.Hatch = hatch
+		end
+
+		do
+			local equipCooldown = 5
+			local capCacheTime = 30
+			local equipToggle = nil
+			local flag3 = false
+			local equipGen = 0
+			local equippedUids = {}
+			local equipNextAt = 0
+			local flag4 = true
+			local cachedCapacity = nil
+			local capCachedAt = -math.huge
+
+			--!mv:omit
+			local function getEquipCapacity(saveData)
+				local equipBasesModule = safeRequire(function()
+					return ReplicatedStorage.Data.Bases
+				end)
+
+				if type(equipBasesModule) == "table" and type(equipBasesModule.GetAssetEquipCapacity) == "function" then
+					local ok, result = pcall(equipBasesModule.GetAssetEquipCapacity, saveData and tonumber(saveData.BaseUpgradeLevel) or 0)
+					if ok and tonumber(result) then
+						return math.floor(tonumber(result))
+					end
+				end
+
+				if cachedCapacity and os.clock() - capCachedAt < capCacheTime then
+					return cachedCapacity
+				end
+				local rfPenRosterAskWearLimit = networking:FindFirstChild("RF/PenRoster/AskWearLimit")
+
+				if rfPenRosterAskWearLimit and rfPenRosterAskWearLimit:IsA("RemoteFunction") then
+					local ok, result = pcall(rfPenRosterAskWearLimit.InvokeServer, rfPenRosterAskWearLimit)
+
+					if ok and tonumber(result) then
+						local capValue = math.floor(tonumber(result))
+						local now = os.clock()
+						cachedCapacity = capValue
+						capCachedAt = now
+						return cachedCapacity
+					end
+				end
+
+				local cachedCap = cachedCapacity
+				local capOut
+
+				if cachedCapacity then
+					capOut = cachedCap
+				else
+					capOut = 0
+				end
+
+				return capOut
+			end
+
+			--!mv:omit
+			local function equipEggIncome(equipIncomeEgg)
+				local directory = tbl.Assets and tbl.Assets.Directory
+				local flag5 = type(directory) == "table" and directory[tostring(equipIncomeEgg.Category)] or nil
+				local earnRate = type(flag5) == "table" and tonumber(flag5.EarningRate) or 0
+				local equipScale = tonumber(equipIncomeEgg.Scale) or 0
+				if earnRate <= 0 or equipScale <= 0 then
+					return 0
+				end
+				local equipBaseIncome = equipScale > 5 and (equipScale / 5) ^ 1.2 * 19.637875755794113 or equipScale ^ 1.85
+				local mutations = tbl.Mutations
+				local flag6 = type(mutations) == "table" and type(mutations.EarningsFor) == "function"
+				local equipMutationMult = 1
+
+				if flag6 then
+					local ok, result = pcall(mutations.EarningsFor, type(equipIncomeEgg.Mutations) == "table" and equipIncomeEgg.Mutations or {})
+					ok = ok and type(result) == "number"
+					local equipDefaultMult = 1
+
+					if ok then
+						equipMutationMult = result
+					else
+						equipMutationMult = equipDefaultMult
+					end
+				end
+
+				return earnRate * equipBaseIncome * equipMutationMult
+			end
+
+			--!mv:omit
+			local function collectInventory()
+				local save3 = tbl.Save
+				local result
+
+				if type(save3) == "table" and type(save3.Get) == "function" then
+					local ok
+					ok, result = pcall(save3.Get)
+					result = ok and type(result) == "table" and result or nil
+				end
+
+				if not result then
+					return nil
+				end
+				local invEquippedSet = {}
+				local invEquippedList = {}
+				local pairs = pairs
+				local equippedAssets = result.EquippedAssets or {}
+
+				for _, equippedAsset in pairs(equippedAssets) do
+					if type(equippedAsset) == "string" then
+						invEquippedSet[equippedAsset] = true
+						table.insert(invEquippedList, equippedAsset)
+					end
+				end
+
+				local invItems = {}
+				local invPairs = pairs
+				local inventory = result.Inventory or {}
+
+				for k, invEntry in invPairs(inventory) do
+					if type(invEntry) == "table" and invEntry.InFuse ~= true then
+						table.insert(invItems, { Uid = k, Income = equipEggIncome(invEntry), Equipped = invEquippedSet[k] == true })
+					end
+				end
+
+				table.sort(invItems, function(itemA, itemB)
+					if itemA.Income ~= itemB.Income then
+						return itemA.Income > itemB.Income
+					end
+					return tostring(itemA.Uid) < tostring(itemB.Uid)
+				end)
+
+				return invItems, invEquippedSet, #invEquippedList, result
+			end
+
+			--!mv:omit
+			local function selectEquipUids(equipItems, equipCapacity)
+				local equipUidList = {}
+				local flag5 = false
+
+				for i, equipItem in ipairs(equipItems) do
+					if not (equipCapacity < i) then
+						if not equipItem.Equipped then
+							table.insert(equipUidList, equipItem.Uid)
+
+							if not equippedUids[equipItem.Uid] then
+								flag5 = true
+							end
+						end
+
+						continue
+					end
+
+					break
+				end
+
+				return equipUidList, flag5
+			end
+
+			scheduler.Add(function()
+				if not saeApi.Toggle(equipToggle, false) then
+					return false
+				end
+				local invItemList, _, _, invSaveResult = collectInventory()
+
+				if invItemList then
+					local equipCapValue = getEquipCapacity(invSaveResult)
+					local equipUidsOut, equipChanged = selectEquipUids(invItemList, equipCapValue)
+
+					if (equipChanged or flag4) and not flag3 and os.clock() >= equipNextAt then
+						for _, equipUid in ipairs(equipUidsOut) do
+							equippedUids[equipUid] = true
+						end
+
+						flag4 = false
+						flag3 = true
+						equipNextAt = os.clock() + equipCooldown
+						local equipGenerationSnapshot = equipGen
+
+						task.spawn(function()
+							local rfHaulFetchWearBestStatus = networking:FindFirstChild("RF/Haul/FetchWearBestStatus")
+							local isRemoteFunction = rfHaulFetchWearBestStatus and rfHaulFetchWearBestStatus:IsA("RemoteFunction")
+							local flag5 = true
+
+							if isRemoteFunction then
+								local ok, result = pcall(rfHaulFetchWearBestStatus.InvokeServer, rfHaulFetchWearBestStatus)
+								flag5 = ok and result ~= false and result ~= nil
+							end
+
+							local rfHaulWearBest = networking:FindFirstChild("RF/Haul/WearBest")
+
+							if flag5 and equipGenerationSnapshot == equipGen and rfHaulWearBest and rfHaulWearBest:IsA("RemoteFunction") then
+								pcall(rfHaulWearBest.InvokeServer, rfHaulWearBest)
+							end
+
+							flag3 = false
+							scheduler.Wake()
+						end)
+					end
+				end
+
+				return false
+			end)
+
+			equipToggle = autoHatchEquipSection:CreateToggle({
+				Name = "Auto Equip Best",
+				Note = "Equip Best when a better pet appears",
+				Default = false,
+				Callback = function()
+					equipGen += 1
+					table.clear(equippedUids)
+					equipNextAt = 0
+					flag4 = true
+					scheduler.Wake()
+				end,
+			})
+
+			local save3 = tbl.Save
+
+			if type(save3) == "table" and type(save3.FieldSignal) == "function" then
+				for _, saveFieldName in ipairs({ "Inventory", "EquippedAssets" }) do
+					local ok, result = pcall(save3.FieldSignal, saveFieldName)
+
+					if ok and type(result) == "table" and type(result.Connect) == "function" then
+						local ok2, result2 = pcall(result.Connect, result, function()
+							flag4 = true
+							scheduler.Wake()
+						end)
+
+						if ok2 and result2 then
+							addCleanup(function()
+								pcall(function()
+									result2:Disconnect()
+								end)
+							end)
+						end
+					end
+				end
+			end
+		end
+
+		local equipRetryDelay = 3
+		local sellRuleOptions, maxRarityOptions, maxRarityValueByName, blacklistSpeciesOptions, speciesCategoryByName
+
+		do
+			local sellBatchSize = 50
+			sellRuleOptions = { "Rarity Only", "Value Only", "Rarity And Value", "Rarity Or Value" }
+
+			local assetItems = safeRequire(function()
+				return ReplicatedStorage.Shared.Util.AssetItems
+			end)
+
+			maxRarityOptions = {}
+			maxRarityValueByName = {}
+			blacklistSpeciesOptions = {}
+			speciesCategoryByName = {}
+			local directory = tbl.Assets and tbl.Assets.Directory
+			local rarityNameByNumber = {}
+			local speciesRecords = {}
+
+			if type(directory) == "table" then
+				for k, assetEntry in pairs(directory) do
+					local rarity = type(assetEntry) == "table" and assetEntry.Rarity or nil
+					local flag3 = type(rarity) == "table"
+
+					if flag3 then
+						flag3 = tonumber(rarity.RarityNumber or rarity.Rank)
+					end
+
+					flag3 = flag3 or nil
+
+					if flag3 then
+						local str3 = tostring(rarity.DisplayName or rarity._id or flag3)
+						rarityNameByNumber[flag3] = rarityNameByNumber[flag3] or str3
+
+						table.insert(speciesRecords, {
+							Category = tostring(k),
+							Name = tostring(assetEntry.DisplayName or k),
+							Rarity = flag3,
+							RarityName = str3,
+						})
+					end
+				end
+			end
+
+			local sortedRarityNumbers = {}
+
+			for k in pairs(rarityNameByNumber) do
+				table.insert(sortedRarityNumbers, k)
+			end
+
+			table.sort(sortedRarityNumbers)
+
+			for _, rarityNumber in ipairs(sortedRarityNumbers) do
+				local str3 = string.format("%d - %s", rarityNumber, rarityNameByNumber[rarityNumber])
+				table.insert(maxRarityOptions, str3)
+				maxRarityValueByName[str3] = rarityNumber
+			end
+
+			table.sort(speciesRecords, function(leftRecord, rightRecord)
+				if leftRecord.Rarity ~= rightRecord.Rarity then
+					return leftRecord.Rarity < rightRecord.Rarity
+				end
+				return leftRecord.Name < rightRecord.Name
+			end)
+
+			for _, speciesRecord in ipairs(speciesRecords) do
+				local str3 = string.format("%s [%s]", speciesRecord.Name, speciesRecord.RarityName)
+
+				if speciesCategoryByName[str3] then
+					str3 = string.format("%s [%s] (%s)", speciesRecord.Name, speciesRecord.RarityName, speciesRecord.Category)
+				end
+
+				table.insert(blacklistSpeciesOptions, str3)
+				speciesCategoryByName[str3] = speciesRecord.Category
+			end
+
+			--!mv:omit
+			local function rarityLabelFor(targetRarity)
+				for _, rarityLabel in ipairs(maxRarityOptions) do
+					if maxRarityValueByName[rarityLabel] == targetRarity then
+						return rarityLabel
+					end
+				end
+
+				return maxRarityOptions[1]
+			end
+
+			local autoSellPetToggle = nil
+			local autoSellEggToggle = nil
+			local petSellPreviewText = nil
+			local eggSellPreviewText = nil
+			local petSellRule = sellRuleOptions[1]
+			local petMaxRarity = 3
+			local petValueThreshold = 0
+			local flag3 = true
+			local petBlacklistSet = {}
+			local eggSellRule = sellRuleOptions[1]
+			local eggMaxRarity = 3
+			local eggValueThreshold = 0
+			local flag4 = true
+			local eggBlacklistSet = {}
+			local flag5 = false
+			local sellDispatchCooldownUntil = 0
+
+			--!mv:omit
+			local function formatMoney(formatAmount)
+				local scaledAmount = tonumber(formatAmount) or 0
+				local moneySuffixes = { "", "K", "M", "B", "T", "Qa", "Qi" }
+				local suffixIndex = 1
+
+				while math.abs(scaledAmount) >= 1000 and suffixIndex < #moneySuffixes do
+					scaledAmount /= 1000
+					suffixIndex += 1
+				end
+
+				return string.format(suffixIndex == 1 and "$%.0f%s" or "$%.2f%s", scaledAmount, moneySuffixes[suffixIndex])
+			end
+
+			--!mv:omit
+			local function buildNameSet(selectedNames, nameToCategory)
+				local nameSet = {}
+
+				if type(selectedNames) == "table" then
+					for k, entryValue in pairs(selectedNames) do
+						k = entryValue == true and type(k) == "string" and k or type(entryValue) == "string" and entryValue or nil
+
+						if k then
+							nameSet[nameToCategory and nameToCategory[k] or k] = true
+						end
+					end
+				end
+
+				return nameSet
+			end
+
+			--!mv:omit
+			local function rarityNumberFor(categoryName)
+				local directory2 = tbl.Assets and tbl.Assets.Directory
+				local flag6 = type(directory2) == "table" and directory2[tostring(categoryName)] or nil
+				local rarity = type(flag6) == "table" and flag6.Rarity or nil
+				local flag7 = type(rarity) == "table"
+
+				if flag7 then
+					flag7 = tonumber(rarity.RarityNumber or rarity.Rank)
+				end
+
+				return flag7 or math.huge
+			end
+
+			--!mv:omit
+			local function computeIncome(itemData)
+				local directory2 = tbl.Assets and tbl.Assets.Directory
+				local flag6 = type(directory2) == "table" and directory2[tostring(itemData.Category)] or nil
+				local earningRate = type(flag6) == "table" and tonumber(flag6.EarningRate) or 0
+				local scale = tonumber(itemData.Scale) or 0
+				if earningRate <= 0 or scale <= 0 then
+					return 0
+				end
+				local scaleFactor = scale > 5 and (scale / 5) ^ 1.2 * 19.637875755794113 or scale ^ 1.85
+				local mutations = tbl.Mutations
+				local flag7 = type(mutations) == "table" and type(mutations.EarningsFor) == "function"
+				local mutationMultiplier = 1
+
+				if flag7 then
+					local ok, result = pcall(mutations.EarningsFor, type(itemData.Mutations) == "table" and itemData.Mutations or {})
+
+					if ok and type(result) == "number" then
+						mutationMultiplier = result
+					end
+				end
+
+				return earningRate * scaleFactor * mutationMultiplier
+			end
+
+			--!mv:omit
+			local function isNonEmptyTable(container)
+				return type(container) == "table" and next(container) ~= nil
+			end
+
+			--!mv:omit
+			local function getSaveData()
+				local save3 = tbl.Save
+				if type(save3) ~= "table" or type(save3.Get) ~= "function" then
+					return nil
+				end
+				local ok, result = pcall(save3.Get)
+				return ok and type(result) == "table" and result or nil
+			end
+
+			--!mv:omit
+			local function collectPetSellMatches()
+				local saveData = getSaveData()
+				local matchedUids = {}
+				if not saveData then
+					return matchedUids, 0
+				end
+				local equippedUidSet = {}
+				local pairs = pairs
+				local equippedAssets = saveData.EquippedAssets or {}
+
+				for _, equippedAsset in pairs(equippedAssets) do
+					equippedUidSet[equippedAsset] = true
+				end
+
+				local pairsFn = pairs
+				local inventory = saveData.Inventory or {}
+				local totalValue = 0
+
+				for k, inventoryItem in pairsFn(inventory) do
+					local flag6 = type(inventoryItem) == "table" and inventoryItem.InFuse ~= true and inventoryItem.IsFavorite ~= true and not equippedUidSet[k] and not petBlacklistSet[tostring(inventoryItem.Category)]
+
+					if flag6 then
+						flag6 = not (flag3 and isNonEmptyTable(inventoryItem.Mutations))
+					end
+
+					if flag6 then
+						local itemIncome = computeIncome(inventoryItem)
+						local flag7 = rarityNumberFor(inventoryItem.Category) <= petMaxRarity
+						local flag8 = petValueThreshold > 0 and itemIncome < petValueThreshold
+
+						if petSellRule ~= sellRuleOptions[2] then
+							if petSellRule == sellRuleOptions[3] then
+								flag8 = flag7 and flag8
+							elseif petSellRule == sellRuleOptions[4] then
+								flag8 = flag7 or flag8
+							else
+								flag8 = flag7
+							end
+						end
+
+						if flag8 then
+							table.insert(matchedUids, k)
+							local flag9 = type(assetItems) == "table" and type(assetItems.SalePrice) == "function"
+							local flag10 = false
+							local result = nil
+
+							if flag9 then
+								flag10, result = pcall(assetItems.SalePrice, inventoryItem)
+							end
+
+							totalValue += flag10 and tonumber(result) or itemIncome * 100
+						end
+					end
+				end
+
+				return matchedUids, totalValue
+			end
+
+			--!mv:omit
+			local function collectEggSellMatches()
+				local eggMatchUids = {}
+				local eggState = tbl.EggState
+				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
+					return eggMatchUids, 0
+				end
+				local ok, result = pcall(eggState.ReadOwnerEggs, localPlayer.UserId)
+				if not ok or type(result) ~= "table" then
+					return eggMatchUids, 0
+				end
+				local character = localPlayer.Character
+				character = character and character:FindFirstChildWhichIsA("Tool")
+				character = character and character:GetAttribute("UID") or nil
+				local eggRecords = tbl.EggRecords
+				local eggIterator, eggIterState, eggIterControl = pairs(result)
+				local totalEggValue = 0
+
+				for k, eggRecord in eggIterator, eggIterState, eggIterControl do
+					local flag6 = type(eggRecord) == "table" and eggRecord.Placement == nil and k ~= character and not eggBlacklistSet[tostring(eggRecord.AssetCategory)]
+
+					if flag6 then
+						flag6 = not (flag4 and isNonEmptyTable(eggRecord.Mutations))
+					end
+
+					if flag6 then
+						local eggIncome = computeIncome({ Category = eggRecord.AssetCategory, Scale = eggRecord.AssetScale, Mutations = eggRecord.Mutations })
+						local flag7 = rarityNumberFor(eggRecord.AssetCategory) <= eggMaxRarity
+						local flag8 = eggValueThreshold > 0 and eggIncome < eggValueThreshold
+
+						if eggSellRule ~= sellRuleOptions[2] then
+							if eggSellRule == sellRuleOptions[3] then
+								flag8 = flag7 and flag8
+							elseif eggSellRule ~= sellRuleOptions[4] then
+								flag8 = flag7
+							else
+								flag8 = flag7 or flag8
+							end
+						end
+
+						if flag8 then
+							table.insert(eggMatchUids, k)
+
+							if type(eggRecords) == "table" and type(eggRecords.SellPrice) == "function" then
+								local ok2, result2 = pcall(eggRecords.SellPrice, eggRecord)
+								totalEggValue += ok2 and tonumber(result2) or 0
+							end
+						end
+					end
+				end
+
+				return eggMatchUids, totalEggValue
+			end
+
+			local function sendSellSelection(petUids, eggUids)
+				local rePetSatchelSellSelection = networking:FindFirstChild("RE/PetSatchel/SellSelection")
+				if not rePetSatchelSellSelection or not rePetSatchelSellSelection:IsA("RemoteEvent") then
+					return false
+				end
+				local maxCount = math.max(#petUids, #eggUids)
+				local batchStart = 1
+
+				while batchStart <= maxCount do
+					local assetBatch = {}
+					local eggBatch = {}
+
+					for i = batchStart, batchStart + sellBatchSize - 1 do
+						if petUids[i] then
+							table.insert(assetBatch, petUids[i])
+						end
+
+						if eggUids[i] then
+							table.insert(eggBatch, eggUids[i])
+						end
+					end
+
+					pcall(rePetSatchelSellSelection.FireServer, rePetSatchelSellSelection, { Eggs = eggBatch, Assets = assetBatch })
+					batchStart += sellBatchSize
+
+					if batchStart <= maxCount then
+						task.wait(0.3)
+					end
+				end
+
+				return true
+			end
+
+			local function dispatchSell(petUidList, eggUidList)
+				local flag6 = flag5
+
+				if not flag5 then
+					flag6 = #petUidList == 0 and #eggUidList == 0
+				end
+
+				if flag6 then
+					return
+				end
+				flag5 = true
+				sellDispatchCooldownUntil = os.clock() + equipRetryDelay
+
+				task.spawn(function()
+					pcall(sendSellSelection, petUidList, eggUidList)
+					flag5 = false
+					scheduler.Wake()
+				end)
+			end
+
+			scheduler.Add(function()
+				local autoSellPetEnabled = saeApi.Toggle(autoSellPetToggle, false)
+				local autoSellEggEnabled = saeApi.Toggle(autoSellEggToggle, false)
+				local matchedPetUids, matchedPetValue = collectPetSellMatches()
+				local matchedEggUids, matchedEggValue = collectEggSellMatches()
+
+				if petSellPreviewText and type(petSellPreviewText.Set) == "function" then
+					pcall(petSellPreviewText.Set, petSellPreviewText, string.format("Pet matches  -  %d pets for %s", #matchedPetUids, formatMoney(matchedPetValue)))
+				end
+
+				if eggSellPreviewText and type(eggSellPreviewText.Set) == "function" then
+					pcall(eggSellPreviewText.Set, eggSellPreviewText, string.format("Egg matches  -  %d eggs for %s", #matchedEggUids, formatMoney(matchedEggValue)))
+				end
+
+				local sellBusySnapshot = flag5
+				local flag6
+
+				if flag5 then
+					flag6 = sellBusySnapshot
+				else
+					flag6 = os.clock() < sellDispatchCooldownUntil
+				end
+
+				local flag7
+
+				if flag6 then
+					flag7 = flag6
+				else
+					flag7 = not (autoSellPetEnabled or autoSellEggEnabled)
+				end
+
+				if flag7 then
+					return false
+				end
+				dispatchSell(autoSellPetEnabled and matchedPetUids or {}, autoSellEggEnabled and matchedEggUids or {})
+				return false
+			end)
+
+			petSellPreviewText = autoSellSection:CreateText({ Name = "Pet Sell Preview", Text = "Pet matches  -  0 pets" })
+
+			autoSellPetToggle = autoSellSection:CreateToggle({
+				Name = "Auto Sell Pet",
+				Default = false,
+				Callback = function()
+					scheduler.Wake()
+				end,
+			})
+
+			autoSellSection:CreateButton({
+				Name = "Sell Pets Now",
+				ButtonText = "Sell",
+				ConfirmText = "Sold!",
+				SubOf = autoSellPetToggle,
+				Callback = function()
+					dispatchSell(collectPetSellMatches(), {})
+				end,
+			})
+
+			autoSellSection:CreateDropdown({
+				Name = "Sell Pet Rule",
+				Note = "Which checks must pass to sell",
+				Options = sellRuleOptions,
+				Default = sellRuleOptions[1],
+				SubOf = autoSellPetToggle,
+				Callback = function(selectedRule)
+					if table.find(sellRuleOptions, selectedRule) then
+						petSellRule = selectedRule
+						scheduler.Wake()
+					end
+				end,
+			})
+
+			autoSellSection:CreateDropdown({
+				Name = "Pet Max Rarity",
+				Note = "Sell pets at or below this rarity",
+				Options = maxRarityOptions,
+				Default = rarityLabelFor(3),
+				SubOf = autoSellPetToggle,
+				Callback = function(selectedRarityLabel)
+					petMaxRarity = maxRarityValueByName[selectedRarityLabel] or petMaxRarity
+					scheduler.Wake()
+				end,
+			})
+
+			local valueUnitConfig = {
+				["K/s"] = { Min = 0, Max = 1000, Mult = 1000 },
+				["M/s"] = { Min = 0, Max = 1000, Mult = 1000000 },
+				["B/s"] = { Min = 0, Max = 100, Mult = 1e9 },
+			}
+
+			--!mv:omit
+			local function createValueThreshold(widgetName, widgetNote, parentToggle, valueCallback)
+				local currentValue = 0
+				local str3 = "M/s"
+
+				--!mv:omit
+				local function applyThresholdValue(rawValue, unitLabel)
+					if rawValue ~= nil then
+						currentValue = math.max(0, math.floor(tonumber(rawValue) or currentValue))
+					end
+
+					if unitLabel ~= nil then
+						str3 = tostring(unitLabel)
+					end
+
+					valueCallback(currentValue * (valueUnitConfig[str3] or valueUnitConfig["M/s"]).Mult)
+					scheduler.Wake()
+				end
+
+				return (createValueSlider(autoSellSection, {
+					Name = widgetName == "Pet Value Threshold" and "Pet Sell Value" or widgetName == "Egg Value Threshold" and "Egg Sell Value" or widgetName,
+					Note = widgetNote,
+					SubOf = parentToggle,
+					Legacy = widgetName,
+					SectionName = "Auto Sell",
+					OnRaw = function(rawAmount)
+						applyThresholdValue(math.floor(rawAmount / 1000), "K/s")
+					end,
+				}))
+			end
+
+			createValueThreshold("Pet Value Threshold", "Sell pets worth less than this (0 = off)", autoSellPetToggle, function(thresholdValue)
+				petValueThreshold = thresholdValue
+			end)
+
+			local keepMutatedPetsToggle = nil
+
+			keepMutatedPetsToggle = autoSellSection:CreateToggle({
+				Name = "Keep Mutated Pets",
+				Note = "Never sell mutated pets",
+				Default = true,
+				SubOf = autoSellPetToggle,
+				Callback = function()
+					flag3 = saeApi.Toggle(keepMutatedPetsToggle, true)
+					scheduler.Wake()
+				end,
+			})
+
+			fixNoneLabel(autoSellSection:CreateMultiDropdown({
+				Name = "Blacklist Sell Pets",
+				Note = "These pets are never sold",
+				Options = blacklistSpeciesOptions,
+				Default = {},
+				SubOf = autoSellPetToggle,
+				Callback = function(selectedSpecies)
+					petBlacklistSet = buildNameSet(selectedSpecies, speciesCategoryByName)
+					scheduler.Wake()
+				end,
+			}))
+
+			eggSellPreviewText = autoSellSection:CreateText({ Name = "Egg Sell Preview", Text = "Egg matches  -  0 eggs" })
+
+			autoSellEggToggle = autoSellSection:CreateToggle({
+				Name = "Auto Sell Egg",
+				Note = "Sell bag eggs matching the rules below",
+				Default = false,
+				Callback = function()
+					scheduler.Wake()
+				end,
+			})
+
+			autoSellSection:CreateButton({
+				Name = "Sell Eggs Now",
+				Note = "Sell matching eggs once",
+				ButtonText = "Sell",
+				ConfirmText = "Sold!",
+				SubOf = autoSellEggToggle,
+				Callback = function()
+					local eggMatches = collectEggSellMatches()
+					dispatchSell({}, eggMatches)
+				end,
+			})
+
+			autoSellSection:CreateDropdown({
+				Name = "Sell Egg Rule",
+				Note = "Which checks must pass to sell",
+				Options = sellRuleOptions,
+				Default = sellRuleOptions[1],
+				SubOf = autoSellEggToggle,
+				Callback = function(selectedEggRule)
+					if table.find(sellRuleOptions, selectedEggRule) then
+						eggSellRule = selectedEggRule
+						scheduler.Wake()
+					end
+				end,
+			})
+
+			autoSellSection:CreateDropdown({
+				Name = "Egg Max Rarity",
+				Note = "Sell eggs at or below this rarity",
+				Options = maxRarityOptions,
+				Default = rarityLabelFor(3),
+				SubOf = autoSellEggToggle,
+				Callback = function(selectedEggRarityLabel)
+					eggMaxRarity = maxRarityValueByName[selectedEggRarityLabel] or eggMaxRarity
+					scheduler.Wake()
+				end,
+			})
+
+			createValueThreshold("Egg Value Threshold", "Sell eggs worth less than this (0 = off)", autoSellEggToggle, function(eggThresholdValue)
+				eggValueThreshold = eggThresholdValue
+			end)
+
+			local keepMutatedEggsToggle = nil
+
+			keepMutatedEggsToggle = autoSellSection:CreateToggle({
+				Name = "Keep Mutated Eggs",
+				Note = "Never sell mutated eggs",
+				Default = true,
+				SubOf = autoSellEggToggle,
+				Callback = function()
+					flag4 = saeApi.Toggle(keepMutatedEggsToggle, true)
+					scheduler.Wake()
+				end,
+			})
+
+			fixNoneLabel(autoSellSection:CreateMultiDropdown({
+				Name = "Blacklist Sell Eggs",
+				Note = "These eggs are never sold",
+				Options = blacklistSpeciesOptions,
+				Default = {},
+				SubOf = autoSellEggToggle,
+				Callback = function(selectedEggSpecies)
+					eggBlacklistSet = buildNameSet(selectedEggSpecies, speciesCategoryByName)
+					scheduler.Wake()
+				end,
+			}))
+		end
+
+		local save3 = tbl.Save
+
+		if type(save3) == "table" and type(save3.FieldSignal) == "function" then
+			for _, watchedField in ipairs({ "Inventory", "EggInventory", "EquippedAssets" }) do
+				local ok, result = pcall(save3.FieldSignal, watchedField)
+
+				if ok and type(result) == "table" and type(result.Connect) == "function" then
+					local ok2, result2 = pcall(result.Connect, result, function()
+						scheduler.Wake()
+					end)
+
+					if ok2 and result2 then
+						addCleanup(function()
+							pcall(function()
+								result2:Disconnect()
+							end)
+						end)
+					end
+				end
+			end
+		end
+
+		local fuseLoopInterval = 2
+		local fuseRetryDelay = 3
+		local loadPetBackoff = 20
+		local fusePriorityOptions = { "Lowest Rarity First", "Highest Rarity First", "Most Copies First", "Lowest Value First" }
+		local fusePetSourceOptions = { "Lowest To Highest", "Highest To Lowest" }
+		local fuseRarityOptions = {}
+		local fuseRarityValueByName = {}
+		local fuseSpeciesOptions = {}
+		local fuseSpeciesCategoryByName = {}
+
+		do
+			local directory = tbl.Assets and tbl.Assets.Directory
+			local fuseRarityNameByNumber = {}
+			local fuseSpeciesRecords = {}
+
+			if type(directory) == "table" then
+				for k, fuseAssetEntry in pairs(directory) do
+					local rarity = type(fuseAssetEntry) == "table" and fuseAssetEntry.Rarity or nil
+					local flag3 = type(rarity) == "table"
+
+					if flag3 then
+						flag3 = tonumber(rarity.RarityNumber or rarity.Rank)
+					end
+
+					local entryRarity = flag3 or nil
+
+					if entryRarity then
+						local rarityName = tostring(rarity.DisplayName or rarity._id or entryRarity)
+						fuseRarityNameByNumber[entryRarity] = fuseRarityNameByNumber[entryRarity] or rarityName
+						local insert = table.insert
+						local fuseSpeciesEntry = { Category = tostring(k) }
+						local tostring = tostring
+						k = fuseAssetEntry.DisplayName or k
+						fuseSpeciesEntry.Name = tostring(k)
+						fuseSpeciesEntry.Rarity = entryRarity
+						fuseSpeciesEntry.RarityName = rarityName
+						insert(fuseSpeciesRecords, fuseSpeciesEntry)
+					end
+				end
+			end
+
+			local fuseSortedRarities = {}
+
+			for k in pairs(fuseRarityNameByNumber) do
+				table.insert(fuseSortedRarities, k)
+			end
+
+			table.sort(fuseSortedRarities)
+
+			for _, fuseRarityNumber in ipairs(fuseSortedRarities) do
+				local str3 = string.format("%d - %s", fuseRarityNumber, fuseRarityNameByNumber[fuseRarityNumber])
+				table.insert(fuseRarityOptions, str3)
+				fuseRarityValueByName[str3] = fuseRarityNumber
+			end
+
+			table.sort(fuseSpeciesRecords, function(leftSpecies, rightSpecies)
+				if leftSpecies.Rarity ~= rightSpecies.Rarity then
+					return leftSpecies.Rarity < rightSpecies.Rarity
+				end
+				return leftSpecies.Name < rightSpecies.Name
+			end)
+
+			for _, fuseSpeciesRecord in ipairs(fuseSpeciesRecords) do
+				local str3 = string.format("%s [%s]", fuseSpeciesRecord.Name, fuseSpeciesRecord.RarityName)
+
+				if fuseSpeciesCategoryByName[str3] then
+					str3 = string.format("%s [%s] (%s)", fuseSpeciesRecord.Name, fuseSpeciesRecord.RarityName, fuseSpeciesRecord.Category)
+				end
+
+				table.insert(fuseSpeciesOptions, str3)
+				fuseSpeciesCategoryByName[str3] = fuseSpeciesRecord.Category
+			end
+		end
+
+		do
+			--!mv:omit
+			local function fuseRarityLabelFor(fuseTargetRarity)
+				for _, fuseRarityLabel in ipairs(fuseRarityOptions) do
+					if fuseRarityValueByName[fuseRarityLabel] == fuseTargetRarity then
+						return fuseRarityLabel
+					end
+				end
+
+				return fuseRarityOptions[#fuseRarityOptions]
+			end
+
+			local autoFuseToggle = nil
+			local fusePreviewText = nil
+			local fusePriorityMode = fusePriorityOptions[1]
+			local fusePetSource = fusePetSourceOptions[1]
+			local fuseMaxRarity = 6
+			local fuseSpeciesFilter = {}
+			local flag3 = true
+			local flag4 = true
+			local flag5 = false
+			local fuseGeneration = 0
+			local fuseCooldownUntil = 0
+			local finishAidCooldownUntil = 0
+			local loadFailureTimes = {}
+
+			--!mv:omit
+			local function callRemoteFunction(remoteName, remoteArg)
+				local remoteInstance = networking:FindFirstChild(remoteName)
+				if not remoteInstance or not remoteInstance:IsA("RemoteFunction") then
+					return false, nil
+				end
+
+				if remoteArg == nil then
+					return pcall(remoteInstance.InvokeServer, remoteInstance)
+				end
+				return pcall(remoteInstance.InvokeServer, remoteInstance, remoteArg)
+			end
+
+			--!mv:omit
+			local function getFuseSaveData()
+				local save4 = tbl.Save
+				if type(save4) ~= "table" or type(save4.Get) ~= "function" then
+					return nil
+				end
+				local ok, result = pcall(save4.Get)
+				return ok and type(result) == "table" and result or nil
+			end
+
+			--!mv:omit
+			local function getAssetEntry(assetCategory)
+				local directory = tbl.Assets and tbl.Assets.Directory
+				return type(directory) == "table" and directory[tostring(assetCategory)] or nil
+			end
+
+			--!mv:omit
+			local function getAssetRarity(rarityCategory)
+				local assetEntry2 = getAssetEntry(rarityCategory)
+				local rarity = type(assetEntry2) == "table" and assetEntry2.Rarity or nil
+				local flag6 = type(rarity) == "table"
+
+				if flag6 then
+					flag6 = tonumber(rarity.RarityNumber or rarity.Rank)
+				end
+
+				return flag6 or math.huge
+			end
+
+			--!mv:omit
+			local function getAssetDisplayName(displayCategory)
+				local namedAssetEntry = getAssetEntry(displayCategory)
+				return tostring(type(namedAssetEntry) == "table" and namedAssetEntry.DisplayName or displayCategory)
+			end
+
+			--!mv:omit
+			local function computeFuseIncome(fuseItem)
+				local fuseAssetEntry2 = getAssetEntry(fuseItem.Category)
+				local fuseEarningRate = type(fuseAssetEntry2) == "table" and tonumber(fuseAssetEntry2.EarningRate) or 0
+				local fuseScale = tonumber(fuseItem.Scale) or 0
+				if fuseEarningRate <= 0 or fuseScale <= 0 then
+					return 0
+				end
+				local fuseScaleFactor = fuseScale > 5 and (fuseScale / 5) ^ 1.2 * 19.637875755794113 or fuseScale ^ 1.85
+				local mutations = tbl.Mutations
+				local flag6 = type(mutations) == "table" and type(mutations.EarningsFor) == "function"
+				local fuseMutationMultiplier = 1
+
+				if flag6 then
+					local ok
+					ok, fuseMutationMultiplier = pcall(mutations.EarningsFor, type(fuseItem.Mutations) == "table" and fuseItem.Mutations or {})
+					local flag7 = ok and type(fuseMutationMultiplier) == "number"
+					local defaultMutationMultiplier = 1
+
+					if not flag7 then
+						fuseMutationMultiplier = defaultMutationMultiplier
+					end
+				end
+
+				return fuseEarningRate * fuseScaleFactor * fuseMutationMultiplier
+			end
+
+			--!mv:omit
+			local function hasEntries(candidateTable)
+				return type(candidateTable) == "table" and next(candidateTable) ~= nil
+			end
+
+			--!mv:omit
+			local function formatFuseMoney(fuseRawAmount)
+				local fuseScaledAmount = tonumber(fuseRawAmount) or 0
+				local fuseMoneySuffixes = { "", "K", "M", "B", "T", "Qa", "Qi" }
+				local fuseSuffixIndex = 1
+
+				while math.abs(fuseScaledAmount) >= 1000 and fuseSuffixIndex < #fuseMoneySuffixes do
+					fuseScaledAmount /= 1000
+					fuseSuffixIndex += 1
+				end
+
+				return string.format(fuseSuffixIndex == 1 and "$%.0f%s" or "$%.2f%s", fuseScaledAmount, fuseMoneySuffixes[fuseSuffixIndex])
+			end
+
+			--!mv:omit
+			local function fusePriceFor(fuseItems)
+				local fuseKernel = tbl.FuseKernel
+				if type(fuseKernel) ~= "table" or type(fuseKernel.PriceFor) ~= "function" then
+					return nil
+				end
+				local ok, result = pcall(fuseKernel.PriceFor, fuseItems)
+				return ok and tonumber(result) or nil
+			end
+
+			--!mv:omit
+			local function canFusePet(petUid, petItem, equippedSet)
+				local flag6 = type(petItem) == "table" and petItem.IsFavorite ~= true and not equippedSet[petUid] and getAssetRarity(petItem.Category) <= fuseMaxRarity and (next(fuseSpeciesFilter) == nil or fuseSpeciesFilter[tostring(petItem.Category)] == true)
+				local flag7
+
+				if flag6 then
+					flag7 = not (flag3 and hasEntries(petItem.Mutations))
+				else
+					flag7 = flag6
+				end
+
+				if flag7 then
+					flag7 = (loadFailureTimes[petUid] or 0) <= os.clock()
+				end
+
+				return flag7
+			end
+
+			--!mv:omit
+			local function planFuse(fuseSave)
+				local inventory = type(fuseSave.Inventory) == "table" and fuseSave.Inventory or {}
+				local fuseEquippedSet = {}
+				local pairs = pairs
+				local equippedAssets = fuseSave.EquippedAssets or {}
+
+				for _, equippedAsset in pairs(equippedAssets) do
+					fuseEquippedSet[equippedAsset] = true
+				end
+
+				local fusionSlotUids = {}
+				local fusionSlotSet = {}
+
+				for i = 1, 3 do
+					local flag6 = type(fuseSave.FusionSlots) == "table" and fuseSave.FusionSlots[i] or nil
+
+					if flag6 ~= nil and type(inventory[flag6]) == "table" then
+						table.insert(fusionSlotUids, flag6)
+						fusionSlotSet[flag6] = true
+					end
+				end
+
+				local candidatesByCategory = {}
+
+				for k, fuseInventoryItem in pairs(inventory) do
+					if not fusionSlotSet[k] and type(fuseInventoryItem) == "table" and fuseInventoryItem.InFuse ~= true and canFusePet(k, fuseInventoryItem, fuseEquippedSet) then
+						local str3 = tostring(fuseInventoryItem.Category)
+						candidatesByCategory[str3] = candidatesByCategory[str3] or {}
+						table.insert(candidatesByCategory[str3], { Uid = k, Item = fuseInventoryItem, Income = computeFuseIncome(fuseInventoryItem) })
+					end
+				end
+
+				--!mv:omit
+				local function sortFuseCandidates(candidateList)
+					table.sort(candidateList, function(leftCandidate, rightCandidate)
+						if leftCandidate.Income ~= rightCandidate.Income then
+							if fusePetSource == fusePetSourceOptions[2] then
+								return leftCandidate.Income > rightCandidate.Income
+							end
+							return leftCandidate.Income < rightCandidate.Income
+						end
+
+						return tostring(leftCandidate.Uid) < tostring(rightCandidate.Uid)
+					end)
+				end
+
+				if #fusionSlotUids > 0 then
+					local str3 = tostring(inventory[fusionSlotUids[1]].Category)
+					local flag6 = true
+
+					for _, slotUid in ipairs(fusionSlotUids) do
+						local slotItem = inventory[slotUid]
+
+						if tostring(slotItem.Category) ~= str3 or not canFusePet(slotUid, slotItem, fuseEquippedSet) then
+							flag6 = false
+						end
+					end
+
+					local categoryCandidates = candidatesByCategory[str3] or {}
+
+					if flag6 and #fusionSlotUids + #categoryCandidates >= 3 then
+						sortFuseCandidates(categoryCandidates)
+						local fusePlan = { Category = str3, Load = {}, Items = {} }
+
+						for _, planSlotUid in ipairs(fusionSlotUids) do
+							table.insert(fusePlan.Items, inventory[planSlotUid])
+						end
+
+						for i = 1, 3 - #fusionSlotUids do
+							table.insert(fusePlan.Load, categoryCandidates[i].Uid)
+							table.insert(fusePlan.Items, categoryCandidates[i].Item)
+						end
+
+						return fusePlan
+					end
+
+					if flag4 then
+						return { Category = str3, Eject = fusionSlotUids }
+					end
+					return nil, "Machine holds pets that cannot finish a fuse"
+				end
+
+				local bestScore = nil
+				local bestCategory = nil
+
+				for k, candidateGroup in pairs(candidatesByCategory) do
+					if #candidateGroup >= 3 then
+						local groupRarity = getAssetRarity(k)
+						local groupIncomeSum = 0
+
+						for _, candidateEntry in ipairs(candidateGroup) do
+							groupIncomeSum += candidateEntry.Income
+						end
+
+						local scoreArray
+
+						if fusePriorityMode == fusePriorityOptions[2] then
+							scoreArray = { -groupRarity, -#candidateGroup }
+						elseif fusePriorityMode == fusePriorityOptions[3] then
+							scoreArray = { -#candidateGroup, groupRarity }
+						elseif fusePriorityMode == fusePriorityOptions[4] then
+							scoreArray = { groupIncomeSum / #candidateGroup, groupRarity }
+						else
+							scoreArray = { groupRarity, -#candidateGroup }
+						end
+
+						local flag6 = bestScore == nil or scoreArray[1] < bestScore[1]
+						local flag7
+
+						if flag6 then
+							flag7 = flag6
+						else
+							local flag8 = scoreArray[1] == bestScore[1]
+
+							if flag8 then
+								local flag9 = scoreArray[2] < bestScore[2]
+
+								if flag9 then
+									flag7 = flag9
+								else
+									flag7 = scoreArray[2] == bestScore[2] and k < bestCategory
+								end
+							else
+								flag7 = flag8
+							end
+						end
+
+						if flag7 then
+							bestScore = scoreArray
+							bestCategory = k
+						end
+					end
+				end
+
+				if not bestCategory then
+					return nil, "No three matching pets"
+				end
+				local chosenGroup = candidatesByCategory[bestCategory]
+				sortFuseCandidates(chosenGroup)
+				local chosenPlan = { Category = bestCategory, Load = {}, Items = {} }
+
+				for i = 1, 3 do
+					table.insert(chosenPlan.Load, chosenGroup[i].Uid)
+					table.insert(chosenPlan.Items, chosenGroup[i].Item)
+				end
+
+				return chosenPlan
+			end
+
+			--!mv:omit
+			local function runFuseStep(fuseRunGeneration)
+				local fuseRunSave = getFuseSaveData()
+				if not fuseRunSave then
+					return
+				end
+
+				if fuseRunSave.FusionLocked == true then
+					if type(fuseRunSave.FusionEggReward) == "table" and os.clock() >= finishAidCooldownUntil then
+						finishAidCooldownUntil = os.clock() + fuseRetryDelay
+						callRemoteFunction("RF/Fusery/Finishaide")
+					end
+
+					return
+				end
+
+				local activePlan = planFuse(fuseRunSave)
+				if not activePlan then
+					return
+				end
+
+				if activePlan.Eject then
+					for _, ejectUid in ipairs(activePlan.Eject) do
+						if fuseRunGeneration ~= fuseGeneration then
+							return
+						end
+						callRemoteFunction("RF/Fusery/EjectPet", ejectUid)
+						task.wait(0.35)
+					end
+
+					return
+				end
+
+				local requiredPrice = fusePriceFor(activePlan.Items)
+				local num = tonumber(fuseRunSave.Money)
+				if requiredPrice and num and num < requiredPrice then
+					return
+				end
+
+				for _, loadUid in ipairs(activePlan.Load) do
+					if fuseRunGeneration ~= fuseGeneration then
+						return
+					end
+					local LoadPet, loadSuccess = callRemoteFunction("RF/Fusery/LoadPet", loadUid)
+					if not LoadPet or loadSuccess == false then
+						loadFailureTimes[loadUid] = os.clock() + loadPetBackoff
+						return
+					end
+					task.wait(0.35)
+				end
+
+				if fuseRunGeneration ~= fuseGeneration then
+					return
+				end
+				local BeginFuse, beginFuseSuccess = callRemoteFunction("RF/Fusery/BeginFuse")
+
+				if BeginFuse and beginFuseSuccess ~= false then
+					finishAidCooldownUntil = os.clock() + fuseRetryDelay
+				end
+			end
+
+			--!mv:omit
+			local function describeFuseStatus(statusSave)
+				if not statusSave then
+					return "Fuse status unknown"
+				end
+
+				if statusSave.FusionLocked == true then
+					return "Machine is fusing, waiting for the egg"
+				end
+				local statusPlan, planReason = planFuse(statusSave)
+				if not statusPlan then
+					return planReason or "No three matching pets"
+				end
+
+				if statusPlan.Eject then
+					return string.format("Would eject %d %s that cannot finish a fuse", #statusPlan.Eject, getAssetDisplayName(statusPlan.Category))
+				end
+				local statusPrice = fusePriceFor(statusPlan.Items)
+				local num = tonumber(statusSave.Money)
+				local str3 = statusPrice and num and num < statusPrice and "  (not enough money)" or ""
+				return string.format("Next fuse  -  3 %s for %s%s", getAssetDisplayName(statusPlan.Category), statusPrice and formatFuseMoney(statusPrice) or "?", str3)
+			end
+
+			scheduler.Add(function()
+				local previewSave = getFuseSaveData()
+
+				if fusePreviewText and type(fusePreviewText.Set) == "function" then
+					pcall(fusePreviewText.Set, fusePreviewText, describeFuseStatus(previewSave))
+				end
+
+				if not saeApi.Toggle(autoFuseToggle, false) or flag5 or os.clock() < fuseCooldownUntil then
+					return false
+				end
+				flag5 = true
+				fuseCooldownUntil = os.clock() + fuseLoopInterval
+				local fuseGenerationSnapshot = fuseGeneration
+
+				task.spawn(function()
+					pcall(runFuseStep, fuseGenerationSnapshot)
+					flag5 = false
+					scheduler.Wake()
+				end)
+
+				return false
+			end)
+
+			fusePreviewText = autoFuseSection:CreateText({ Name = "Fuse Preview", Text = "Fuse status unknown" })
+
+			autoFuseToggle = autoFuseSection:CreateToggle({
+				Name = "Auto Fuse Machine",
+				Note = "Fuse 3 same pets into an egg, nonstop",
+				Default = false,
+				Callback = function()
+					fuseGeneration += 1
+					table.clear(loadFailureTimes)
+					fuseCooldownUntil = 0
+					scheduler.Wake()
+				end,
+			})
+
+			autoFuseSection:CreateDropdown({
+				Name = "Fuse Priority Mode",
+				Options = fusePriorityOptions,
+				Default = fusePriorityOptions[1],
+				SubOf = autoFuseToggle,
+				Callback = function(selectedFusePriority)
+					if table.find(fusePriorityOptions, selectedFusePriority) then
+						fusePriorityMode = selectedFusePriority
+						scheduler.Wake()
+					end
+				end,
+			})
+
+			autoFuseSection:CreateDropdown({
+				Name = "Pets To Use",
+				Options = fusePetSourceOptions,
+				Default = fusePetSourceOptions[1],
+				SubOf = autoFuseToggle,
+				Callback = function(selectedPetSource)
+					if table.find(fusePetSourceOptions, selectedPetSource) then
+						fusePetSource = selectedPetSource
+						scheduler.Wake()
+					end
+				end,
+			})
+
+			autoFuseSection:CreateDropdown({
+				Name = "Max Rarity to Fuse",
+				Options = fuseRarityOptions,
+				Default = fuseRarityLabelFor(6),
+				SubOf = autoFuseToggle,
+				Callback = function(selectedFuseRarity)
+					fuseMaxRarity = fuseRarityValueByName[selectedFuseRarity] or fuseMaxRarity
+					scheduler.Wake()
+				end,
+			})
+
+			fixNoneLabel(autoFuseSection:CreateMultiDropdown({
+				Name = "Specific Species to Fuse",
+				Note = "Only fuse these species (empty = all)",
+				Options = fuseSpeciesOptions,
+				Default = {},
+				SubOf = autoFuseToggle,
+				Callback = function(selectedFuseSpecies)
+					local speciesFilterSet = {}
+
+					if type(selectedFuseSpecies) == "table" then
+						for k, speciesEntryValue in pairs(selectedFuseSpecies) do
+							k = speciesEntryValue == true and type(k) == "string" and k
+
+							if k then
+								speciesEntryValue = k
+							else
+								speciesEntryValue = type(speciesEntryValue) == "string" and speciesEntryValue
+							end
+
+							speciesEntryValue = speciesEntryValue or nil
+
+							if speciesEntryValue and fuseSpeciesCategoryByName[speciesEntryValue] then
+								speciesFilterSet[fuseSpeciesCategoryByName[speciesEntryValue]] = true
+							end
+						end
+					end
+
+					fuseSpeciesFilter = speciesFilterSet
+					scheduler.Wake()
+				end,
+			}))
+
+			local skipMutatedPetsToggle = nil
+
+			skipMutatedPetsToggle = autoFuseSection:CreateToggle({
+				Name = "Skip Mutated Pets",
+				Default = true,
+				SubOf = autoFuseToggle,
+				Callback = function()
+					flag3 = saeApi.Toggle(skipMutatedPetsToggle, true)
+					scheduler.Wake()
+				end,
+			})
+
+			local ejectIncompleteSlotsToggle = nil
+
+			ejectIncompleteSlotsToggle = autoFuseSection:CreateToggle({
+				Name = "Eject Incomplete Slots",
+				Note = "Take out pets that can't make a set",
+				Default = true,
+				SubOf = autoFuseToggle,
+				Callback = function()
+					flag4 = saeApi.Toggle(ejectIncompleteSlotsToggle, true)
+					scheduler.Wake()
+				end,
+			})
+		end
+
+		local save4 = tbl.Save
+
+		if type(save4) == "table" and type(save4.FieldSignal) == "function" then
+			for _, fuseWatchedField in ipairs({
+				"Inventory",
+				"EquippedAssets",
+				"FusionSlots",
+				"FusionLocked",
+				"FusionEggReward",
+				"Money",
+			}) do
+				local ok, result = pcall(save4.FieldSignal, fuseWatchedField)
+
+				if ok and type(result) == "table" and type(result.Connect) == "function" then
+					local ok2, result2 = pcall(result.Connect, result, function()
+						if fuseWatchedField == "Money" then
+							local nowWake = os.clock()
+							if nowWake - (saeApi.LastFuseMoneyWake or 0) < 1.5 then return end
+							saeApi.LastFuseMoneyWake = nowWake
+						end
+						scheduler.Wake()
+					end)
+
+					if ok2 and result2 then
+						addCleanup(function()
+							pcall(function()
+								result2:Disconnect()
+							end)
+						end)
+					end
+				end
+			end
+		end
+	end
+
+	do
+		local n = 2
+		local favoriteWriteLimit = 25
+		local favoriteCooldown = 4
+		local favoriteRuleOptions = { "Match Any", "Match All" }
+		local defaultMutations = { "Golden", "Silver", "Rainbow", "Boss", "Monstrous", "Sakura", "GreatBloom" }
+		local str = "Any Mutation"
+		local favoriteRarityOptions = { "Off" }
+		local favoriteRarityValueByName = {}
+		local favoriteSpeciesOptions = {}
+		local favoriteSpeciesCategoryByName = {}
+		local favoriteMutationOptions = { "Any Mutation" }
+		local favoriteMutationIdByName = {}
+		local directory = tbl.Assets and tbl.Assets.Directory
+		local favoriteRarityNameByNumber = {}
+		local favoriteSpeciesRecords = {}
+
+		if type(directory) == "table" then
+			for k, favAssetEntry in pairs(directory) do
+				local rarity = type(favAssetEntry) == "table" and favAssetEntry.Rarity or nil
+				local flag = type(rarity) == "table"
+
+				if flag then
+					flag = tonumber(rarity.RarityNumber or rarity.Rank)
+				end
+
+				local favEntryRarity = flag or nil
+
+				if favEntryRarity then
+					local rarityName = tostring(rarity.DisplayName or rarity._id or favEntryRarity)
+					favoriteRarityNameByNumber[favEntryRarity] = favoriteRarityNameByNumber[favEntryRarity] or rarityName
+					local insert = table.insert
+					local favSpeciesRecord = { Category = tostring(k) }
+					local tostring = tostring
+					k = favAssetEntry.DisplayName or k
+					favSpeciesRecord.Name = tostring(k)
+					favSpeciesRecord.Rarity = favEntryRarity
+					favSpeciesRecord.RarityName = rarityName
+					insert(favoriteSpeciesRecords, favSpeciesRecord)
+				end
+			end
+		end
+
+		local favSortedRarities = {}
+
+		for k in pairs(favoriteRarityNameByNumber) do
+			table.insert(favSortedRarities, k)
+		end
+
+		table.sort(favSortedRarities)
+
+		for _, favRarityNumber in ipairs(favSortedRarities) do
+			local str2 = string.format("%d - %s", favRarityNumber, favoriteRarityNameByNumber[favRarityNumber])
+			table.insert(favoriteRarityOptions, str2)
+			favoriteRarityValueByName[str2] = favRarityNumber
+		end
+
+		table.sort(favoriteSpeciesRecords, function(leftFavSpecies, rightFavSpecies)
+			if leftFavSpecies.Rarity ~= rightFavSpecies.Rarity then
+				return leftFavSpecies.Rarity < rightFavSpecies.Rarity
+			end
+			return leftFavSpecies.Name < rightFavSpecies.Name
+		end)
+
+		for _, favSpeciesRecord2 in ipairs(favoriteSpeciesRecords) do
+			local str2 = string.format("%s [%s]", favSpeciesRecord2.Name, favSpeciesRecord2.RarityName)
+
+			if favoriteSpeciesCategoryByName[str2] then
+				str2 = string.format("%s [%s] (%s)", favSpeciesRecord2.Name, favSpeciesRecord2.RarityName, favSpeciesRecord2.Category)
+			end
+
+			table.insert(favoriteSpeciesOptions, str2)
+			favoriteSpeciesCategoryByName[str2] = favSpeciesRecord2.Category
+		end
+
+		local mutationIdList = {}
+		local mutations = tbl.Mutations
+
+		if type(mutations) == "table" and type(mutations.IdSet) == "table" then
+			for k in pairs(mutations.IdSet) do
+				table.insert(mutationIdList, tostring(k))
+			end
+		end
+
+		if #mutationIdList == 0 then
+			mutationIdList = table.clone(defaultMutations)
+		end
+
+		table.sort(mutationIdList, function(leftMutation, rightMutation)
+			return mutationLabel(leftMutation) < mutationLabel(rightMutation)
+		end)
+
+		for _, mutationId in ipairs(mutationIdList) do
+			local mutationDisplayName = mutationLabel(mutationId)
+			table.insert(favoriteMutationOptions, mutationDisplayName)
+			favoriteMutationIdByName[mutationDisplayName] = mutationId
+		end
+
+		local autoFavoritePetToggle = nil
+		local autoFavoriteEquippedToggle = nil
+		local autoUnfavoriteEquippedToggle = nil
+		local favoritePreviewText = nil
+		local favoriteRuleMode = favoriteRuleOptions[2]
+		local favoriteMinRarity = nil
+		local flag = false
+		local favoriteMutationSet = {}
+		local favoriteMinValue = 0
+		local alwaysFavoriteSpeciesSet = {}
+		local flag2 = false
+		local favoriteWriteCooldownUntil = 0
+		local favoriteUidCooldowns = {}
+
+		--!mv:omit
+		local function getFavoriteSaveData()
+			local save = tbl.Save
+			if type(save) ~= "table" or type(save.Get) ~= "function" then
+				return nil
+			end
+			local ok, result = pcall(save.Get)
+			return ok and type(result) == "table" and result or nil
+		end
+
+		--!mv:omit
+		local function getFavoriteAssetEntry(favCategory)
+			local directory2 = tbl.Assets and tbl.Assets.Directory
+			return type(directory2) == "table" and directory2[tostring(favCategory)] or nil
+		end
+
+		--!mv:omit
+		local function getFavoriteRarity(favRarityCategory)
+			local favAssetEntry2 = getFavoriteAssetEntry(favRarityCategory)
+			local rarity = type(favAssetEntry2) == "table" and favAssetEntry2.Rarity or nil
+			local flag3 = type(rarity) == "table"
+
+			if flag3 then
+				flag3 = tonumber(rarity.RarityNumber or rarity.Rank)
+			end
+
+			return flag3 or 0
+		end
+
+		--!mv:omit
+		local function computeFavoriteIncome(favItem)
+			local favAssetEntry3 = getFavoriteAssetEntry(favItem.Category)
+			local favEarningRate = type(favAssetEntry3) == "table" and tonumber(favAssetEntry3.EarningRate) or 0
+			local favScale = tonumber(favItem.Scale) or 0
+			if favEarningRate <= 0 or favScale <= 0 then
+				return 0
+			end
+			local favScaleFactor = favScale > 5 and (favScale / 5) ^ 1.2 * 19.637875755794113 or favScale ^ 1.85
+			local mutations2 = tbl.Mutations
+			local flag3 = type(mutations2) == "table" and type(mutations2.EarningsFor) == "function"
+			local favMutationMultiplier = 1
+
+			if flag3 then
+				local ok
+				ok, favMutationMultiplier = pcall(mutations2.EarningsFor, type(favItem.Mutations) == "table" and favItem.Mutations or {})
+				ok = ok and type(favMutationMultiplier) == "number"
+				local favDefaultMultiplier = 1
+
+				if not ok then
+					favMutationMultiplier = favDefaultMultiplier
+				end
+			end
+
+			return favEarningRate * favScaleFactor * favMutationMultiplier
+		end
+
+		--!mv:omit
+		local function buildMutationSet(mutationItem)
+			local mutationSet = {}
+
+			if type(mutationItem.Mutations) == "table" then
+				for k, mutation in pairs(mutationItem.Mutations) do
+					if type(mutation) == "string" then
+						mutationSet[mutation] = true
+					elseif mutation == true and type(k) == "string" then
+						mutationSet[k] = true
+					end
+				end
+			end
+
+			if type(mutationItem.BaseMutation) == "string" and mutationItem.BaseMutation ~= "" then
+				mutationSet[mutationItem.BaseMutation] = true
+			end
+
+			return mutationSet
+		end
+
+		--!mv:omit
+		local function matchesFavoriteRules(ruleItem)
+			if alwaysFavoriteSpeciesSet[tostring(ruleItem.Category)] then
+				return true
+			end
+			local passedChecks = 0
+			local totalChecks = 0
+
+			if favoriteMinRarity then
+				totalChecks = 1
+
+				if getFavoriteRarity(ruleItem.Category) >= favoriteMinRarity then
+					passedChecks = 1
+				end
+			end
+
+			if flag or next(favoriteMutationSet) ~= nil then
+				totalChecks += 1
+				local itemMutations = buildMutationSet(ruleItem)
+
+				if flag and next(itemMutations) ~= nil then
+					passedChecks += 1
+				else
+					local flag3 = false
+
+					for k in pairs(itemMutations) do
+						if favoriteMutationSet[k] then
+							flag3 = true
+							break
+						end
+					end
+
+					if flag3 then
+						passedChecks += 1
+					end
+				end
+			end
+
+			if favoriteMinValue > 0 then
+				totalChecks += 1
+
+				if favoriteMinValue <= computeFavoriteIncome(ruleItem) then
+					passedChecks += 1
+				end
+			end
+
+			if totalChecks == 0 then
+				return false
+			end
+
+			if favoriteRuleMode == favoriteRuleOptions[2] then
+				return passedChecks == totalChecks
+			end
+			return passedChecks > 0
+		end
+
+		--!mv:omit
+		local function isUidCoolingDown(cooldownUid)
+			return (favoriteUidCooldowns[cooldownUid] or 0) > os.clock()
+		end
+
+		--!mv:omit
+		local function collectFavoriteTargets(favoriteSave)
+			local favoriteUidList = {}
+			local favIterator, favIterState, favIterControl = pairs(favoriteSave.Inventory or {})
+			local favoriteMatchCount = 0
+
+			for k, favInventoryItem in favIterator, favIterState, favIterControl do
+				if type(favInventoryItem) == "table" and matchesFavoriteRules(favInventoryItem) then
+					favoriteMatchCount += 1
+
+					if favInventoryItem.IsFavorite ~= true and not isUidCoolingDown(k) then
+						table.insert(favoriteUidList, k)
+					end
+				end
+			end
+
+			return favoriteUidList, favoriteMatchCount
+		end
+
+		--!mv:omit
+		local function collectEquippedTargets(equippedSave, favoriteMode, unfavoriteMode)
+			local equippedUidList = {}
+			local inventory = equippedSave.Inventory or {}
+			local pairs = pairs
+			local equippedAssets = equippedSave.EquippedAssets or {}
+
+			for _, equippedAsset in pairs(equippedAssets) do
+				local equippedItem = inventory[equippedAsset]
+
+				if type(equippedItem) == "table" and not isUidCoolingDown(equippedAsset) then
+					if favoriteMode then
+						if equippedItem.IsFavorite ~= true then
+							table.insert(equippedUidList, equippedAsset)
+						end
+					else
+						local flag3 = equippedItem.IsFavorite == true
+
+						if flag3 then
+							flag3 = not (unfavoriteMode and matchesFavoriteRules(equippedItem))
+						end
+
+						if flag3 then
+							table.insert(equippedUidList, equippedAsset)
+						end
+					end
+				end
+			end
+
+			return equippedUidList
+		end
+
+		local function writeFavorites(favoriteUids, setFavorite)
+			local rePetSatchelWriteFavourite = networking:FindFirstChild("RE/PetSatchel/WriteFavourite")
+			if not rePetSatchelWriteFavourite or not rePetSatchelWriteFavourite:IsA("RemoteEvent") then
+				return
+			end
+
+			for i, favoriteUid in ipairs(favoriteUids) do
+				if not (favoriteWriteLimit < i) then
+					favoriteUidCooldowns[favoriteUid] = os.clock() + favoriteCooldown
+					pcall(rePetSatchelWriteFavourite.FireServer, rePetSatchelWriteFavourite, favoriteUid, setFavorite)
+					task.wait(0.12)
+					continue
+				end
+
+				break
+			end
+		end
+
+		local function dispatchFavoriteWrite(targetUids, favoriteValue)
+			if flag2 or #targetUids == 0 then
+				return false
+			end
+			flag2 = true
+			favoriteWriteCooldownUntil = os.clock() + n
+
+			task.spawn(function()
+				pcall(writeFavorites, targetUids, favoriteValue)
+				flag2 = false
+				scheduler.Wake()
+			end)
+
+			return true
+		end
+
+		scheduler.Add(function()
+			local favoriteUpdateSave = getFavoriteSaveData()
+			if not favoriteUpdateSave then
+				return false
+			end
+			local autoFavoriteEnabled = saeApi.Toggle(autoFavoritePetToggle, false)
+			local favoriteTargetUids, favoriteTargetCount = collectFavoriteTargets(favoriteUpdateSave)
+
+			if favoritePreviewText and type(favoritePreviewText.Set) == "function" then
+				local pairs = pairs
+				local inventory = favoriteUpdateSave.Inventory or {}
+				local alreadyFavoritedCount = 0
+
+				for _, scanItem in pairs(inventory) do
+					if type(scanItem) == "table" and scanItem.IsFavorite == true then
+						alreadyFavoritedCount += 1
+					end
+				end
+
+				pcall(favoritePreviewText.Set, favoritePreviewText, string.format("Favorite matches  -  %d pets, %d to mark  |  %d favorited", favoriteTargetCount, #favoriteTargetUids, alreadyFavoritedCount))
+			end
+
+			local favoriteBusySnapshot = flag2
+			local flag3
+
+			if flag2 then
+				flag3 = favoriteBusySnapshot
+			else
+				flag3 = os.clock() < favoriteWriteCooldownUntil
+			end
+
+			if flag3 then
+				return false
+			end
+
+			if autoFavoriteEnabled and dispatchFavoriteWrite(favoriteTargetUids, true) then
+				return false
+			end
+
+			if saeApi.Toggle(autoFavoriteEquippedToggle, false) then
+				if dispatchFavoriteWrite(collectEquippedTargets(favoriteUpdateSave, true, false), true) then
+					return false
+				end
+			elseif saeApi.Toggle(autoUnfavoriteEquippedToggle, false) then
+				dispatchFavoriteWrite(collectEquippedTargets(favoriteUpdateSave, false, autoFavoriteEnabled), false)
+			end
+
+			return false
+		end)
+
+		favoritePreviewText = autoFavoriteSection:CreateText({ Name = "Favorite Preview", Text = "Favorite matches  -  0 pets" })
+
+		autoFavoritePetToggle = autoFavoriteSection:CreateToggle({
+			Name = "Auto Favorite Pet",
+			Note = "Favorite pets matching the rules below",
+			Default = false,
+			Callback = function()
+				table.clear(favoriteUidCooldowns)
+				scheduler.Wake()
+			end,
+		})
+
+		autoFavoriteSection:CreateButton({
+			Name = "Favorite Pets Now",
+			Note = "Favorite matching pets once",
+			ButtonText = "Favorite",
+			ConfirmText = "Done!",
+			SubOf = autoFavoritePetToggle,
+			Callback = function()
+				local favoriteButtonSave = getFavoriteSaveData()
+
+				if favoriteButtonSave then
+					dispatchFavoriteWrite(collectFavoriteTargets(favoriteButtonSave), true)
+				end
+			end,
+		})
+
+		autoFavoriteSection:CreateDropdown({
+			Name = "Favorite Rule",
+			Note = "Pass any check or all checks",
+			Options = favoriteRuleOptions,
+			Default = favoriteRuleOptions[2],
+			SubOf = autoFavoritePetToggle,
+			Callback = function(selectedFavoriteRule)
+				if table.find(favoriteRuleOptions, selectedFavoriteRule) then
+					favoriteRuleMode = selectedFavoriteRule
+					scheduler.Wake()
+				end
+			end,
+		})
+
+		autoFavoriteSection:CreateDropdown({
+			Name = "Favorite Min Rarity",
+			Note = "Favorite pets of the chosen rarity and every rarity above it (Off = skip)",
+			Options = favoriteRarityOptions,
+			Default = "Off",
+			SubOf = autoFavoritePetToggle,
+			Callback = function(selectedFavoriteRarity)
+				favoriteMinRarity = favoriteRarityValueByName[selectedFavoriteRarity]
+				scheduler.Wake()
+			end,
+		})
+
+		fixNoneLabel(autoFavoriteSection:CreateMultiDropdown({
+			Name = "Favorite Mutations",
+			Note = "Mutation check (empty = skip)",
+			Options = favoriteMutationOptions,
+			Default = {},
+			SubOf = autoFavoritePetToggle,
+			Callback = function(selectedMutations)
+				local selectedMutationSet = {}
+				local flag3 = false
+
+				if type(selectedMutations) == "table" then
+					for k, mutationEntryValue in pairs(selectedMutations) do
+						k = mutationEntryValue == true and type(k) == "string" and k
+
+						if k then
+							mutationEntryValue = k
+						else
+							mutationEntryValue = type(mutationEntryValue) == "string" and mutationEntryValue
+						end
+
+						local mutationName = mutationEntryValue or nil
+
+						if mutationName == str then
+							flag3 = true
+						elseif mutationName then
+							selectedMutationSet[favoriteMutationIdByName[mutationName] or mutationName] = true
+						end
+					end
+				end
+
+				flag = flag3
+				favoriteMutationSet = selectedMutationSet
+				scheduler.Wake()
+			end,
+		}))
+
+		local favoriteValueUnitConfig = {
+			["K/s"] = { Min = 0, Max = 1000, Mult = 1000 },
+			["M/s"] = { Min = 0, Max = 1000, Mult = 1000000 },
+			["B/s"] = { Min = 0, Max = 100, Mult = 1e9 },
+		}
+
+		local favoriteCurrentValue = 0
+		local str2 = "M/s"
+
+		--!mv:omit
+		local function applyFavoriteValue(favRawValue, favUnitLabel)
+			if favRawValue ~= nil then
+				favoriteCurrentValue = math.max(0, math.floor(tonumber(favRawValue) or favoriteCurrentValue))
+			end
+
+			if favUnitLabel ~= nil then
+				str2 = tostring(favUnitLabel)
+			end
+
+			favoriteMinValue = favoriteCurrentValue * (favoriteValueUnitConfig[str2] or favoriteValueUnitConfig["M/s"]).Mult
+			scheduler.Wake()
+		end
+
+		createValueSlider(autoFavoriteSection, {
+			Name = "Min Favorite Value",
+			Note = "Value check (0 = skip)",
+			SubOf = autoFavoritePetToggle,
+			Legacy = "Favorite Min Value",
+			SectionName = "Auto Favorite",
+			OnRaw = function(favRawAmount)
+				applyFavoriteValue(math.floor(favRawAmount / 1000), "K/s")
+			end,
+		})
+
+		fixNoneLabel(autoFavoriteSection:CreateMultiDropdown({
+			Name = "Always Favorite Species",
+			Note = "Always favorite these species",
+			Options = favoriteSpeciesOptions,
+			Default = {},
+			SubOf = autoFavoritePetToggle,
+			Callback = function(selectedAlwaysSpecies)
+				local alwaysSpeciesSet = {}
+
+				if type(selectedAlwaysSpecies) == "table" then
+					for k, alwaysSpeciesValue in pairs(selectedAlwaysSpecies) do
+						k = alwaysSpeciesValue == true and type(k) == "string" and k or type(alwaysSpeciesValue) == "string" and alwaysSpeciesValue
+						local alwaysSpeciesName = k or nil
+
+						if alwaysSpeciesName and favoriteSpeciesCategoryByName[alwaysSpeciesName] then
+							alwaysSpeciesSet[favoriteSpeciesCategoryByName[alwaysSpeciesName]] = true
+						end
+					end
+				end
+
+				alwaysFavoriteSpeciesSet = alwaysSpeciesSet
+				scheduler.Wake()
+			end,
+		}))
+
+		autoFavoriteEquippedToggle = autoFavoriteSection:CreateToggle({
+			Name = "Auto Favorite Equipped",
+			Note = "Keep equipped pets favorited",
+			Default = false,
+			Callback = function()
+				scheduler.Wake()
+			end,
+		})
+
+		autoUnfavoriteEquippedToggle = autoFavoriteSection:CreateToggle({
+			Name = "Auto Unfavorite Equipped",
+			Note = "Unfavorite equipped pets not in the rules",
+			Default = false,
+			Callback = function()
+				scheduler.Wake()
+			end,
+		})
+
+		autoFavoriteSection:CreateButton({
+			Name = "Favorite Equipped Now",
+			Note = "Favorite all equipped pets once",
+			ButtonText = "Favorite",
+			ConfirmText = "Done!",
+			Callback = function()
+				local favoriteEquippedSave = getFavoriteSaveData()
+
+				if favoriteEquippedSave then
+					dispatchFavoriteWrite(collectEquippedTargets(favoriteEquippedSave, true, false), true)
+				end
+			end,
+		})
+
+		autoFavoriteSection:CreateButton({
+			Name = "Unfavorite Equipped Now",
+			Note = "Unfavorite all equipped pets once",
+			ButtonText = "Unfavorite",
+			ConfirmText = "Done!",
+			Callback = function()
+				local unfavoriteEquippedSave = getFavoriteSaveData()
+
+				if unfavoriteEquippedSave then
+					dispatchFavoriteWrite(collectEquippedTargets(unfavoriteEquippedSave, false, false), false)
+				end
+			end,
+		})
+	end
+
+	local save = tbl.Save
+
+	if type(save) == "table" and type(save.FieldSignal) == "function" then
+		for _, favoriteWatchedField in ipairs({ "Inventory", "EquippedAssets" }) do
+			local ok, result = pcall(save.FieldSignal, favoriteWatchedField)
+
+			if ok and type(result) == "table" and type(result.Connect) == "function" then
+				local ok2, result2 = pcall(result.Connect, result, function()
+					scheduler.Wake()
+				end)
+
+				if ok2 and result2 then
+					addCleanup(function()
+						pcall(function()
+							result2:Disconnect()
+						end)
+					end)
+				end
+			end
+		end
+	end
+
+
+
+
+	local characterSection, combatSection
+
+	do
+		local playerTab = linkhiveWindow:CreateTab({ Name = "Player", SectionsExpanded = true })
+		saeApi.EspSection = playerTab:CreateSection({ Name = "ESP", Expanded = false })
+		local movementSection = playerTab:CreateSection({ Name = "Movement", Expanded = true })
+		characterSection = playerTab:CreateSection({ Name = "Character", Expanded = true })
+		combatSection = playerTab:CreateSection({ Name = "Combat", Expanded = true })
+		local createToggle = nil
+		local boostSpeed = 350
+		local connection = nil
+		local flag4 = false
+
+		--!mv:omit
+		local function getLocalParts()
+			local character = localPlayer.Character
+			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
+			character = character and character:FindFirstChildOfClass("Humanoid")
+			if humanoidRootPart and character and character.Health > 0 then
+				return humanoidRootPart, character
+			end
+			return nil, nil
+		end
+
+		--!mv:omit
+		local function stopSpeedBoost()
+			if not flag4 then
+				return
+			end
+			flag4 = false
+			local rootPartC, humanoid = getLocalParts()
+			if not rootPartC then
+				return
+			end
+			local assemblyLinearVelocity = rootPartC.AssemblyLinearVelocity
+			local moveDirection = humanoid.MoveDirection
+			local vector = Vector3.new(moveDirection.X, 0, moveDirection.Z)
+			local vector2 = vector.Magnitude > 0.001 and vector.Unit * humanoid.WalkSpeed or Vector3.zero
+
+			pcall(function()
+				rootPartC.AssemblyLinearVelocity = Vector3.new(vector2.X, assemblyLinearVelocity.Y, vector2.Z)
+			end)
+		end
+
+		--!mv:omit
+		local function clearSpeedBoost()
+			if connection then
+				connection:Disconnect()
+				connection = nil
+			end
+
+			stopSpeedBoost()
+			saeApi.Shield("speed", false)
+		end
+
+		--!mv:omit
+		local function startSpeedBoost()
+			if connection then
+				return
+			end
+			saeApi.Shield("speed", true)
+
+			connection = RunService.Heartbeat:Connect(MV_OMIT(function()
+				if saeApi.Steal.Active or saeApi.Flying or saeApi.Driving > 0 or saeApi.Treadmill.Riding then
+					flag4 = false
+					return
+				end
+				local rootPartD, humanoid2 = getLocalParts()
+				if not rootPartD or humanoid2.Sit or humanoid2.PlatformStand then
+					flag4 = false
+					return
+				end
+				local num = tonumber(localPlayer:GetAttribute("RagdollEndTime"))
+				if num and num > workspace:GetServerTimeNow() then
+					flag4 = false
+					return
+				end
+				local moveDirection = humanoid2.MoveDirection
+				local vector = Vector3.new(moveDirection.X, 0, moveDirection.Z)
+				if vector.Magnitude <= 0.001 then
+					stopSpeedBoost()
+					return
+				end
+				local boost = boostSpeed
+
+				local sc = saeApi.SafeCarry
+
+				if sc.StopMode or sc.Teleport or saeApi.Steal.Carrying then
+					boost = math.min(boost, math.max(saeApi.WalkSpeed(), 16) * sc.Cap(math.huge))
+				end
+				local boostVelocity = vector.Unit * boost
+				local assemblyLinearVelocity = rootPartD.AssemblyLinearVelocity
+
+				pcall(function()
+					rootPartD.AssemblyLinearVelocity = Vector3.new(boostVelocity.X, assemblyLinearVelocity.Y, boostVelocity.Z)
+				end)
+
+				flag4 = true
+			end))
+		end
+
+		saeApi.SpeedForced = false
+
+		--!mv:omit
+		local function updateSpeedBoost()
+			if saeApi.Toggle(createToggle, false) or saeApi.SpeedForced then
+				startSpeedBoost()
+			else
+				clearSpeedBoost()
+			end
+		end
+
+		local flag5 = false
+		local flag6 = false
+		local flag7 = false
+
+		saeApi.SetSpeedForced = function(forced)
+			saeApi.SpeedForced = forced == true
+			flag5 = true
+			updateSpeedBoost()
+		end
+
+		local speedToggleConfig = {
+			Name = "Speed Boost",
+			Default = false,
+			Callback = function()
+				if (saeApi.SafeCarry.StopMode or saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal) and saeApi.Toggle(createToggle, false) and LinkhiveLib and LinkhiveLib.Banner then
+					local fastMethodName = saeApi.SafeCarry.StopMode and "Delivery Stop" or (saeApi.SafeCarry.Teleport and "Instant TP" or "Instant Steal")
+					LinkhiveLib.Banner(fastMethodName .. ": max 115%, faster = bug", 5)
+				end
+				if saeApi.SpeedForced and not saeApi.Toggle(createToggle, false) then
+					flag5 = true
+					flag7 = true
+				end
+
+				updateSpeedBoost()
+			end,
+		}
+
+		createToggle = movementSection.CreateToggle
+		createToggle = createToggle(movementSection, speedToggleConfig)
+
+		local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
+			if flag7 then
+				flag7 = false
+
+				if type(v.Notify) == "function" then
+					pcall(v.Notify, "Speed Boost", "Speed Boost must stay on while Invisibility is on.", 5)
+				end
+			end
+
+			if not flag5 then
+				return
+			end
+			flag5 = false
+			local flag8
+
+			if saeApi.SpeedForced and not saeApi.Toggle(createToggle, false) then
+				flag6 = true
+				flag8 = true
+			else
+				local flag9 = not saeApi.SpeedForced and flag6
+				flag8 = nil
+
+				if flag9 then
+					flag6 = false
+					flag8 = nil
+
+					if saeApi.Toggle(createToggle, false) then
+						flag8 = false
+					end
+				end
+			end
+
+			if flag8 ~= nil then
+				for _, methodName in ipairs({ "Set", "SetValue" }) do
+					local ok, result = pcall(function()
+						return createToggle[methodName]
+					end)
+
+					if not (ok and type(result) == "function" and pcall(result, createToggle, flag8)) then
+					continue
+				end
+				break
+			end
+		end
+		end))
+
+		addCleanup(function()
+			connection2:Disconnect()
+		end)
+
+		movementSection:CreateSlider({
+			Name = "Boost Speed",
+			Min = 20,
+			Max = 1000,
+			Default = 350,
+			Increment = 5,
+			Unit = "studs/s",
+			Callback = function(sliderValue)
+				boostSpeed = math.clamp(tonumber(sliderValue) or 350, 20, 1000)
+			end,
+		})
+
+		addCleanup(clearSpeedBoost)
+		local infiniteJumpToggle = nil
+		local connection3 = nil
+
+		--!mv:omit
+		local function stopInfiniteJump()
+			if connection3 then
+				connection3:Disconnect()
+				connection3 = nil
+			end
+
+			saeApi.Shield("jump", false)
+		end
+
+		infiniteJumpToggle = movementSection:CreateToggle({
+			Name = "Infinite Jump",
+			Default = false,
+			Callback = function()
+				if not saeApi.Toggle(infiniteJumpToggle, false) then
+					stopInfiniteJump()
+					return
+				end
+
+				if connection3 then
+					return
+				end
+				saeApi.Shield("jump", true)
+
+				connection3 = UserInputService.JumpRequest:Connect(function()
+					local character = localPlayer.Character
+					local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+					if humanoid then
+						pcall(function()
+							humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+						end)
+					end
+				end)
+			end,
+		})
+
+		addCleanup(stopInfiniteJump)
+	end
+
+	do
+		local invisibilityToggle = nil
+		local flag4 = false
+		local flag5 = true
+		local flag6 = false
+		local flag7 = false
+		local flag8 = false
+		local lastInvisApplied = nil
+		local autoRotateHumanoid = nil
+		local hipHeight = 999
+
+		local function shouldApplyInvis()
+			return flag4 and not saeApi.InvisSuspended and not saeApi.InvisMech
+		end
+
+		--!mv:omit
+		local function getHumanoid(character)
+			return character and character:FindFirstChildOfClass("Humanoid") or nil
+		end
+
+		local function findNetworkingChild(remoteName)
+			return networking:FindFirstChild(remoteName)
+		end
+
+		--!mv:omit
+		local function isInvisApplied(character2)
+			return character2 ~= nil and character2:GetAttribute("InvisApplied") == true
+		end
+
+		local function askTreadmillDoff()
+			local AskDoff = findNetworkingChild("RF/Treadmill/AskDoff")
+
+			if AskDoff and AskDoff:IsA("RemoteFunction") then
+				for i = 1, 2 do
+					pcall(AskDoff.InvokeServer, AskDoff)
+				end
+			end
+		end
+
+		local function fireRigWipe(rigArg)
+			local AskRigWipe = findNetworkingChild("RE/RigSync/AskRigWipe")
+
+			if AskRigWipe and AskRigWipe:IsA("RemoteEvent") then
+				pcall(AskRigWipe.FireServer, AskRigWipe, rigArg)
+			end
+		end
+
+		local function stashTools(character3)
+			local backpack = localPlayer:FindFirstChildOfClass("Backpack")
+
+			for _, child in ipairs(character3:GetChildren()) do
+				if child:IsA("Humanoid") then
+					pcall(child.UnequipTools, child)
+				end
+			end
+
+			if backpack then
+				for _, child in ipairs(character3:GetChildren()) do
+					if child:IsA("Tool") then
+						pcall(function()
+							child.Parent = backpack
+						end)
+					end
+				end
+			end
+
+			for i = 1, 3 do
+				RunService.Heartbeat:Wait()
+			end
+		end
+
+		local function killCharacter(character4)
+			local humanoid3 = getHumanoid(character4)
+			if not character4 or not humanoid3 then
+				return false
+			end
+			stashTools(character4)
+			askTreadmillDoff()
+
+			pcall(function()
+				humanoid3:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
+				humanoid3.BreakJointsOnDeath = true
+				humanoid3.RequiresNeck = true
+				humanoid3.Health = 0
+			end)
+
+			pcall(function()
+				humanoid3:ChangeState(Enum.HumanoidStateType.Dead)
+			end)
+
+			pcall(function()
+				character4:BreakJoints()
+			end)
+
+			fireRigWipe(character4)
+			return true
+		end
+
+		local function setupInvisibilityRig(parent)
+			local humanoid4 = getHumanoid(parent)
+			local invisSetupDeadline = os.clock() + 10
+
+			while true do
+				if os.clock() < invisSetupDeadline and flag5 and parent.Parent then
+					humanoid4 = humanoid4 or getHumanoid(parent)
+					if not (humanoid4 and parent:FindFirstChild("HumanoidRootPart") and parent:FindFirstChild("Head")) then
+						task.wait()
+						continue
+					end
+				end
+
+				break
+			end
+
+			local humanoidRootPart = parent:FindFirstChild("HumanoidRootPart")
+			if not shouldApplyInvis() or not humanoid4 or not humanoidRootPart or not parent:FindFirstChild("Head") then
+				return false
+			end
+			task.wait(0.05)
+			if not shouldApplyInvis() or parent.Parent == nil then
+				return false
+			end
+
+			for i = 1, 2 do
+				pcall(humanoid4.UnequipTools, humanoid4)
+			end
+
+			if type(replicatesignal) == "function" then
+				for i = 1, 2 do
+					pcall(replicatesignal, humanoid4.ServerBreakJoints)
+				end
+			end
+
+			local hipHeight2 = humanoid4.HipHeight
+
+			pcall(function()
+				humanoid4.HipHeight = hipHeight
+			end)
+
+			for _, child in ipairs(parent:GetChildren()) do
+				if child:IsA("Accessory") or child:IsA("BasePart") and child ~= humanoidRootPart then
+					pcall(function()
+						child.Parent = nil
+					end)
+				end
+			end
+
+			task.wait(0.12)
+
+			local function restoreHipHeight()
+				pcall(function()
+					humanoid4.HipHeight = hipHeight2
+				end)
+
+				for _, child in ipairs(parent:GetChildren()) do
+					if child:IsA("Humanoid") and child.HipHeight ~= hipHeight2 then
+						pcall(function()
+							child.HipHeight = hipHeight2
+						end)
+					end
+				end
+			end
+
+			if parent.Parent == nil then
+				restoreHipHeight()
+				return false
+			end
+			local motor6D = Instance.new("Motor6D")
+			motor6D.Name = "RightWrist"
+			motor6D.C0 = CFrame.new(1.2, 0, 0)
+			motor6D.C1 = CFrame.new()
+			motor6D.Part0 = humanoidRootPart
+			motor6D.Parent = humanoidRootPart
+			local part = Instance.new("Part")
+			part.Name = "RightHand"
+			part.Size = Vector3.new(0.2, 0.2, 0.2)
+			part.Transparency = 1
+			part.CanCollide = false
+			part.CanTouch = false
+			part.CanQuery = false
+			part.Massless = true
+			part.CFrame = humanoidRootPart.CFrame * motor6D.C0
+			motor6D.Part1 = part
+			part.Parent = parent
+
+			pcall(function()
+				humanoidRootPart.CanCollide = false
+			end)
+
+			restoreHipHeight()
+			parent:SetAttribute("InvisApplied", true)
+
+			task.delay(1, function()
+				local LinkhiveToolKeeper = (typeof(getgenv) == "function" and getgenv() or _G).LinkhiveToolKeeper
+
+				if parent.Parent and type(LinkhiveToolKeeper) == "function" then
+					pcall(LinkhiveToolKeeper)
+				end
+			end)
+
+			task.delay(0.2, function()
+				if humanoidRootPart.Parent then
+					pcall(function()
+						humanoidRootPart.CanCollide = true
+					end)
+				end
+			end)
+
+			local connection = parent.ChildAdded:Connect(function(child)
+				if child:IsA("Humanoid") then
+					task.defer(function()
+						if child.HipHeight ~= hipHeight2 then
+							pcall(function()
+								child.HipHeight = hipHeight2
+							end)
+						end
+					end)
+				end
+			end)
+
+			local connection2 = nil
+
+			connection2 = parent.AncestryChanged:Connect(function(child, parent2)
+				if parent2 == nil then
+					connection:Disconnect()
+					connection2:Disconnect()
+				end
+			end)
+
+			return true
+		end
+
+		local function isPlayerBusy()
+			local active = saeApi.Steal.Active or saeApi.Steal.Carrying or saeApi.Flying
+
+			if not active then
+				active = (saeApi.Driving or 0) > 0
+			end
+
+			return active
+		end
+
+		saeApi.RequestRespawn = function()
+			flag8 = true
+		end
+
+		local function runInvisibilityRespawn()
+			flag6 = true
+			local respawnFlag = flag8
+
+			while true do
+				local flag9 = flag5
+
+				if flag5 then
+					flag9 = isPlayerBusy() or not saeApi.ClaimMovement("invisibility")
+				end
+
+				if flag9 then
+					task.wait(0.2)
+					continue
+				end
+				break
+			end
+
+			local character = localPlayer.Character
+
+			if flag5 and character and (respawnFlag or isInvisApplied(character) ~= shouldApplyInvis()) and getHumanoid(character) then
+				flag8 = false
+				healState.Paused = true
+				saeApi.ShieldPaused = true
+				pcall(saeApi.UndoSwap)
+				task.wait()
+				killCharacter(localPlayer.Character)
+				local invisCycleDeadline = os.clock() + 60
+				local rigWipeInterval = os.clock() + 8
+
+				while flag5 and os.clock() < invisCycleDeadline and localPlayer.Character == character do
+					if rigWipeInterval <= os.clock() then
+						rigWipeInterval = os.clock() + 8
+						fireRigWipe(character)
+					end
+
+					task.wait(0.05)
+				end
+
+				task.wait(0.1)
+
+				while flag5 and flag7 do
+					task.wait(0.05)
+				end
+			end
+
+			healState.Paused = false
+			saeApi.ShieldPaused = false
+			saeApi.ReleaseMovement("invisibility")
+			flag6 = false
+		end
+
+		local connection = localPlayer.CharacterAdded:Connect(function(character)
+			if not shouldApplyInvis() then
+				return
+			end
+			flag7 = true
+			saeApi.ShieldPaused = true
+
+			task.spawn(function()
+				pcall(setupInvisibilityRig, character)
+				flag7 = false
+
+				if not flag6 then
+					saeApi.ShieldPaused = false
+				end
+			end)
+		end)
+
+		local thread = task.spawn(function()
+			while flag5 do
+				local character = localPlayer.Character
+				local addedHumanoid = getHumanoid(character)
+
+				if not flag6 and not flag7 and character and addedHumanoid and addedHumanoid.Health > 0 and (flag8 or isInvisApplied(character) ~= shouldApplyInvis()) then
+					runInvisibilityRespawn()
+				end
+
+				local invisApplied = isInvisApplied(localPlayer.Character)
+
+				if invisApplied ~= lastInvisApplied then
+					lastInvisApplied = invisApplied
+					saeApi.SetSpeedForced(invisApplied)
+				end
+
+				task.wait(0.25)
+			end
+		end)
+
+		local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
+			local character = localPlayer.Character
+			if not character or not isInvisApplied(character) then
+				return
+			end
+			local rightHand = character:FindFirstChild("RightHand")
+			local tool = character:FindFirstChildWhichIsA("Tool")
+			local handle = tool and tool:FindFirstChild("Handle")
+			if not rightHand or not handle or not handle:IsA("BasePart") then
+				return
+			end
+			local cframe = CFrame.new()
+
+			for _, child in ipairs(rightHand:GetChildren()) do
+				if child:IsA("JointInstance") and child.Name == "RightGrip" and child.Part1 == handle then
+					cframe = child.C0 * child.C1:Inverse()
+
+					if child.Enabled then
+						child.Enabled = false
+					end
+				end
+			end
+
+			pcall(function()
+				handle.CFrame = rightHand.CFrame * cframe
+				handle.AssemblyLinearVelocity = Vector3.zero
+				handle.AssemblyAngularVelocity = Vector3.zero
+			end)
+		end))
+
+		addCleanup(function()
+			connection2:Disconnect()
+		end)
+
+		local connection3 = RunService.Heartbeat:Connect(MV_OMIT(function()
+			local character = localPlayer.Character
+			local handHumanoid = getHumanoid(character)
+			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
+			if not handHumanoid or not humanoidRootPart or handHumanoid.Health <= 0 then
+				return
+			end
+			local flag9 = isInvisApplied(character) and not saeApi.Steal.Active and not saeApi.Flying
+
+			if flag9 then
+				flag9 = (saeApi.Driving or 0) == 0
+			end
+
+			if flag9 then
+				flag9 = not (saeApi.Treadmill and saeApi.Treadmill.Riding)
+			end
+
+			if not (flag9 and not handHumanoid.Sit and not handHumanoid.PlatformStand) then
+				if autoRotateHumanoid == handHumanoid then
+					autoRotateHumanoid = nil
+
+					pcall(function()
+						handHumanoid.AutoRotate = true
+					end)
+				end
+
+				return
+			end
+
+			if handHumanoid.AutoRotate then
+				pcall(function()
+					handHumanoid.AutoRotate = false
+				end)
+			end
+
+			autoRotateHumanoid = handHumanoid
+			local moveDirection = handHumanoid.MoveDirection
+			local vector = Vector3.new(moveDirection.X, 0, moveDirection.Z)
+
+			if vector.Magnitude > 0.01 then
+				pcall(function()
+					humanoidRootPart.CFrame = CFrame.lookAt(humanoidRootPart.Position, humanoidRootPart.Position + vector.Unit)
+				end)
+			end
+		end))
+
+		saeApi.InvisibilityHandle = characterSection:CreateToggle({
+			Name = "Invisibility",
+			Note = "Makes you invisible to other players",
+			Default = false,
+			Callback = function()
+				local str3 = nil
+
+				if type(saeApi.CombatActive) == "function" and saeApi.CombatActive() then
+					str3 = "Auto Hit"
+				end
+
+				if saeApi.Toggle(invisibilityToggle, false) and str3 then
+					flag4 = false
+					local invisToggle = invisibilityToggle
+
+					saeApi.UiDefer(function()
+						pcall(invisToggle.Set, invisToggle, false, false)
+						saeApi.Notify("Invisibility", "Turn off " .. str3 .. " first, both cannot be on at the same time")
+					end)
+
+					return
+				end
+
+				flag4 = saeApi.Toggle(invisibilityToggle, false) == true
+
+				if shouldApplyInvis() and not isInvisApplied(localPlayer.Character) and saeApi.Movement.Owner == nil then
+					saeApi.Movement.Owner = "invisibility"
+				end
+			end,
+		})
+
+		addCleanup(function()
+			flag5 = false
+			connection:Disconnect()
+			connection3:Disconnect()
+			pcall(task.cancel, thread)
+			healState.Paused = false
+			saeApi.ShieldPaused = false
+			saeApi.ReleaseMovement("invisibility")
+		end)
+	end
+
+	do
+		local ragdollConstraints = { BallSocketConstraint = true, NoCollisionConstraint = true, HingeConstraint = true }
+
+		local ragdollStates = {
+			[Enum.HumanoidStateType.Physics] = true,
+			[Enum.HumanoidStateType.Ragdoll] = true,
+			[Enum.HumanoidStateType.FallingDown] = true,
+		}
+
+		local antiRagdollGrace = 0.5
+		local ragdollSpeedBonus = 5
+		local maxVerticalSpeed = 0
+
+		local ragdollModule = safeRequire(function()
+			return ReplicatedStorage.Shared.Modules.Ragdoll
+		end)
+
+		local playerControls = nil
+
+		local function getPlayerControls()
+			if playerControls then
+				return playerControls
+			end
+
+			local ok, result = pcall(function()
+				return require(localPlayer:WaitForChild("PlayerScripts", 5):WaitForChild("PlayerModule", 5)):GetControls()
+			end)
+
+			if ok then
+				playerControls = result
+			end
+
+			return playerControls
+		end
+
+		local createToggle = nil
+		local flag4 = false
+		local connection = nil
+		local ragdollSuppressUntil = 0
+		local setRagdollCharacter = nil
+		local ragdollCharacterConnections = {}
+		local ragdollHumanoidConnections = {}
+		local ragdollGeneration = 0
+		local ragdollCharacter = nil
+		local humanoid = nil
+
+		local function disconnectAll(connections)
+			for _, connection5 in ipairs(connections) do
+				if connection5.Connected then
+					connection5:Disconnect()
+				end
+			end
+
+			table.clear(connections)
+		end
+
+		local function trackCharacterConnection(connection2)
+			ragdollCharacterConnections[#ragdollCharacterConnections + 1] = connection2
+		end
+
+		local function trackHumanoidConnection(connection3)
+			ragdollHumanoidConnections[#ragdollHumanoidConnections + 1] = connection3
+		end
+
+		local function clampRagdollVelocity()
+			if not ragdollCharacter or not humanoid then
+				return
+			end
+			local humanoidRootPart = ragdollCharacter:FindFirstChild("HumanoidRootPart")
+			if not humanoidRootPart then
+				return
+			end
+			local assemblyLinearVelocity = humanoidRootPart.AssemblyLinearVelocity
+			local vector = Vector3.new(assemblyLinearVelocity.X, 0, assemblyLinearVelocity.Z)
+			local clampedWalkSpeed = humanoid.WalkSpeed + ragdollSpeedBonus
+			local y = assemblyLinearVelocity.Y
+			local flag5 = false
+
+			if clampedWalkSpeed < vector.Magnitude then
+				vector = vector.Unit * clampedWalkSpeed
+				flag5 = true
+			end
+
+			if y > maxVerticalSpeed then
+				y = maxVerticalSpeed
+				flag5 = true
+			end
+
+			if flag5 then
+				pcall(function()
+					humanoidRootPart.AssemblyLinearVelocity = Vector3.new(vector.X, y, vector.Z)
+				end)
+			end
+		end
+
+		local function clearClientRagdoll()
+			if type(ragdollModule) ~= "table" then
+				return
+			end
+
+			if type(ragdollModule.ClearClientRagdoll) == "function" then
+				pcall(ragdollModule.ClearClientRagdoll)
+			end
+
+			if type(ragdollModule.Unragdoll) == "function" then
+				pcall(ragdollModule.Unragdoll, ragdollCharacter)
+			end
+		end
+
+		local function destroyRagdollJoints()
+			if not ragdollCharacter or not ragdollCharacter.Parent then
+				return
+			end
+
+			for _, descendant in ipairs(ragdollCharacter:GetDescendants()) do
+				if ragdollConstraints[descendant.ClassName] then
+					pcall(function()
+						descendant:Destroy()
+					end)
+				end
+			end
+		end
+
+		local function reenableJoints()
+			if not ragdollCharacter or not ragdollCharacter.Parent then
+				return
+			end
+
+			for _, descendant in ipairs(ragdollCharacter:GetDescendants()) do
+				if descendant:IsA("Motor6D") and not descendant.Enabled then
+					pcall(function()
+						descendant.Enabled = true
+					end)
+				elseif descendant:IsA("AnimationConstraint") and not descendant.Enabled then
+					pcall(function()
+						descendant.Enabled = true
+					end)
+				end
+			end
+		end
+
+		local function reenableControls()
+			local controls = getPlayerControls()
+
+			if controls and controls.controlsEnabled == false then
+				pcall(function()
+					controls:Enable()
+				end)
+			end
+		end
+
+		local function restoreCameraSubject()
+			local currentCamera = workspace.CurrentCamera
+
+			if currentCamera and humanoid and currentCamera.CameraSubject ~= humanoid then
+				pcall(function()
+					currentCamera.CameraSubject = humanoid
+				end)
+			end
+		end
+
+		local function restoreHumanoidState()
+			if not humanoid or not humanoid.Parent or humanoid.Health <= 0 then
+				return
+			end
+
+			if ragdollStates[humanoid:GetState()] then
+				pcall(function()
+					humanoid:ChangeState(Enum.HumanoidStateType.Running)
+				end)
+			end
+
+			if humanoid.PlatformStand then
+				humanoid.PlatformStand = false
+			end
+		end
+
+		local function isRagdolled()
+			if type(ragdollModule) == "table" and type(ragdollModule.IsRagdolled) == "function" then
+				local ok, result = pcall(ragdollModule.IsRagdolled, ragdollCharacter)
+				if ok and result == true then
+					return true
+				end
+			end
+
+			local num = tonumber(localPlayer:GetAttribute("RagdollEndTime"))
+			return num ~= nil and num > workspace:GetServerTimeNow()
+		end
+
+		local ragdollGraceWindow = 21
+
+		local function isAntiGuardActive()
+			if saeApi.AntiGuard.Busy == true then
+				return true
+			end
+
+			if (tonumber(saeApi.AntiGuard.HitArms) or 0) <= 0 then
+				return false
+			end
+			return os.clock() - (tonumber(saeApi.AntiGuard.HitArmedAt) or 0) <= ragdollGraceWindow
+		end
+
+		local function isHumanoidRagdolled()
+			if not humanoid or not humanoid.Parent then
+				return false
+			end
+
+			if humanoid.PlatformStand then
+				return true
+			end
+			return ragdollStates[humanoid:GetState()] == true
+		end
+
+		local function hasRagdollJoints()
+			if not ragdollCharacter or not ragdollCharacter.Parent then
+				return false
+			end
+
+			for _, child in ipairs(ragdollCharacter:GetChildren()) do
+				if ragdollConstraints[child.ClassName] then
+					return true
+				end
+
+				if child:IsA("BasePart") then
+					for _, child2 in ipairs(child:GetChildren()) do
+						if ragdollConstraints[child2.ClassName] then
+							return true
+						end
+					end
+				end
+			end
+
+			return false
+		end
+
+		local function runRagdollFixes()
+			clampRagdollVelocity()
+			clearClientRagdoll()
+			destroyRagdollJoints()
+			reenableJoints()
+			restoreHumanoidState()
+			reenableControls()
+			restoreCameraSubject()
+		end
+
+		local function markRagdollPending()
+			if not flag4 or isAntiGuardActive() then
+				return
+			end
+			ragdollSuppressUntil = os.clock() + antiRagdollGrace
+		end
+
+		local function syncRagdollCharacter()
+			local character = localPlayer.Character
+
+			if character ~= ragdollCharacter then
+				if character then
+					setRagdollCharacter(character)
+				else
+					ragdollGeneration += 1
+					disconnectAll(ragdollHumanoidConnections)
+					ragdollCharacter = nil
+					humanoid = nil
+				end
+
+				return
+			end
+
+			if not ragdollCharacter then
+				return
+			end
+
+			if ragdollCharacter:FindFirstChildOfClass("Humanoid") ~= humanoid then
+				setRagdollCharacter(ragdollCharacter)
+			end
+		end
+
+		local function ragdollHeartbeat()
+			if not flag4 then
+				return
+			end
+			syncRagdollCharacter()
+			if not ragdollCharacter or not humanoid or humanoid.Health <= 0 then
+				return
+			end
+
+			if isAntiGuardActive() then
+				ragdollSuppressUntil = 0
+				return
+			end
+			local now = os.clock()
+
+			local scan = saeApi.ArScan
+			if not scan or now - scan.At > 0.1 then
+				scan = { At = now, Value = hasRagdollJoints() }
+				saeApi.ArScan = scan
+			end
+
+			if isHumanoidRagdolled() or isRagdolled() or scan.Value then
+				ragdollSuppressUntil = now + antiRagdollGrace
+			end
+
+			if now <= ragdollSuppressUntil then
+				runRagdollFixes()
+			end
+		end
+
+		setRagdollCharacter = function(character5)
+			ragdollGeneration += 1
+			local generation = ragdollGeneration
+			disconnectAll(ragdollHumanoidConnections)
+			ragdollCharacter = character5
+			humanoid = nil
+			if not flag4 or not character5 then
+				return
+			end
+			humanoid = character5:FindFirstChildOfClass("Humanoid")
+			if not flag4 or ragdollGeneration ~= generation or character5 ~= localPlayer.Character or not humanoid or not humanoid:IsA("Humanoid") then
+				return
+			end
+
+			trackHumanoidConnection(humanoid.StateChanged:Connect(function(old, new)
+				if flag4 and ragdollStates[new] then
+					markRagdollPending()
+				end
+			end))
+
+			trackHumanoidConnection(humanoid:GetPropertyChangedSignal("PlatformStand"):Connect(function()
+				if flag4 and humanoid and humanoid.PlatformStand then
+					markRagdollPending()
+				end
+			end))
+
+			trackHumanoidConnection(character5.DescendantAdded:Connect(function(descendant)
+				if flag4 and ragdollConstraints[descendant.ClassName] then
+					markRagdollPending()
+				end
+			end))
+
+			trackHumanoidConnection(character5.ChildAdded:Connect(function(child)
+				if flag4 and child:IsA("Humanoid") and child ~= humanoid then
+					task.defer(syncRagdollCharacter)
+				end
+			end))
+
+			restoreCameraSubject()
+
+			if isRagdolled() then
+				markRagdollPending()
+			end
+		end
+
+		local function stopAntiRagdoll()
+			flag4 = false
+			ragdollGeneration += 1
+			ragdollSuppressUntil = 0
+
+			if connection then
+				pcall(function()
+					connection:Disconnect()
+				end)
+
+				connection = nil
+			end
+
+			disconnectAll(ragdollHumanoidConnections)
+			disconnectAll(ragdollCharacterConnections)
+			ragdollCharacter = nil
+			humanoid = nil
+		end
+
+		local function startAntiRagdoll()
+			stopAntiRagdoll()
+			flag4 = true
+			getPlayerControls()
+			connection = RunService.Heartbeat:Connect(ragdollHeartbeat)
+
+			trackCharacterConnection(localPlayer.CharacterAdded:Connect(function(character)
+				if flag4 then
+					task.defer(function()
+						if flag4 and character == localPlayer.Character then
+							setRagdollCharacter(character)
+						end
+					end)
+				end
+			end))
+
+			trackCharacterConnection(localPlayer.CharacterRemoving:Connect(function(character)
+				if flag4 and character == ragdollCharacter then
+					ragdollGeneration += 1
+					ragdollSuppressUntil = 0
+					disconnectAll(ragdollHumanoidConnections)
+					ragdollCharacter = nil
+					humanoid = nil
+				end
+			end))
+
+			trackCharacterConnection(localPlayer:GetAttributeChangedSignal("RagdollEndTime"):Connect(function()
+				if flag4 then
+					markRagdollPending()
+				end
+			end))
+
+			local clientRagdollRemote = type(ragdollModule) == "table" and ragdollModule.ClientRagdollRemote or nil
+
+			if typeof(clientRagdollRemote) == "Instance" and clientRagdollRemote:IsA("RemoteEvent") then
+				trackCharacterConnection(clientRagdollRemote.OnClientEvent:Connect(function()
+					if flag4 and not isAntiGuardActive() then
+						clampRagdollVelocity()
+						markRagdollPending()
+					end
+				end))
+			end
+
+			trackCharacterConnection(saeApi.OnHumanoidChanged(function()
+				if flag4 and localPlayer.Character then
+					setRagdollCharacter(localPlayer.Character)
+				end
+			end))
+
+			if localPlayer.Character then
+				setRagdollCharacter(localPlayer.Character)
+			end
+		end
+
+		addCleanup(stopAntiRagdoll)
+
+		local antiRagdollToggleConfig = {
+			Name = "Anti Ragdoll",
+			Default = true,
+			Callback = function()
+				if saeApi.Toggle(createToggle, false) then
+					startAntiRagdoll()
+				else
+					stopAntiRagdoll()
+				end
+			end,
+		}
+
+		createToggle = characterSection.CreateToggle
+		createToggle = createToggle(characterSection, antiRagdollToggleConfig)
+	end
+
+	do
+		local flag4 = false
+		local healConnections = {}
+
+		--!mv:omit
+		local function disconnectHealConnections()
+			for _, healConnection in ipairs(healConnections) do
+				pcall(function()
+					healConnection:Disconnect()
+				end)
+			end
+
+			table.clear(healConnections)
+		end
+
+		--!mv:omit
+		local function healHumanoid(humanoid7)
+			if flag4 and humanoid7.Parent and humanoid7.Health > 0 and humanoid7.Health < humanoid7.MaxHealth then
+				pcall(function()
+					humanoid7.Health = humanoid7.MaxHealth
+				end)
+			end
+		end
+
+		--!mv:omit
+		local function watchHealCharacter(character6)
+			disconnectHealConnections()
+			if not flag4 or not character6 then
+				return
+			end
+			local humanoid = character6:FindFirstChildOfClass("Humanoid") or character6:WaitForChild("Humanoid", 5)
+			if not flag4 or not humanoid or not humanoid:IsA("Humanoid") or character6 ~= localPlayer.Character then
+				return
+			end
+
+			table.insert(healConnections, humanoid.HealthChanged:Connect(function()
+				healHumanoid(humanoid)
+			end))
+
+			table.insert(healConnections, RunService.Heartbeat:Connect(MV_OMIT(function()
+				healHumanoid(humanoid)
+			end)))
+
+			healHumanoid(humanoid)
+		end
+
+		local connection = localPlayer.CharacterAdded:Connect(function(character)
+			if flag4 then
+				task.defer(watchHealCharacter, character)
+			end
+		end)
+
+		local healSignal = saeApi.OnHumanoidChanged(function()
+			if flag4 and localPlayer.Character then
+				watchHealCharacter(localPlayer.Character)
+			end
+		end)
+
+		addCleanup(function()
+			flag4 = false
+			connection:Disconnect()
+			healSignal:Disconnect()
+			disconnectHealConnections()
+		end)
+
+		flag4 = true
+
+		if localPlayer.Character then
+			task.spawn(watchHealCharacter, localPlayer.Character)
+		end
+	end
+
+	do
+		local antiTrapToggle = nil
+		local flag4 = true
+		local trapTouchStates = {}
+		local trapConnections = {}
+
+		local function disableTrapTouch(part)
+			if part:IsA("BasePart") and trapTouchStates[part] == nil then
+				trapTouchStates[part] = part.CanTouch
+
+				pcall(function()
+					part.CanTouch = false
+				end)
+			end
+		end
+
+		local function handleTrapPart(trapPart)
+			if not flag4 or not trapPart.Parent then
+				return
+			end
+			local name = localPlayer.Name
+			if trapPart:GetAttribute("Owner") == name then
+				return
+			end
+			disableTrapTouch(trapPart)
+
+			for _, descendant in ipairs(trapPart:GetDescendants()) do
+				disableTrapTouch(descendant)
+			end
+
+			table.insert(trapConnections, trapPart.DescendantAdded:Connect(function(descendant)
+				if flag4 then
+					disableTrapTouch(descendant)
+				end
+			end))
+		end
+
+		local function scanPlacedTraps()
+			for _, trapInstance in ipairs(CollectionService:GetTagged("PlacedTrap")) do
+				handleTrapPart(trapInstance)
+			end
+		end
+
+		local function restoreTrapTouches()
+			for k, savedTouch in pairs(trapTouchStates) do
+				if k.Parent then
+					pcall(function()
+						k.CanTouch = savedTouch
+					end)
+				end
+			end
+
+			table.clear(trapTouchStates)
+		end
+
+		table.insert(trapConnections, CollectionService:GetInstanceAddedSignal("PlacedTrap"):Connect(function(addedTrap)
+			task.defer(handleTrapPart, addedTrap)
+		end))
+
+		antiTrapToggle = characterSection:CreateToggle({
+			Name = "Anti Trap",
+			Note = "Traps from other players cannot catch you",
+			Default = true,
+			Callback = function()
+				flag4 = saeApi.Toggle(antiTrapToggle, true) == true
+
+				if flag4 then
+					scanPlacedTraps()
+				else
+					restoreTrapTouches()
+				end
+			end,
+		})
+
+		scanPlacedTraps()
+
+		addCleanup(function()
+			flag4 = false
+
+			for _, trapConnection in ipairs(trapConnections) do
+				pcall(function()
+					trapConnection:Disconnect()
+				end)
+			end
+
+			table.clear(trapConnections)
+			restoreTrapTouches()
+		end)
+	end
+
+	do
+		local instantPromptsToggle = nil
+		local str3 = "CarryAreaEgg"
+		local ignoredPromptNames = { ClaimLostPart = true }
+		local promptHoldDurations = {}
+		local connection = nil
+		local connection2 = nil
+
+		local function shortenPrompt(prompt)
+			if not prompt:IsA("ProximityPrompt") or ignoredPromptNames[prompt.Name] then
+				return
+			end
+
+			if promptHoldDurations[prompt] == nil then
+				if prompt.HoldDuration <= 0 and prompt.Name ~= str3 then
+					return
+				end
+				promptHoldDurations[prompt] = prompt.HoldDuration
+			end
+
+			if prompt.HoldDuration ~= 0 then
+				pcall(function()
+					prompt.HoldDuration = 0
+				end)
+			end
+		end
+
+		local function findCarryAreaPrompt(part2)
+			if part2.Name ~= "SmartPromptPart" then
+				return nil
+			end
+			local carryAreaEgg = part2:FindFirstChild("CarryAreaEgg")
+			return carryAreaEgg and carryAreaEgg:IsA("ProximityPrompt") and carryAreaEgg or nil
+		end
+
+		saeApi.PromptHold = function(prompt2)
+			local savedHold = promptHoldDurations[prompt2]
+			if type(savedHold) == "number" then
+				return savedHold
+			end
+			return prompt2.HoldDuration
+		end
+
+		local function startPromptWatcher()
+			if connection then
+				return
+			end
+
+			connection2 = ProximityPromptService.PromptShown:Connect(function(shownPrompt)
+				if saeApi.Toggle(instantPromptsToggle, true) then
+					shortenPrompt(shownPrompt)
+				end
+			end)
+
+			for _, child in ipairs(workspace:GetChildren()) do
+				local carryPrompt = findCarryAreaPrompt(child)
+
+				if carryPrompt then
+					shortenPrompt(carryPrompt)
+				end
+			end
+
+			connection = workspace.ChildAdded:Connect(function(child)
+				if child.Name ~= "SmartPromptPart" then
+					return
+				end
+
+				task.defer(function()
+					local carryAreaEgg = child:FindFirstChild("CarryAreaEgg") or child:WaitForChild("CarryAreaEgg", 2)
+
+					if carryAreaEgg and carryAreaEgg:IsA("ProximityPrompt") and saeApi.Toggle(instantPromptsToggle, true) then
+						shortenPrompt(carryAreaEgg)
+					end
+				end)
+			end)
+		end
+
+		local function stopPromptWatcher()
+			for k, holdDuration in pairs(promptHoldDurations) do
+				if k and k.Parent then
+					pcall(function()
+						k.HoldDuration = holdDuration
+					end)
+				end
+			end
+
+			table.clear(promptHoldDurations)
+
+			if connection then
+				connection:Disconnect()
+				connection = nil
+			end
+
+			if connection2 then
+				connection2:Disconnect()
+				connection2 = nil
+			end
+		end
+
+		saeApi.PressStealPrompt = function(position)
+			if typeof(fireproximityprompt) ~= "function" or not position then
+				return false
+			end
+			local nearestPrompt = nil
+			local huge = math.huge
+
+			for _, child in ipairs(workspace:GetChildren()) do
+				local candidatePrompt = findCarryAreaPrompt(child)
+
+				if candidatePrompt and child:IsA("BasePart") then
+					local magnitude = (child.Position - position).Magnitude
+
+					if magnitude < huge then
+						nearestPrompt = candidatePrompt
+						huge = magnitude
+					end
+				end
+			end
+
+			if not nearestPrompt or huge > 14 then
+				return false
+			end
+
+			if saeApi.Toggle(instantPromptsToggle, true) then
+				pcall(function()
+					nearestPrompt.HoldDuration = 0
+				end)
+			end
+
+			local ok = pcall(fireproximityprompt, nearestPrompt)
+
+			if ok and nearestPrompt.HoldDuration > 0 then
+				task.wait(nearestPrompt.HoldDuration + 0.1)
+			end
+
+			return ok
+		end
+
+		scheduler.Add(function()
+			if saeApi.Toggle(instantPromptsToggle, true) then
+				startPromptWatcher()
+
+				for k in pairs(promptHoldDurations) do
+					if not k.Parent then
+						promptHoldDurations[k] = nil
+					elseif k.HoldDuration ~= 0 then
+						pcall(function()
+							k.HoldDuration = 0
+						end)
+					end
+				end
+			elseif next(promptHoldDurations) ~= nil or connection then
+				stopPromptWatcher()
+			end
+
+			return false
+		end)
+
+		instantPromptsToggle = characterSection:CreateToggle({
+			Name = "Instant Prompts",
+			Default = true,
+			Callback = function()
+				scheduler.Wake()
+			end,
+		})
+
+		addCleanup(stopPromptWatcher)
+	end
+
+	saeApi.Combat = {}
+
+	do
+		local combat = saeApi.Combat
+		local baseBatReach = 15
+		local batReachBonus = 2
+		local pingCompensation = 0.05
+		local sweepBaseTime = 1
+		local leadDefault = 0.18
+		local sweepAngleFactor = -0.275
+		local sweepScale = 0.6
+		local hitsWeight = 6
+		local swingCooldown = 1.1
+		local swingDelay = 0.8
+		local maxSwingRange = 2.5
+		local batMaxCooldown = 35
+		local trackSampleWindow = 0.12
+		local wallPadding = 6
+		local wallSteps = 6
+		local groundOffset = 3
+		local sweepThresholds = { 0.12, 0.2, 0.28, 0.36, 0.46, 0.6 }
+		local wallNames = { ["WALL LEFT"] = true, ["WALL RIGHT"] = true }
+
+		local combatState = {
+			Trigger = nil,
+			LastFire = 0,
+			Trace = 0,
+			EquipAt = 0,
+			Walls = {},
+			WallsAt = 0,
+			WallSide = setmetatable({}, { __mode = "k" }),
+			Tracks = setmetatable({}, { __mode = "k" }),
+			Stats = {},
+			Option = 3,
+			Pending = {},
+			Holders = {},
+			SpawnRagdoll = nil,
+		}
+
+		for i = 1, #sweepThresholds do
+			combatState.Stats[i] = { Hits = 0, Shots = 0 }
+		end
+
+		local raycastParams = RaycastParams.new()
+		raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+
+		pcall(function()
+			raycastParams.RespectCanCollide = true
+		end)
+
+		local function serverTime()
+			return workspace:GetServerTimeNow()
+		end
+
+		local function getBatTrigger()
+			local trigger = combatState.Trigger
+			if trigger and trigger.Parent then
+				return trigger
+			end
+			local reBatSwingTrigger = networking:FindFirstChild("RE/BatSwing/Trigger")
+			combatState.Trigger = reBatSwingTrigger
+			return reBatSwingTrigger
+		end
+
+		local function ragdollEndTimeOf(player2)
+			return tonumber(player2:GetAttribute("RagdollEndTime")) or 0
+		end
+
+		combat.SetLead = function(leadValue)
+			sweepAngleFactor = math.clamp((tonumber(leadValue) or -275) / 1000, -0.4, 0.1)
+		end
+
+		combat.SetSweep = function(sweepValue)
+			sweepScale = math.clamp((tonumber(sweepValue) or 60) / 100, 0, 2.5)
+		end
+
+		combat.Ragdolled = function(player3)
+			return ragdollEndTimeOf(player3) > serverTime()
+		end
+
+		combat.SelfRagdolled = function()
+			local ragdollEndTime = ragdollEndTimeOf(localPlayer)
+			if ragdollEndTime <= serverTime() then
+				return false
+			end
+			return ragdollEndTime ~= combatState.SpawnRagdoll
+		end
+
+		combat.Humanoid = function(character7)
+			if not character7 then
+				return nil
+			end
+			local fallbackHumanoid = nil
+
+			for _, child in ipairs(character7:GetChildren()) do
+				if child:IsA("Humanoid") then
+					if child.Health > 0 then
+						return child
+					end
+					fallbackHumanoid = fallbackHumanoid or child
+				end
+			end
+
+			return fallbackHumanoid
+		end
+
+		local function rangeBonusOf(tool2)
+			local gears = tbl.Gears
+			local directory = type(gears) == "table" and gears.Directory or nil
+			local flag4 = type(directory) == "table"
+
+			if flag4 then
+				flag4 = directory[tostring(tool2:GetAttribute("GearName") or tool2.Name)]
+			end
+
+			flag4 = flag4 or nil
+			local batControllerData = type(flag4) == "table" and flag4.BatControllerData or nil
+			return type(batControllerData) == "table" and tonumber(batControllerData.RangeBonus) or 0
+		end
+
+		combat.Range = function(targetTool)
+			local dragonEventScale = workspace:GetAttribute("DragonEggEventActive") == true and 2.5 or 1
+			return (baseBatReach + batReachBonus + (targetTool and rangeBonusOf(targetTool) or 0)) * dragonEventScale
+		end
+
+		combat.PickBat = function(character8)
+			local tool = character8:FindFirstChildWhichIsA("Tool")
+			if tool and saeApi.IsBatTool(tool) then
+				return tool
+			end
+			local bagIter, bagState, bagControl = ipairs({ character8, localPlayer:FindFirstChildOfClass("Backpack") })
+			local bestBonus = -1
+			local bestTool = nil
+
+			for _, container in bagIter, bagState, bagControl do
+				if container then
+					for _, child in ipairs(container:GetChildren()) do
+						if saeApi.IsBatTool(child) then
+							local toolBonus = rangeBonusOf(child)
+
+							if bestBonus < toolBonus then
+								bestBonus = toolBonus
+								bestTool = child
+							end
+						end
+					end
+				end
+			end
+
+			return bestTool
+		end
+
+		local function equipTool(parent, humanoid8, tool3)
+			if tool3.Parent == parent then
+				return true
+			end
+			local equipAt = combatState.EquipAt
+			if os.clock() - equipAt < 0.2 then
+				return false
+			end
+			combatState.EquipAt = os.clock()
+
+			pcall(function()
+				humanoid8:EquipTool(tool3)
+			end)
+
+			if tool3.Parent ~= parent then
+				pcall(function()
+					tool3.Parent = parent
+				end)
+			end
+
+			return tool3.Parent == parent
+		end
+
+		combat.Parts = function(player4)
+			player4 = player4 and player4.Character
+			local humanoidRootPart = player4 and player4:FindFirstChild("HumanoidRootPart")
+			local humanoid = player4 and player4:FindFirstChildOfClass("Humanoid")
+			if not humanoidRootPart or not humanoid or humanoid.Health <= 0 then
+				return nil, nil
+			end
+			return player4, humanoidRootPart
+		end
+
+		combat.Hittable = function(player5)
+			if not player5 or player5 == localPlayer or player5.Parent ~= Players then
+				return false
+			end
+			local character9, rootPartE = combat.Parts(player5)
+			if not character9 then
+				return false
+			end
+
+			if character9:GetAttribute("IsTrapped") == true or player5:GetAttribute("InBossArena") then
+				return false
+			end
+			return not saeApi.InsideBase(rootPartE.Position)
+		end
+
+		local function getGuardWalls()
+			local wallsAt = combatState.WallsAt
+			if os.clock() < wallsAt then
+				return combatState.Walls
+			end
+			combatState.WallsAt = os.clock() + 5
+			local walls = {}
+			local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+			world = world and world:FindFirstChild("Build")
+
+			if world then
+				for _, child in ipairs(world:GetChildren()) do
+					local collisions = child:FindFirstChild("COLLISIONS")
+					collisions = collisions and collisions:FindFirstChild("GUARD NO COLLIDE")
+
+					if collisions then
+						for _, child2 in ipairs(collisions:GetChildren()) do
+							if wallNames[child2.Name] then
+								if child2:IsA("BasePart") then
+									table.insert(walls, child2)
+								end
+
+								for _, descendant in ipairs(child2:GetDescendants()) do
+									if descendant:IsA("BasePart") then
+										table.insert(walls, descendant)
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+
+			combatState.Walls = walls
+			return walls
+		end
+
+		local function sortAxes(sizeVec)
+			if sizeVec.X <= sizeVec.Y and sizeVec.X <= sizeVec.Z then
+				return "X", "Y", "Z"
+			end
+
+			if sizeVec.Y <= sizeVec.Z then
+				return "Y", "X", "Z"
+			end
+			return "Z", "X", "Y"
+		end
+
+		local function dominantAxis(cFrame)
+			local rightAbsY = math.abs(cFrame.RightVector.Y)
+			local upAbsY = math.abs(cFrame.UpVector.Y)
+			local lookAbsY = math.abs(cFrame.LookVector.Y)
+			if rightAbsY >= upAbsY and rightAbsY >= lookAbsY then
+				return "X"
+			end
+
+			if upAbsY >= lookAbsY then
+				return "Y"
+			end
+			return "Z"
+		end
+
+		local function isAxisNearWall(localPos, halfSize, axisPrimary, axisSecondary)
+			if axisPrimary == axisSecondary then
+				return true
+			end
+			local axisLimit = halfSize[axisPrimary] + wallPadding
+			return math.abs(localPos[axisPrimary]) <= axisLimit
+		end
+
+		local function pushOffWalls(fromPos, toPos)
+			for _, wallPart in ipairs(getGuardWalls()) do
+				if wallPart.Parent then
+					local cFrame = wallPart.CFrame
+					local size = wallPart.Size
+					local axisFirst, axisSecond, axisThird = sortAxes(size)
+					local domAxis = dominantAxis(cFrame)
+					local halfSizeVec = size / 2
+					local toLocal = cFrame:PointToObjectSpace(toPos)
+
+					if isAxisNearWall(toLocal, halfSizeVec, axisSecond, domAxis) and isAxisNearWall(toLocal, halfSizeVec, axisThird, domAxis) then
+						local fromLocal = cFrame:PointToObjectSpace(fromPos)
+						local fromAxisAbs = math.abs(fromLocal[axisFirst])
+						local wallSide = combatState.WallSide[wallPart]
+
+						if fromAxisAbs >= halfSizeVec[axisFirst] + wallPadding * 0.5 or wallSide == nil and fromAxisAbs >= halfSizeVec[axisFirst] then
+							wallSide = fromLocal[axisFirst] >= 0 and 1 or -1
+							combatState.WallSide[wallPart] = wallSide
+						elseif wallSide == nil then
+							wallSide = fromLocal[axisFirst] >= 0 and 1 or -1
+						end
+
+						local wallLimit = halfSizeVec[axisFirst] + wallPadding
+
+						if toLocal[axisFirst] * wallSide < wallLimit then
+							local localOffset = { X = toLocal.X, Y = toLocal.Y, Z = toLocal.Z, [axisFirst] = wallSide * wallLimit }
+							toPos = cFrame:PointToWorldSpace(Vector3.new(localOffset.X, localOffset.Y, localOffset.Z))
+						end
+					end
+				end
+			end
+
+			return toPos
+		end
+
+		combat.KeepOffWalls = function(fromPosition, toPosition)
+			local correctedPos = pushOffWalls(fromPosition, toPosition)
+			local moveDelta = correctedPos - fromPosition
+
+			if wallPadding < moveDelta.Magnitude then
+				local currentPos = fromPosition
+
+				for i = 1, 6 do
+					local stepPos = fromPosition + moveDelta * (i / wallSteps)
+					local stepResult = pushOffWalls(currentPos, stepPos)
+					if (stepResult - stepPos).Magnitude > 0.01 then
+						return pushOffWalls(fromPosition, stepResult)
+					end
+					currentPos = stepResult
+				end
+			end
+
+			return correctedPos
+		end
+
+		combat.ResetWalls = function()
+			table.clear(combatState.WallSide)
+		end
+
+		local lastGroundScanAt = 0
+		local lastGroundCharacter = nil
+
+		local function snapToGround(position2)
+			local character = localPlayer.Character
+
+			if os.clock() - lastGroundScanAt > 0.5 or character ~= lastGroundCharacter then
+				lastGroundScanAt = os.clock()
+				lastGroundCharacter = character
+				local filterDescendantsInstances = {}
+
+				for _, player in ipairs(Players:GetPlayers()) do
+					if player.Character then
+						table.insert(filterDescendantsInstances, player.Character)
+					end
+				end
+
+				raycastParams.FilterDescendantsInstances = filterDescendantsInstances
+			end
+
+			local hit = workspace:Raycast(position2 + Vector3.new(0, 60, 0), Vector3.new(0, -400, 0), raycastParams)
+			if hit and position2.Y < hit.Position.Y + groundOffset then
+				return Vector3.new(position2.X, hit.Position.Y + groundOffset, position2.Z)
+			end
+			return position2
+		end
+
+		local function updateTrack(trackKey, trackPart)
+			local track = combatState.Tracks[trackKey]
+
+			if not track then
+				local newTrack = { Samples = {}, Smooth = nil, Heading = nil }
+				combatState.Tracks[trackKey] = newTrack
+				track = newTrack
+			end
+
+			local now = os.clock()
+			local samples = track.Samples
+			table.insert(samples, { Time = now, Position = trackPart.Position })
+
+			while #samples > 2 and now - samples[1].Time > trackSampleWindow do
+				table.remove(samples, 1)
+			end
+
+			local assemblyLinearVelocity = trackPart.AssemblyLinearVelocity
+			local oldestSample = samples[1]
+			local sampleAge = now - oldestSample.Time
+			local trackVelocity
+
+			if sampleAge >= 0.03 then
+				trackVelocity = (trackPart.Position - oldestSample.Position) / sampleAge
+
+				if not (trackVelocity.Magnitude <= 1500 and assemblyLinearVelocity.Magnitude <= trackVelocity.Magnitude * 1.4) then
+					trackVelocity = assemblyLinearVelocity
+				end
+			else
+				trackVelocity = assemblyLinearVelocity
+			end
+
+			local vector = Vector3.new(trackVelocity.X, 0, trackVelocity.Z)
+			track.Smooth = track.Smooth and track.Smooth:Lerp(vector, 0.25) or vector
+			local smooth = track.Smooth
+
+			if smooth.Magnitude > 1 then
+				local heading = track.Heading and track.Heading:Lerp(smooth.Unit, 0.25) or smooth.Unit
+				track.Heading = heading.Magnitude > 0.01 and heading.Unit or smooth.Unit
+			end
+
+			return trackVelocity, vector, smooth, track
+		end
+
+		local function pickBestOption()
+			local totalShots = 0
+
+			for _, stat in ipairs(combatState.Stats) do
+				totalShots += stat.Shots
+			end
+
+			local option = combatState.Option
+			local bestScore = -math.huge
+
+			for i, stat in ipairs(combatState.Stats) do
+				local shotsPlusOne = stat.Shots + 1
+				local ucbScore = (stat.Hits + 1) / (stat.Shots + 2) + math.sqrt(2 * math.log(totalShots + 2) / shotsPlusOne) * 0.35
+
+				if ucbScore > bestScore then
+					bestScore = ucbScore
+					option = i
+				end
+			end
+
+			combatState.Option = option
+			return option
+		end
+
+		local function resolvePendingHits()
+			local now = os.clock()
+
+			for i = #combatState.Pending, 1, -1 do
+				local pendingHit = combatState.Pending[i]
+				local statRecord = combatState.Stats[pendingHit.Option]
+
+				if pendingHit.RagdollBefore + 0.01 < ragdollEndTimeOf(pendingHit.Target) then
+					statRecord.Hits = statRecord.Hits + 1
+					statRecord.Shots = statRecord.Shots + 1
+					table.remove(combatState.Pending, i)
+				elseif pendingHit.Wait < now - pendingHit.At then
+					if (pendingHit.Tool and tonumber(pendingHit.Tool:GetAttribute("CooldownEndTime")) or 0) > pendingHit.CooldownBefore + 0.01 then
+						statRecord.Shots = statRecord.Shots + 1
+					end
+
+					table.remove(combatState.Pending, i)
+				end
+			end
+		end
+
+		combat.Plan = function(targetPlayer, selfRoot, targetRootPart, skipWallCheck)
+			if not targetRootPart then
+				_, targetRootPart = combat.Parts(targetPlayer)
+			end
+
+			if not targetRootPart or not targetRootPart.Parent then
+				return nil
+			end
+			local networkPing = math.clamp(localPlayer:GetNetworkPing(), 0, 1)
+			local leadTime = math.clamp(networkPing + pingCompensation, 0.05, 0.35)
+			local estimatedVelocity, planarVelocity, smoothVelocity, trackState = updateTrack(targetPlayer or targetRootPart, targetRootPart)
+			local optionIndex = pickBestOption()
+			local optionLead = sweepThresholds[optionIndex]
+			local position = targetRootPart.Position
+			local historicalPosition = position + estimatedVelocity * math.max(0, optionLead + networkPing - leadTime)
+			local currentPosition = position + estimatedVelocity * (optionLead + networkPing)
+			local magnitude = smoothVelocity.Magnitude
+			local heading = trackState.Heading
+
+			if not heading then
+				local vector = Vector3.new(selfRoot.Position.X - position.X, 0, selfRoot.Position.Z - position.Z)
+				heading = vector.Magnitude > 0.1 and vector.Unit or Vector3.new(0, 0, 1)
+			end
+
+			local character = localPlayer.Character
+			local batRange = combat.Range(character and combat.PickBat(character) or nil)
+			local leadPosition = position + smoothVelocity * (networkPing + optionLead + leadDefault + sweepAngleFactor) + (magnitude > 1 and smoothVelocity.Unit * hitsWeight * sweepScale or Vector3.zero)
+			local sweepAmplitude = math.max(5, math.min(batRange * 0.7, 6 + magnitude * 0.07)) * sweepScale
+			local now = os.clock()
+			local sweepOffset = (math.sin(now * 2 * 3.1415926535897931 / swingCooldown) * 0.5 + 0.5) * sweepAmplitude
+			local verticalBob = math.sin(now * 2 * 3.1415926535897931 / swingDelay) * maxSwingRange
+			local vector = Vector3.new(-heading.Z, 0, heading.X)
+
+			if vector:Dot(selfRoot.Position - leadPosition) < 0 then
+				vector = -vector
+			end
+
+			local aimPosition = leadPosition + heading * sweepOffset + vector * (planarVelocity.Magnitude < batMaxCooldown and 3 or 1.5) + Vector3.new(0, verticalBob, 0)
+			local position2 = selfRoot.Position
+
+			if not skipWallCheck then
+				position2 = combat.KeepOffWalls(selfRoot.Position, snapToGround(Vector3.new(aimPosition.X, aimPosition.Y, position.Z)))
+			end
+
+			return {
+				Goal = position2,
+				Velocity = Vector3.new(smoothVelocity.X, 0, smoothVelocity.Z),
+				Face = currentPosition,
+				Current = currentPosition,
+				Historical = historicalPosition,
+				Option = optionIndex,
+				Distance = (position - selfRoot.Position).Magnitude,
+			}
+		end
+
+		combat.Steer = function(steerRootPart, plan, currentSpeed, maxSpeed, deltaTime)
+			local clampedDt = math.max(deltaTime, 0.0041666666666666666)
+			local velocity = plan.Velocity
+			local desiredVelocity = velocity + (plan.Goal - steerRootPart.Position) / math.max(0.12, clampedDt)
+			local speedLimit = math.min(currentSpeed + velocity.Magnitude, maxSpeed)
+
+			if desiredVelocity.Magnitude > speedLimit then
+				desiredVelocity = desiredVelocity.Unit * speedLimit
+			end
+
+			local position = steerRootPart.Position
+			local nextPosition = position + desiredVelocity * clampedDt
+			local wallAdjustedPosition = combat.KeepOffWalls(position, nextPosition)
+
+			if (wallAdjustedPosition - nextPosition).Magnitude > 0.01 then
+				desiredVelocity = (wallAdjustedPosition - position) / clampedDt
+			end
+
+			local selfAdjustedPosition = combat.KeepOffWalls(position, position)
+
+			if (selfAdjustedPosition - position).Magnitude > 0.01 then
+				desiredVelocity = (selfAdjustedPosition - position) / math.max(0.12, clampedDt)
+			end
+
+			local assemblyLinearVelocity = desiredVelocity + Vector3.new(0, workspace.Gravity * clampedDt * 0.5, 0)
+
+			pcall(function()
+				local vector = Vector3.new(plan.Face.X - position.X, 0, plan.Face.Z - position.Z)
+
+				if vector.Magnitude > 0.05 then
+					steerRootPart.CFrame = CFrame.lookAt(position, position + vector.Unit)
+				end
+
+				steerRootPart.AssemblyLinearVelocity = assemblyLinearVelocity
+				steerRootPart.AssemblyAngularVelocity = Vector3.zero
+			end)
+		end
+
+		combat.TryHit = function(hitTarget, hitPlan)
+			resolvePendingHits()
+			if workspace:GetAttribute("PvPDisabled") == true then
+				return "Player hits are off right now"
+			end
+			local character = localPlayer.Character
+			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
+			local hitHumanoid = combat.Humanoid(character)
+			if not humanoidRootPart or not hitHumanoid or hitHumanoid.Health <= 0 then
+				return "Waiting for your character"
+			end
+			local hitBat = combat.PickBat(character)
+			if not hitBat then
+				return "No bat found"
+			end
+
+			if not equipTool(character, hitHumanoid, hitBat) then
+				return "Equipping " .. tostring(hitBat:GetAttribute("GearName") or hitBat.Name)
+			end
+
+			if not combat.Hittable(hitTarget) or combat.Ragdolled(hitTarget) then
+				return nil
+			end
+			hitPlan = hitPlan or combat.Plan(hitTarget, humanoidRootPart)
+			if not hitPlan then
+				return nil
+			end
+			local hitRange = combat.Range(hitBat) - sweepBaseTime
+			local predictedPosition = humanoidRootPart.Position - humanoidRootPart.AssemblyLinearVelocity * leadDefault
+			if (hitPlan.Historical - predictedPosition).Magnitude > hitRange and (hitPlan.Current - predictedPosition).Magnitude > hitRange then
+				return nil
+			end
+			local hitRemote = getBatTrigger()
+			if not hitRemote then
+				return nil
+			end
+			local clampedPing = math.clamp(localPlayer:GetNetworkPing(), 0, 1)
+			local cooldownEndTime = tonumber(hitBat:GetAttribute("CooldownEndTime")) or 0
+			if serverTime() < cooldownEndTime - clampedPing * 0.5 then
+				return nil
+			end
+			local lastFire = combatState.LastFire
+			if os.clock() - lastFire < math.max(0.12, clampedPing * 1.5) then
+				return nil
+			end
+			combatState.LastFire = os.clock()
+			combatState.Trace = combatState.Trace + 1
+
+			table.insert(combatState.Pending, {
+				Target = hitTarget,
+				Option = hitPlan.Option,
+				At = os.clock(),
+				Wait = math.max(0.5, clampedPing * 2 + 0.3),
+				RagdollBefore = ragdollEndTimeOf(hitTarget),
+				CooldownBefore = cooldownEndTime,
+				Tool = hitBat,
+			})
+
+			local str3 = string.format("%d:%d:%d", localPlayer.UserId, combatState.Trace, math.floor(serverTime() * 1000))
+
+			pcall(function()
+				hitRemote:FireServer(hitTarget, str3)
+			end)
+
+			return "Hitting " .. hitTarget.DisplayName
+		end
+
+		combat.ReadyBat = function()
+			local character = localPlayer.Character
+			local readyHumanoid = combat.Humanoid(character)
+			if not character or not readyHumanoid or readyHumanoid.Health <= 0 then
+				return false
+			end
+			local readyBat = combat.PickBat(character)
+			return readyBat ~= nil and equipTool(character, readyHumanoid, readyBat)
+		end
+
+		combat.Swing = function()
+			if saeApi.Steal.Active or saeApi.Steal.Carrying then
+				return false
+			end
+			local lastFire = combatState.LastFire
+			local flag4 = os.clock() - lastFire < 0.3
+
+			if not flag4 then
+				flag4 = os.clock() - (combatState.LastSwing or 0) < 0.15
+			end
+
+			if flag4 then
+				return false
+			end
+			local character = localPlayer.Character
+			local swingHumanoid = combat.Humanoid(character)
+			if not character or not swingHumanoid or swingHumanoid.Health <= 0 then
+				return false
+			end
+			local swingBat = combat.PickBat(character)
+			if not swingBat or not equipTool(character, swingHumanoid, swingBat) then
+				return false
+			end
+			combatState.LastSwing = os.clock()
+
+			pcall(function()
+				swingBat:Activate()
+			end)
+
+			return true
+		end
+
+		combat.HolderOf = function(uid)
+			local holderModel = workspace:FindFirstChild(uid)
+			if not holderModel then
+				return nil
+			end
+
+			for _, descendant in ipairs(holderModel:GetDescendants()) do
+				if descendant:IsA("JointInstance") or descendant:IsA("WeldConstraint") or descendant:IsA("RigidConstraint") then
+					local ok, result, result2 = pcall(function()
+						return descendant.Part0, descendant.Part1
+					end)
+
+					if ok then
+						for _, jointPart in ipairs({ result, result2 }) do
+							if typeof(jointPart) == "Instance" and not jointPart:IsDescendantOf(holderModel) then
+								local model = jointPart:FindFirstAncestorOfClass("Model")
+								local playerFromCharacter = model and (Players:GetPlayerFromCharacter(model) or Players:FindFirstChild(model.Name)) or nil
+								if playerFromCharacter and playerFromCharacter ~= localPlayer and playerFromCharacter:IsA("Player") then
+									return playerFromCharacter
+								end
+							end
+						end
+					end
+				end
+			end
+
+			return nil
+		end
+
+		task.spawn(function()
+			while not saeApi.CombatDisposed do
+				local holders = {}
+
+				if saeApi.CombatWantsHolders then
+					local eggState = tbl.EggState
+
+					if type(eggState) == "table" and type(eggState.ReadFieldEggs) == "function" then
+						local ok, result = pcall(eggState.ReadFieldEggs)
+						local records = ok and type(result) == "table" and result.Records or nil
+
+						if type(records) == "table" then
+							for _, record in pairs(records) do
+								if type(record) == "table" and record.State == "Carried" and type(record.Uid) == "string" then
+									local holderPlayer = combat.HolderOf(record.Uid)
+
+									if holderPlayer then
+										holders[holderPlayer] = true
+									end
+								end
+							end
+						end
+					end
+				end
+
+				combatState.Holders = holders
+				task.wait(0.3)
+			end
+		end)
+
+		combat.IsHolder = function(queriedPlayer)
+			return combatState.Holders[queriedPlayer] == true
+		end
+
+		local newLifeCallbacks = {}
+
+		combat.OnNewLife = function(lifeCallback)
+			table.insert(newLifeCallbacks, lifeCallback)
+		end
+
+		local function resetCombatState()
+			table.clear(combatState.Pending)
+			combatState.LastFire = 0
+			combatState.LastSwing = 0
+			combatState.EquipAt = 0
+			table.clear(combatState.Tracks)
+			table.clear(combatState.WallSide)
+			combatState.SpawnRagdoll = ragdollEndTimeOf(localPlayer)
+
+			for _, resetCallback in ipairs(newLifeCallbacks) do
+				pcall(resetCallback)
+			end
+		end
+
+		local characterAdded = localPlayer.CharacterAdded
+		local connect = characterAdded.Connect
+		local lifeConnections = { localPlayer.CharacterRemoving:Connect(resetCombatState), connect(characterAdded, resetCombatState) }
+
+		addCleanup(function()
+			saeApi.CombatDisposed = true
+
+			for _, lifeConnection in ipairs(lifeConnections) do
+				pcall(function()
+					lifeConnection:Disconnect()
+				end)
+			end
+		end)
+	end
+
+	do
+		local combat = saeApi.Combat
+		local targetModes = { "Nearest", "Egg Holders", "Specific Player" }
+		local switchMargin = 0.7
+		local str3 = "No other players"
+
+		local combatUi = {
+			Handles = {},
+			AuraHandle = nil,
+			Row = nil,
+			Picker = nil,
+			TargetMode = targetModes[1],
+			Picked = nil,
+			LabelToName = {},
+			Speed = 400,
+			MaxSpeed = 750,
+			Target = nil,
+			Plan = nil,
+			Moving = false,
+			Status = "Idle",
+			Shown = nil,
+			NamesDirty = true,
+		}
+
+		--!mv:omit
+		local function getSelectedTargetMode()
+			for i, modeName in ipairs(targetModes) do
+				if saeApi.Toggle(combatUi.Handles[i], false) then
+					return modeName
+				end
+			end
+
+			return nil
+		end
+
+		--!mv:omit
+		local function isAuraEnabled()
+			return saeApi.Toggle(combatUi.AuraHandle, false) == true
+		end
+
+		saeApi.CombatActive = function()
+			return getSelectedTargetMode() ~= nil or isAuraEnabled()
+		end
+
+		--!mv:omit
+		local function shouldTargetPlayer(candidatePlayer)
+			if not combat.Hittable(candidatePlayer) then
+				return false
+			end
+
+			if combatUi.TargetMode == targetModes[2] then
+				return combat.IsHolder(candidatePlayer)
+			end
+
+			if combatUi.TargetMode == targetModes[3] then
+				return combatUi.Picked ~= nil and candidatePlayer.Name == combatUi.Picked
+			end
+			return true
+		end
+
+		--!mv:omit
+		local function findChaseTarget(auraOrigin)
+			local target = combatUi.Target
+			local magnitude
+
+			if target and shouldTargetPlayer(target) then
+				local _, chaseTargetRoot = combat.Parts(target)
+				magnitude = (chaseTargetRoot.Position - auraOrigin).Magnitude
+			else
+				magnitude = math.huge
+				target = nil
+			end
+
+			local huge = math.huge
+			local bestPlayer = nil
+
+			for _, player in ipairs(Players:GetPlayers()) do
+				if player ~= target and shouldTargetPlayer(player) and not combat.Ragdolled(player) then
+					local _, playerRoot = combat.Parts(player)
+					local magnitude2 = (playerRoot.Position - auraOrigin).Magnitude
+
+					if magnitude2 < huge then
+						huge = magnitude2
+						bestPlayer = player
+					end
+				end
+			end
+
+			if target then
+				if bestPlayer and not combat.Ragdolled(target) and huge < magnitude * switchMargin then
+					return bestPlayer
+				end
+				return target
+			end
+
+			return bestPlayer
+		end
+
+		--!mv:omit
+		local function findNearestPlayer(searchOrigin, maxDistance)
+			local nearestPlayer = nil
+
+			for _, player in ipairs(Players:GetPlayers()) do
+				if player ~= localPlayer then
+					local character = player.Character
+					character = character and character:FindFirstChild("HumanoidRootPart")
+
+					if character then
+						local magnitude = (character.Position - searchOrigin).Magnitude
+
+						if magnitude < maxDistance and combat.Hittable(player) and not combat.Ragdolled(player) then
+							maxDistance = magnitude
+							nearestPlayer = player
+						end
+					end
+				end
+			end
+
+			return nearestPlayer, maxDistance
+		end
+
+		--!mv:omit
+		local function stopChasing()
+			combatUi.Plan = nil
+
+			if combatUi.Moving then
+				combatUi.Moving = false
+				saeApi.EndFlight()
+				saeApi.GodMode(false)
+				saeApi.Shield("combat", false)
+				combat.ResetWalls()
+			end
+
+			saeApi.ReleaseMovement("combat")
+		end
+
+		combat.OnNewLife(function()
+			combatUi.AuraVictim = nil
+			combatUi.Target = nil
+			combatUi.Plan = nil
+			pcall(stopChasing)
+		end)
+
+		--!mv:omit
+		local function isMovementBlocked()
+			local movement = saeApi.Movement
+			return saeApi.Steal.Active or saeApi.Steal.Carrying or saeApi.Steal.Wanted and saeApi.Toggle(autoStealToggle, false) or movement.Owner ~= nil and movement.Owner ~= "combat" and movement.Owner ~= "treadmill"
+		end
+
+		--!mv:omit
+		local function doAuraAttack(auraSelfRoot)
+			local character = localPlayer.Character
+			local auraRange = combat.Range(character and combat.PickBat(character) or nil) + 6
+			local auraVictim, auraVictimDistance = findNearestPlayer(auraSelfRoot.Position, auraRange + 24)
+
+			if not auraVictim or auraVictimDistance > auraRange then
+				combatUi.AuraVictim = nil
+
+				if auraVictim then
+					combat.ReadyBat()
+				end
+
+				combatUi.Status = "Aura ready, nobody in reach"
+				return
+			end
+
+			combatUi.AuraVictim = auraVictim
+			combatUi.Status = combat.TryHit(auraVictim, combat.Plan(auraVictim, auraSelfRoot, nil, true)) or "Aura on " .. auraVictim.DisplayName
+		end
+
+		--!mv:omit
+		local function updateCombat()
+			local activeMode = getSelectedTargetMode()
+
+			if activeMode and activeMode ~= combatUi.TargetMode then
+				combatUi.TargetMode = activeMode
+				combatUi.Target = nil
+			end
+
+			saeApi.CombatWantsHolders = activeMode == targetModes[2]
+			local auraActive = isAuraEnabled()
+			local flag4 = not activeMode
+
+			if flag4 then
+				if combatUi.Target or combatUi.Moving then
+					combatUi.Target = nil
+					stopChasing()
+				end
+			end
+
+			if flag4 and not auraActive then
+				combatUi.Status = "Idle"
+				return
+			end
+			local character = localPlayer.Character
+			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
+			local combatHumanoid = combat.Humanoid(character)
+
+			if not humanoidRootPart or not combatHumanoid or combatHumanoid.Health <= 0 then
+				combatUi.Target = nil
+				stopChasing()
+				combatUi.Status = "Waiting for your character"
+				return
+			end
+
+			if flag4 then
+				doAuraAttack(humanoidRootPart)
+				return
+			end
+			local chaseTarget = findChaseTarget(humanoidRootPart.Position)
+			combatUi.Target = chaseTarget
+
+			if not chaseTarget then
+				stopChasing()
+				if auraActive then
+					doAuraAttack(humanoidRootPart)
+					return
+				end
+				combatUi.Status = activeMode == targetModes[2] and "Waiting for someone to hold an egg" or activeMode == targetModes[3] and "Picked player is not reachable" or "No player to hit"
+				return
+			end
+
+			local plan = combat.Plan(chaseTarget, humanoidRootPart)
+			local flag5 = activeMode ~= targetModes[2]
+
+			if not isMovementBlocked() and (flag5 or not combat.SelfRagdolled()) and saeApi.ClaimMovement("combat") and not saeApi.AntiGuard.Busy then
+				if not combatUi.Moving then
+					combatUi.Moving = true
+					saeApi.Shield("combat", true)
+					saeApi.GodMode(true)
+					saeApi.BeginFlight()
+				end
+
+				saeApi.GodTick()
+				combatUi.Plan = plan
+			else
+				if combatUi.Moving then
+					stopChasing()
+				end
+
+				combatUi.Plan = nil
+			end
+
+			local hitStatus = combat.TryHit(chaseTarget, plan, flag5)
+			plan = plan and math.floor(plan.Distance + 0.5) or 0
+
+			if hitStatus then
+				combatUi.Status = hitStatus .. string.format("  %d studs", plan)
+			elseif isMovementBlocked() then
+				combatUi.Status = string.format("Waiting for Auto Steal, near %s", chaseTarget.DisplayName)
+			else
+				combatUi.Status = string.format("Chasing %s  %d studs", chaseTarget.DisplayName, plan)
+			end
+		end
+
+		--!mv:omit
+		local function buildPlayerOptions()
+			local playerList = {}
+
+			for _, player in ipairs(Players:GetPlayers()) do
+				if player ~= localPlayer then
+					table.insert(playerList, player)
+				end
+			end
+
+			table.sort(playerList, function(playerA, playerB)
+				return string.lower(playerA.DisplayName) < string.lower(playerB.DisplayName)
+			end)
+
+			local nameCounts = {}
+
+			for _, sortedPlayer in ipairs(playerList) do
+				nameCounts[sortedPlayer.DisplayName] = (nameCounts[sortedPlayer.DisplayName] or 0) + 1
+			end
+
+			local optionLabels = {}
+			local labelToName = {}
+
+			for _, playerEntry in ipairs(playerList) do
+				local displayName = playerEntry.DisplayName
+
+				if nameCounts[displayName] > 1 then
+					displayName = string.format("%s (@%s)", playerEntry.DisplayName, playerEntry.Name)
+				end
+
+				table.insert(optionLabels, displayName)
+				labelToName[displayName] = playerEntry.Name
+			end
+
+			if #optionLabels == 0 then
+				optionLabels[1] = str3
+			end
+
+			return optionLabels, labelToName
+		end
+
+		--!mv:omit
+		local function labelForPlayer(playerName)
+			for k, mappedName in pairs(combatUi.LabelToName) do
+				if mappedName == playerName then
+					return k
+				end
+			end
+
+			return nil
+		end
+
+		local connection = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
+			local plan = combatUi.Plan
+			if not plan or not combatUi.Moving then
+				return
+			end
+			local simRootPart = saeApi.Root()
+
+			if simRootPart then
+				combat.Steer(simRootPart, plan, combatUi.Speed, math.max(combatUi.Speed, combatUi.MaxSpeed), deltaTime)
+			end
+		end))
+
+		local uiUpdateInterval = 0.05
+		local nextUiUpdate = 0
+
+		local combatIdleUntil = 0
+		local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
+			local now = os.clock()
+			if now < combatIdleUntil then
+				return
+			end
+			local flag4 = getSelectedTargetMode() ~= nil
+			local auraEnabled = isAuraEnabled()
+
+			if not auraEnabled then
+				combatUi.AuraVictim = nil
+				if not flag4 then
+					combatIdleUntil = now + 0.2
+				end
+			end
+
+			if flag4 or not auraEnabled or now >= nextUiUpdate then
+				if auraEnabled and not flag4 then
+					nextUiUpdate = now + uiUpdateInterval
+				end
+
+				if not pcall(updateCombat) then
+					combatUi.Status = "Retrying"
+				end
+			end
+
+			if flag4 or auraEnabled and combatUi.AuraVictim ~= nil then
+				pcall(combat.Swing)
+			end
+
+			local row = combatUi.Row
+
+			if row and combatUi.Shown ~= combatUi.Status and type(row.Set) == "function" then
+				combatUi.Shown = combatUi.Status
+				pcall(row.Set, row, combatUi.Status)
+			end
+
+			local picker = combatUi.Picker
+
+			if combatUi.NamesDirty and picker and type(picker.SetOptions) == "function" then
+				combatUi.NamesDirty = false
+				local playerLabels, labelLookup = buildPlayerOptions()
+				combatUi.LabelToName = labelLookup
+				pcall(picker.SetOptions, picker, playerLabels, combatUi.Picked and labelForPlayer(combatUi.Picked) or playerLabels[1], false)
+			end
+		end))
+
+		local connection3 = Players.PlayerAdded:Connect(function()
+			combatUi.NamesDirty = true
+		end)
+
+		local connection4 = Players.PlayerRemoving:Connect(function(player)
+			combatUi.NamesDirty = true
+
+			if combatUi.Target == player then
+				combatUi.Target = nil
+			end
+		end)
+
+		addCleanup(function()
+			for _, activeConnection in ipairs({ connection, connection2, connection3, connection4 }) do
+				pcall(function()
+					activeConnection:Disconnect()
+				end)
+			end
+
+			combatUi.Target = nil
+			stopChasing()
+		end)
+
+		--!mv:omit
+		local function checkExclusiveToggle(toggleWidget, toggleName)
+			if saeApi.Toggle(toggleWidget, false) and saeApi.Toggle(saeApi.InvisibilityHandle, false) then
+				saeApi.UiDefer(function()
+					pcall(toggleWidget.Set, toggleWidget, false, false)
+					saeApi.Notify(toggleName, "Turn off Invisibility first, both cannot be on at the same time")
+				end)
+
+				return true
+			end
+
+			return false
+		end
+
+		combatUi.Row = combatSection:CreateText({ Name = "Hit Status", Text = "Idle" })
+		local targetGroup = linkhiveWindow:CreateExclusiveGroup({ Name = "Linkhive Combat Targets", MaxActive = 1 })
+
+		for i, toggleLabel in ipairs({ "Auto Hit Nearest Player", "Auto Hit Egg Holders", "Auto Hit Specific Player" }) do
+			local modeToggle = nil
+
+			modeToggle = combatSection:CreateToggle({
+				Name = toggleLabel,
+				Default = false,
+				Callback = function()
+					checkExclusiveToggle(modeToggle, toggleLabel)
+				end,
+			})
+
+			pcall(modeToggle.JoinExclusiveGroup, modeToggle, targetGroup)
+			combatUi.Handles[i] = modeToggle
+		end
+
+		local dropdownLabels, dropdownLookup = buildPlayerOptions()
+		combatUi.LabelToName = dropdownLookup
+
+		combatUi.Picker = combatSection:CreateDropdown({
+			Name = "Hit Player",
+			Options = dropdownLabels,
+			Default = dropdownLabels[1],
+			SubOf = combatUi.Handles[3],
+			Callback = function(selectedLabel)
+				combatUi.Picked = combatUi.LabelToName[tostring(selectedLabel)]
+				combatUi.Target = nil
+			end,
+		})
+
+		combatUi.AuraHandle = combatSection:CreateToggle({
+			Name = "Hit Aura",
+			Default = false,
+			Callback = function()
+				checkExclusiveToggle(combatUi.AuraHandle, "Hit Aura")
+			end,
+		})
+
+		pcall(combatUi.AuraHandle.JoinExclusiveGroup, combatUi.AuraHandle, targetGroup)
+		local chaseSettingsLabel = combatSection:CreateLabel({ Name = "Chase Settings", Text = "Chase Settings" })
+
+		combatSection:CreateSlider({
+			Name = "Hit Tween Speed",
+			SubOf = chaseSettingsLabel,
+			Min = 100,
+			Max = 1000,
+			Default = 400,
+			Increment = 10,
+			Unit = "studs/s",
+			Callback = function(speedValue)
+				combatUi.Speed = math.clamp(tonumber(speedValue) or 400, 100, 1000)
+			end,
+		})
+
+		combatSection:CreateSlider({
+			Name = "Hit Max Speed",
+			SubOf = chaseSettingsLabel,
+			Min = 100,
+			Max = 1000,
+			Default = 750,
+			Increment = 10,
+			Unit = "studs/s",
+			Callback = function(maxSpeedValue)
+				combatUi.MaxSpeed = math.clamp(tonumber(maxSpeedValue) or 750, 100, 1000)
+			end,
+		})
+
+		combatSection:CreateSlider({
+			Name = "Hit Lead",
+			SubOf = chaseSettingsLabel,
+			Note = "Stand further ahead of the target (+) or closer to them (-)",
+			Min = -400,
+			Max = 100,
+			Default = -275,
+			Increment = 1,
+			Callback = function(leadValue)
+				combat.SetLead(leadValue)
+			end,
+		})
+
+		combatSection:CreateSlider({
+			Name = "Hit Sweep",
+			SubOf = chaseSettingsLabel,
+			Note = "How far you move back and forth in front of the target",
+			Min = 0,
+			Max = 250,
+			Default = 60,
+			Increment = 1,
+			Unit = "%",
+			Callback = function(sweepValue)
+				combat.SetSweep(sweepValue)
+			end,
+		})
+
+		local quickBarPriority = 2
+		local quickBarButton = nil
+
+		--!mv:omit
+		local function getQuickPinStates()
+			local getState = linkhiveWindow.GetState
+			return linkhiveWindow:GetState("Quick Pinned Features"), getState(linkhiveWindow, "Quick Pin Groups")
+		end
+
+		--!mv:omit
+		local function getQuickPaths()
+			local quickPaths = {}
+
+			for _, hitHandle in ipairs({ combatUi.Handles[1], combatUi.Handles[2], combatUi.AuraHandle }) do
+				local ok, result = pcall(function()
+					return hitHandle:GetQuickPath()
+				end)
+
+				if ok and type(result) == "string" then
+					table.insert(quickPaths, result)
+				end
+			end
+
+			return quickPaths
+		end
+
+		--!mv:omit
+		local function areHitsPinned()
+			local pinnedFeaturesState, pinGroupsState = getQuickPinStates()
+			if not pinnedFeaturesState or not pinGroupsState then
+				return false
+			end
+			local pinnedPaths = pinnedFeaturesState:Get()
+			local pinGroupsMap = pinGroupsState:Get()
+			if type(pinnedPaths) ~= "table" or type(pinGroupsMap) ~= "table" then
+				return false
+			end
+			local quickPathList = getQuickPaths()
+			if #quickPathList == 0 then
+				return false
+			end
+
+			for _, quickPathEntry in ipairs(quickPathList) do
+				if not table.find(pinnedPaths, quickPathEntry) or tonumber(pinGroupsMap[quickPathEntry]) ~= quickBarPriority then
+					return false
+				end
+			end
+
+			return true
+		end
+
+		--!mv:omit
+		local function refreshQuickBarButton()
+			if quickBarButton and type(quickBarButton.SetActionText) == "function" then
+				pcall(quickBarButton.SetActionText, quickBarButton, areHitsPinned() and "Remove" or "Add")
+			end
+		end
+
+		--!mv:omit
+		local function toggleHitsOnQuickBar()
+			local pinnedFeaturesSnapshot, pinGroupsSnapshot = getQuickPinStates()
+			if not pinnedFeaturesSnapshot or not pinGroupsSnapshot then
+				saeApi.Notify("Quick Bar", "The Quick Bar is not ready yet, try again in a moment")
+				return
+			end
+			local isPinned = areHitsPinned()
+			local workingPinnedPaths = {}
+			local workingPinGroups = {}
+			local currentPinnedPaths = pinnedFeaturesSnapshot:Get()
+
+			if type(currentPinnedPaths) == "table" then
+				for i, pinnedPathEntry in ipairs(currentPinnedPaths) do
+					workingPinnedPaths[i] = pinnedPathEntry
+				end
+			end
+
+			local currentPinGroups = pinGroupsSnapshot:Get()
+
+			if type(currentPinGroups) == "table" then
+				for k, groupKey in pairs(currentPinGroups) do
+					workingPinGroups[k] = groupKey
+				end
+			end
+
+			for _, pathToPin in ipairs(getQuickPaths()) do
+				local existingIndex = table.find(workingPinnedPaths, pathToPin)
+
+				if isPinned then
+					if existingIndex then
+						table.remove(workingPinnedPaths, existingIndex)
+					end
+
+					workingPinGroups[pathToPin] = nil
+				else
+					workingPinGroups[pathToPin] = quickBarPriority
+
+					if not existingIndex then
+						table.insert(workingPinnedPaths, pathToPin)
+					end
+				end
+			end
+
+			pinGroupsSnapshot:Set(workingPinGroups)
+			pinnedFeaturesSnapshot:Set(workingPinnedPaths)
+			refreshQuickBarButton()
+			saeApi.Notify("Quick Bar", isPinned and "Removed the hit toggles from Quick Bar 2" or "Added the hit toggles to Quick Bar 2")
+		end
+
+		quickBarButton = combatSection:CreateButton({
+			Name = "Add/Remove Hits On Quick Bar 2",
+			Note = "Pin or unpin the hit toggles on Quick Bar 2",
+			ButtonText = "Add",
+			ConfirmText = "Done!",
+			Callback = function()
+				saeApi.UiDefer(toggleHitsOnQuickBar)
+			end,
+		})
+
+		task.delay(3, function()
+			saeApi.UiDefer(refreshQuickBarButton)
+		end)
+	end
+
+	espSection = saeApi.EspSection
+
+	--!mv:omit
+	local function loadFont(fontPath, fontWeight)
+		local ok, result = pcall(Font.new, fontPath, fontWeight, Enum.FontStyle.Normal)
+		return ok and result or nil
+	end
+
+	espModule = {
+		MainFont = loadFont("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.ExtraBold),
+		StatusFont = loadFont("rbxasset://fonts/families/FredokaOne.json", Enum.FontWeight.Regular),
+		Sequence = function(keypointSpecs)
+			local colorKeypoints = table.create(#keypointSpecs)
+
+			for i, keypointSpec in ipairs(keypointSpecs) do
+				colorKeypoints[i] = ColorSequenceKeypoint.new(keypointSpec[1], keypointSpec[2])
+			end
+
+			return ColorSequence.new(colorKeypoints)
+		end,
+	}
+
+	color = Color3.fromRGB
+	sequence = espModule.Sequence
+	palettes = {}
+
+	do
+		local gold = {}
+		local goldTextStops = {}
+		local goldTextStop1 = { 0, color(255, 231, 158) }
+		local goldTextStop2 = { 0.4, color(255, 196, 66) }
+		local goldTextStop3 = { 1, color(214, 142, 12) }
+		goldTextStops[1] = goldTextStop1
+		goldTextStops[2] = goldTextStop2
+		goldTextStops[3] = goldTextStop3
+		gold.Text = sequence(goldTextStops)
+		local goldStrokeStops = {}
+		local goldStrokeStop1 = { 0, color(122, 76, 0) }
+		local goldStrokeStop2 = { 0.55, color(62, 38, 0) }
+		local goldStrokeStop3 = { 1, color(20, 12, 0) }
+		goldStrokeStops[1] = goldStrokeStop1
+		goldStrokeStops[2] = goldStrokeStop2
+		goldStrokeStops[3] = goldStrokeStop3
+		gold.Stroke = sequence(goldStrokeStops)
+		gold.Outline = color(255, 232, 152)
+		palettes.Gold = gold
+	end
+
+	do
+		local orange = {}
+		local orangeTextStops = {}
+		local orangeTextStop1 = { 0, color(255, 198, 132) }
+		local orangeTextStop2 = { 0.4, color(255, 146, 40) }
+		local orangeTextStop3 = { 1, color(206, 92, 0) }
+		orangeTextStops[1] = orangeTextStop1
+		orangeTextStops[2] = orangeTextStop2
+		orangeTextStops[3] = orangeTextStop3
+		orange.Text = sequence(orangeTextStops)
+		local orangeStrokeStops = {}
+		local orangeStrokeStop1 = { 0, color(112, 54, 0) }
+		local orangeStrokeStop2 = { 0.55, color(56, 27, 0) }
+		local orangeStrokeStop3 = { 1, color(18, 8, 0) }
+		orangeStrokeStops[1] = orangeStrokeStop1
+		orangeStrokeStops[2] = orangeStrokeStop2
+		orangeStrokeStops[3] = orangeStrokeStop3
+		orange.Stroke = sequence(orangeStrokeStops)
+		orange.Outline = color(255, 194, 112)
+		palettes.Orange = orange
+	end
+
+	do
+		local red = {}
+		local redTextStops = {}
+		local redTextStop1 = { 0, color(255, 105, 105) }
+		local redTextStop2 = { 0.4, color(255, 28, 40) }
+		local redTextStop3 = { 1, color(184, 0, 18) }
+		redTextStops[1] = redTextStop1
+		redTextStops[2] = redTextStop2
+		redTextStops[3] = redTextStop3
+		red.Text = sequence(redTextStops)
+		local redStrokeStops = {}
+		local redStrokeStop1 = { 0, color(124, 0, 15) }
+		local redStrokeStop2 = { 0.55, color(61, 0, 9) }
+		local redStrokeStop3 = { 1, color(18, 0, 3) }
+		redStrokeStops[1] = redStrokeStop1
+		redStrokeStops[2] = redStrokeStop2
+		redStrokeStops[3] = redStrokeStop3
+		red.Stroke = sequence(redStrokeStops)
+		red.Outline = color(255, 128, 138)
+		palettes.Red = red
+	end
+end
+
+do
+	local espCtx = {
+		espModule = espModule,
+		espSection = espSection,
+		color = color,
+		sequence = sequence,
+		palettes = palettes,
+		generateRandomId = generateRandomId,
+		tbl = tbl,
+		localPlayer = localPlayer,
+		addCleanup = addCleanup,
+		saeApi = saeApi,
+		fixNoneLabel = fixNoneLabel,
+		uiParent = uiParent,
+		networking = networking,
+		mutationLabel = mutationLabel,
+		createValueSlider = createValueSlider,
+		Players = Players,
+		RunService = RunService,
+		ReplicatedStorage = ReplicatedStorage,
+	}
+	lib.espCtx = espCtx
+	local ESP = lib.LoadUI("ESP", espCtx) or {}
+	lib.ESP = ESP
+
+	local stealPanelCtx = {
+		ui = lib.UI, gui = lib.Gui, services = lib.uiCtx and lib.uiCtx.services,
+		store = lib.UIConfig.store, setStored = lib.UIConfig.setStored, pathKey = lib.UIConfig.pathKey,
+		LinkhiveLib = LinkhiveLib, addCleanup = addCleanup, autoStealToggle = autoStealToggle,
+		stealPanelToggle = saeApi.StealPanelToggle,
+		espModule = espModule, generateRandomId = generateRandomId, linkhiveWindow = linkhiveWindow,
+		localPlayer = localPlayer, networking = networking, saeApi = saeApi,
+		stealPriority = stealPriority, stealPriorityOptions = stealPriorityOptions, tbl = tbl,
+	}
+	lib.stealPanelCtx = stealPanelCtx
+	local StealPanel = lib.LoadUI("StealPanel", stealPanelCtx) or {}
+	lib.StealPanel = StealPanel
+
+end
+
+local notify, TweenService, GuiService, StarterGui, antiGuard, antiGuardTheme, LinkhiveAntiGuard
+
+do
+
+	local progressionSection = linkhiveWindow:CreateTab({ Name = "Progress", SectionsExpanded = true }):CreateSection({ Name = "Auto Progression", Expanded = true })
+
+	do
+		local remoteCache = {}
+		local progressApi
+
+		progressApi = {
+			Remote = function(remoteName)
+				local cachedRemote = remoteCache[remoteName]
+				if cachedRemote ~= nil then
+					return cachedRemote or nil
+				end
+				local remote = networking:FindFirstChild(remoteName)
+				remoteCache[remoteName] = remote or false
+				return remote
+			end,
+			Invoke = function(remoteName, ...)
+				local remoteFunction = progressApi.Remote(remoteName)
+				if not remoteFunction or not remoteFunction:IsA("RemoteFunction") then
+					return false, nil
+				end
+				local ok, result = pcall(remoteFunction.InvokeServer, remoteFunction, ...)
+				return ok, result
+			end,
+			Fire = function(eventName, ...)
+				local remoteEvent = progressApi.Remote(eventName)
+				if not remoteEvent or not remoteEvent:IsA("RemoteEvent") then
+					return false
+				end
+				return pcall(remoteEvent.FireServer, remoteEvent, ...)
+			end,
+		}
+
+		--!mv:omit
+		local function saveData()
+			local save = tbl.Save
+			if type(save) ~= "table" or type(save.Get) ~= "function" then
+				return nil
+			end
+			local ok, result = pcall(save.Get)
+			return ok and type(result) == "table" and result or nil
+		end
+
+		progressApi.SaveData = saveData
+		local moneyFieldNames = { "Money", "Cash", "Coins", "Currency", "Balance" }
+
+		progressApi.Money = function()
+			local savedMoneyData = saveData()
+
+			if savedMoneyData then
+				for _, moneyFieldName in ipairs(moneyFieldNames) do
+					local num = tonumber(savedMoneyData[moneyFieldName])
+					if num then
+						return num
+					end
+				end
+			end
+
+			local leaderstats = localPlayer:FindFirstChild("leaderstats")
+
+			if leaderstats then
+				for _, statFieldName in ipairs(moneyFieldNames) do
+					local statInstance = leaderstats:FindFirstChild(statFieldName)
+					if statInstance and tonumber(statInstance.Value) then
+						return tonumber(statInstance.Value)
+					end
+				end
+			end
+
+			return nil
+		end
+
+		progressApi.AddWorker = scheduler.Add
+		progressApi.Backoff = scheduler.Backoff
+
+		local watchedFieldNames = {
+			"Money",
+			"BaseUpgradeLevel",
+			"TreadmillUpgradeLevel",
+			"TrailInventory",
+			"PendingOfflineMoney",
+		}
+
+		local save = tbl.Save
+
+		if type(save) == "table" and type(save.FieldSignal) == "function" then
+			for _, watchedFieldName in ipairs(watchedFieldNames) do
+				local ok, result = pcall(save.FieldSignal, watchedFieldName)
+
+				if ok and type(result) == "table" and type(result.Connect) == "function" then
+					local ok2, result2 = pcall(result.Connect, result, function()
+						local nowWake = os.clock()
+						if nowWake - (saeApi.LastFieldWake or 0) < 1.5 then return end
+						saeApi.LastFieldWake = nowWake
+						scheduler.Wake()
+					end)
+
+					if ok2 and result2 then
+						addCleanup(function()
+							pcall(function()
+								result2:Disconnect()
+							end)
+						end)
+					end
+				end
+			end
+		end
+
+		local autoBuyTrailToggle = nil
+		local trailList = nil
+		local attemptedTrailIds = {}
+
+		--!mv:omit
+		local function buildTrailList()
+			local trailsData = safeRequire(function()
+				return ReplicatedStorage.Data.Trails
+			end)
+
+			local directory = type(trailsData) == "table" and trailsData.Directory or nil
+			if type(directory) ~= "table" then
+				return {}
+			end
+			local trailRecords = {}
+
+			for k, trailEntry in pairs(directory) do
+				if type(trailEntry) == "table" then
+					table.insert(trailRecords, { Id = tostring(trailEntry._id or k), Price = tonumber(trailEntry.Price) or math.huge })
+				end
+			end
+
+			table.sort(trailRecords, function(entryA, entryB)
+				return entryA.Price < entryB.Price
+			end)
+
+			return trailRecords
+		end
+
+		--!mv:omit
+		local function autoBuyTrailWorker(backoffArg)
+			if not espModule.ReadToggle(autoBuyTrailToggle, false) then
+				return false
+			end
+			trailList = trailList or buildTrailList()
+			local trailSaveData = progressApi.SaveData()
+			if not trailSaveData or #trailList == 0 then
+				return false
+			end
+			local trailInventory = type(trailSaveData.TrailInventory) == "table" and trailSaveData.TrailInventory or {}
+			local trailMoney = tonumber(trailSaveData.Money) or 0
+
+			for _, trail in ipairs(trailList) do
+				if trailInventory[trail.Id] ~= true and not attemptedTrailIds[trail.Id] and trail.Price <= trailMoney then
+					local AskPurchase, purchaseResult = progressApi.Invoke("RF/Trailwear/AskPurchase", trail.Id)
+					if AskPurchase and purchaseResult ~= false then
+						return true
+					end
+					attemptedTrailIds[trail.Id] = true
+					progressApi.Backoff(backoffArg)
+					return false
+				end
+			end
+
+			return false
+		end
+
+		autoBuyTrailToggle = progressionSection:CreateToggle({
+			Name = "Auto Buy Trail",
+			Note = "Automatically buy available trails when affordable",
+			Default = false,
+			Callback = function()
+				table.clear(attemptedTrailIds)
+				trailList = nil
+			end,
+		})
+
+		progressApi.AddWorker(autoBuyTrailWorker)
+		local autoUpgradeBaseToggle = nil
+
+		--!mv:omit
+		local function autoUpgradeBaseWorker()
+			if not espModule.ReadToggle(autoUpgradeBaseToggle, false) then
+				return false
+			end
+			local baseSaveData = progressApi.SaveData()
+			if not baseSaveData then
+				return false
+			end
+
+			local basesData = safeRequire(function()
+				return ReplicatedStorage.Data.Bases
+			end)
+
+			local bases = type(basesData) == "table" and basesData.BASES or nil
+			if type(bases) ~= "table" then
+				return false
+			end
+			local baseLevel = tonumber(baseSaveData.BaseUpgradeLevel) or 0
+			local ok = nil
+
+			if type(basesData.GetMaxBaseLevel) == "function" then
+				local result
+				ok, result = pcall(basesData.GetMaxBaseLevel)
+				ok = ok and tonumber(result) or nil
+			end
+
+			if ok and baseLevel >= ok then
+				return false
+			end
+			local nextBase = bases[baseLevel + 1]
+			local num = type(nextBase) == "table" and tonumber(nextBase.Cost) or nil
+
+			if num then
+				num = (tonumber(baseSaveData.Money) or 0) >= num
+			end
+
+			if num then
+				return progressApi.Fire("RE/Homestead/AskBaseTierRaise")
+			end
+			return false
+		end
+
+		autoUpgradeBaseToggle = progressionSection:CreateToggle({
+			Name = "Auto Upgrade Base",
+			Note = "Automatically upgrade base when money is available",
+			Default = false,
+		})
+
+		progressApi.AddWorker(autoUpgradeBaseWorker)
+		local autoUpgradeTreadmillToggle = nil
+
+		--!mv:omit
+		local function autoUpgradeTreadmillWorker()
+			if not espModule.ReadToggle(autoUpgradeTreadmillToggle, false) then
+				return false
+			end
+			local treadmillSaveData = progressApi.SaveData()
+			if not treadmillSaveData then
+				return false
+			end
+
+			local treadmillsData = safeRequire(function()
+				return ReplicatedStorage.Data.Treadmills
+			end)
+
+			if type(treadmillsData) ~= "table" or type(treadmillsData.GetByUpgradeLevel) ~= "function" then
+				return false
+			end
+			local ok, result = pcall(treadmillsData.GetByUpgradeLevel, (tonumber(treadmillSaveData.TreadmillUpgradeLevel) or 0) + 1)
+			if not ok or type(result) ~= "table" then
+				return false
+			end
+			local id2 = result._id
+			local huge = tonumber(result.Price) or math.huge
+			local flag4 = type(id2) == "string"
+
+			if flag4 then
+				flag4 = (tonumber(treadmillSaveData.Money) or 0) >= huge
+			end
+
+			if flag4 then
+				local AskTierRaise, tierRaiseResult = progressApi.Invoke("RF/Treadmill/AskTierRaise", id2)
+				return AskTierRaise and tierRaiseResult ~= false
+			end
+			return false
+		end
+
+		autoUpgradeTreadmillToggle = progressionSection:CreateToggle({
+			Name = "Auto Upgrade Treadmill",
+			Note = "Automatically upgrade treadmill when money is available",
+			Default = false,
+		})
+
+		progressApi.AddWorker(autoUpgradeTreadmillWorker)
+		local claimInterval = 15
+		local autoClaimToggle = nil
+		local claimElapsed = 15
+		local now = os.clock()
+
+		--!mv:omit
+		local function autoClaimWorker()
+			if not espModule.ReadToggle(autoClaimToggle, false) then
+				return false
+			end
+			local now2 = os.clock()
+			claimElapsed += now2 - now
+			now = now2
+			local num = progressApi.SaveData()
+			num = num and tonumber(num.PendingOfflineMoney) or nil
+
+			if num == nil then
+				local PendingCheck, pendingCheckResult = progressApi.Invoke("RF/AwayEarnings/PendingCheck")
+				num = PendingCheck and pendingCheckResult ~= false and pendingCheckResult ~= nil and 1 or 0
+			end
+
+			local flag4 = false
+
+			if num > 0 then
+				local collectResult
+				flag4, collectResult = progressApi.Invoke("RF/AwayEarnings/AskCollect")
+				flag4 = flag4 and collectResult ~= false
+			end
+
+			if claimInterval <= claimElapsed then
+				claimElapsed = 0
+				local AskRedeemAll, redeemAllResult = progressApi.Invoke("RF/Codex/AskRedeemAll")
+				flag4 = flag4 or AskRedeemAll and redeemAllResult ~= false
+				progressApi.Invoke("RF/Codex/AskRedeemLimitedEgg")
+			end
+
+			return flag4
+		end
+
+		autoClaimToggle = progressionSection:CreateToggle({
+			Name = "Auto Claim",
+			Note = "Claim offline money & index rewards",
+			Default = false,
+			Callback = function()
+				claimElapsed = claimInterval
+			end,
+		})
+
+		progressApi.AddWorker(autoClaimWorker)
+	end
+
+	saeApi.IndexClaimHandle = progressionSection:CreateToggle({
+		Name = "Auto Claim Index",
+		Note = "Claim index rewards as soon as they unlock",
+		Default = false,
+		Callback = function()
+			if type(saeApi.IndexClaimRestart) == "function" then
+				saeApi.IndexClaimRestart()
+			end
+		end,
+	})
+
+	notify = MV_OMIT(function(notifyTitle, notifyText)
+		if type(v.Notify) == "function" then
+			pcall(v.Notify, notifyTitle, notifyText, 5)
+		end
+	end)
+
+	local serverSection = linkhiveWindow:CreateTab({ Name = "Server", SectionsExpanded = true }):CreateSection({ Name = "Server", Expanded = true })
+	local TeleportService = game:GetService("TeleportService")
+	local HttpService = game:GetService("HttpService")
+	local GuiService2 = game:GetService("GuiService")
+
+	do
+		--!mv:omit
+		local function getQueueOnTeleport()
+			if false then
+				return queue_on_teleport
+			end
+
+			if type(queueonteleport) == "function" then
+				return queueonteleport
+			end
+
+			if type(syn) == "table" and type(syn.queue_on_teleport) == "function" then
+				return syn.queue_on_teleport
+			end
+
+			if type(fluxus) == "table" and type(fluxus.queue_on_teleport) == "function" then
+				return fluxus.queue_on_teleport
+			end
+			return nil
+		end
+
+		--!mv:omit
+		local function setAutoLoadEnabled(autoLoadEnabled)
+			pcall(function()
+				TeleportService:SetTeleportSetting("__LinkhiveAutoLoadScriptEnabled", autoLoadEnabled)
+			end)
+
+			if not autoLoadEnabled then
+				return true
+			end
+			local queueOnTeleport = getQueueOnTeleport()
+			if not queueOnTeleport then
+				return false
+			end
+
+			return true
+		end
+
+		local autoLoadToggle = nil
+
+		--!mv:omit
+		local function applyAutoLoadToggle()
+			if autoLoadToggle and saeApi.Toggle(autoLoadToggle, false) then
+				setAutoLoadEnabled(true)
+			end
+		end
+
+		autoLoadToggle = nil
+
+		local str = "Least Players"
+		local teleportTimeout = 10
+		local teleportDeadline = 0
+		local currentJobId = nil
+		local visitedJobs = {}
+		local flag4 = false
+		local hopAttempt = 0
+		local flag5 = false
+		local serverListCache = nil
+		local str2 = ""
+		local serverListCachedAt = 0
+		local serverListCacheTtl = 60
+
+		--!mv:omit
+		local function markJobVisited(visitedJobId)
+			teleportDeadline = 0
+			currentJobId = nil
+
+			if visitedJobId then
+				visitedJobs[visitedJobId] = true
+			end
+		end
+
+		pcall(function()
+			TeleportService.TeleportInitFailed:Connect(function(initFailedPlayer, teleportResult, teleportError)
+				if not currentJobId then
+					return
+				end
+				markJobVisited(currentJobId)
+				flag5 = true
+
+				if not flag4 then
+					notify("Server Hop Failed", tostring(teleportError ~= "" and teleportError or teleportResult))
+				end
+			end)
+		end)
+
+		--!mv:omit
+		local function fetchServerList(sortMode)
+			local str3 = tostring(game.JobId or "")
+			local serverList = {}
+			local flag6 = sortMode == "Random"
+			local str4 = sortMode == "Least Players" and "Asc" or "Desc"
+			local maxPages = flag6 and 3 or 6
+			local nextPageCursor = nil
+
+			for i = 1, maxPages do
+				local str5 = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=%s&excludeFullGames=true&limit=100", game.PlaceId, str4)
+
+				if nextPageCursor and nextPageCursor ~= "" then
+					str5 ..= "&cursor=" .. HttpService:UrlEncode(nextPageCursor)
+				end
+
+				local ok, result = pcall(function()
+					return HttpService:JSONDecode(game:HttpGet(str5))
+				end)
+
+				if not ok or type(result) ~= "table" then
+					return serverList, false
+				end
+				local ipairs = ipairs
+				local data = result.data or {}
+
+				for _, serverEntry in ipairs(data) do
+					local str6 = tostring(serverEntry.id or "")
+					local huge = tonumber(serverEntry.playing) or math.huge
+					local maxPlayers = tonumber(serverEntry.maxPlayers) or 0
+
+					if str6 ~= "" and str6 ~= str3 and huge < maxPlayers then
+						serverList[#serverList + 1] = { Id = str6, Playing = huge, Room = maxPlayers - huge }
+					end
+				end
+
+				if #serverList > 0 and not flag6 then
+					break
+				end
+				nextPageCursor = result.nextPageCursor
+				if not nextPageCursor or nextPageCursor == "" then
+					break
+				end
+			end
+
+			return serverList, true
+		end
+
+		--!mv:omit
+		local function serverHop(hopMode)
+			local hopServers
+
+			if serverListCache and str2 == hopMode and os.clock() - serverListCachedAt < serverListCacheTtl then
+				hopServers = serverListCache
+			else
+				local fetchOk
+				hopServers, fetchOk = fetchServerList(hopMode)
+				if not fetchOk then
+					return "fetch"
+				end
+				serverListCache = hopServers
+				str2 = hopMode
+				serverListCachedAt = os.clock()
+			end
+
+			--!mv:omit
+			local function filterServersByRoom(minRoom)
+				local eligibleServers = {}
+
+				for _, candidateServer in ipairs(hopServers) do
+					if not visitedJobs[candidateServer.Id] and candidateServer.Room >= minRoom then
+						eligibleServers[#eligibleServers + 1] = candidateServer
+					end
+				end
+
+				return eligibleServers
+			end
+
+			local candidates = filterServersByRoom(2)
+
+			if #candidates == 0 then
+				candidates = filterServersByRoom(1)
+			end
+
+			if #candidates == 0 and next(visitedJobs) ~= nil then
+				table.clear(visitedJobs)
+				candidates = filterServersByRoom(1)
+			end
+
+			if #candidates == 0 then
+				markJobVisited(nil)
+				serverListCache = nil
+				return "empty"
+			end
+
+			local id2
+
+			if hopMode == "Random" then
+				id2 = candidates[math.random(1, #candidates)].Id
+			else
+				table.sort(candidates, function(serverA, serverB)
+					if hopMode == "Least Players" then
+						return serverA.Playing < serverB.Playing
+					end
+					return serverA.Playing > serverB.Playing
+				end)
+
+				id2 = candidates[1].Id
+			end
+
+			flag5 = false
+			currentJobId = id2
+			teleportDeadline = os.clock() + teleportTimeout
+			pcall(applyAutoLoadToggle)
+
+			if not pcall(function()
+				TeleportService:TeleportToPlaceInstance(game.PlaceId, id2, localPlayer)
+			end) then
+				markJobVisited(id2)
+				return "failed"
+			end
+
+			local hopWaitDeadline = os.clock() + teleportTimeout
+
+			while os.clock() < hopWaitDeadline do
+				if flag5 then
+					return "denied"
+				end
+				task.wait(0.25)
+			end
+
+			return "waiting"
+		end
+
+		saeApi.ServerHop = serverHop
+
+		serverSection:CreateDropdown({
+			Name = "Server Hop Mode",
+			Options = { "Most Players", "Random", "Least Players" },
+			Default = "Least Players",
+			Callback = function(hopModeValue)
+				str = tostring(hopModeValue or "Least Players")
+			end,
+		})
+
+		serverSection:CreateButton({
+			Name = "Server Hop",
+			ButtonText = "Hop",
+			Callback = function()
+				hopAttempt += 1
+				local attemptSnapshot = hopAttempt
+
+				task.spawn(function()
+					flag4 = true
+					local tryCount = 0
+
+					while attemptSnapshot == hopAttempt do
+						tryCount += 1
+						local hopStatus = serverHop(str)
+
+						if not (hopStatus == "waiting" or attemptSnapshot ~= hopAttempt) then
+							if hopStatus == "empty" then
+								serverListCache = nil
+								table.clear(visitedJobs)
+							end
+
+							if tryCount % 10 == 0 then
+								notify("Server Hop", string.format("Every server was full so far, %d tries.", tryCount))
+							end
+
+							task.wait(hopStatus == "fetch" and 1 or 0.1)
+							continue
+						end
+
+						break
+					end
+
+					if attemptSnapshot == hopAttempt then
+						flag4 = false
+					end
+				end)
+			end,
+		})
+	end
+
+	do
+		local rejoinCooldown = 8
+		local rejoinDeadline = 0
+		local str = ""
+		local jobIdInput = nil
+
+		--!mv:omit
+		local function isTeleportBusy()
+			return os.clock() < rejoinDeadline
+		end
+
+		--!mv:omit
+		local function setTeleportBusy(busy)
+			rejoinDeadline = busy and os.clock() + rejoinCooldown or 0
+		end
+
+		--!mv:omit
+		local function normalizeJobId(rawJobId)
+			local match = tostring(rawJobId or ""):match("^%s*(.-)%s*$")
+			return match:match("%x%x%x%x%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x") or match
+		end
+
+		--!mv:omit
+		local function readJobId()
+			local inputValue = str
+			local result = str
+
+			if jobIdInput then
+				local ok
+
+				ok, result = pcall(function()
+					local controller = jobIdInput._controller
+					return controller and controller.GetValue and controller.GetValue()
+				end)
+
+				if not (ok and type(result) == "string" and result ~= "") then
+					local exitTo = nil
+
+					for _, methodName in ipairs({ "Get", "GetValue", "GetText" }) do
+						local ok2, result2 = pcall(function()
+							return jobIdInput[methodName]
+						end)
+
+						if ok2 and type(result2) == "function" then
+							local ok3
+							ok3, result = pcall(result2, jobIdInput)
+							if ok3 and type(result) == "string" and result ~= "" then
+								exitTo = 1
+								break
+							end
+						end
+					end
+
+					if exitTo ~= 1 then
+						result = inputValue
+					end
+				end
+			end
+
+			local normalizedJobId = normalizeJobId(result)
+
+			if normalizedJobId == "" then
+				local ok, result2 = pcall(function()
+					local clipboardGetter = getclipboard or readclipboard or getrbxclipboard
+					return type(clipboardGetter) == "function" and clipboardGetter() or nil
+				end)
+
+				if ok and type(result2) == "string" then
+					normalizedJobId = normalizeJobId(result2)
+				end
+			end
+
+			return normalizedJobId
+		end
+
+		--!mv:omit
+		local function writeJobIdInput(jobIdToWrite)
+			if not jobIdInput then
+				return
+			end
+
+			pcall(function()
+				local controller = jobIdInput._controller
+
+				if controller and controller.SetValue then
+					controller.SetValue(jobIdToWrite, false)
+				end
+			end)
+
+			str = normalizeJobId(jobIdToWrite)
+		end
+
+		--!mv:omit
+		local function rejoinServer(rejoinFailTitle)
+			setTeleportBusy(true)
+			pcall(AutoLoadBeforeTeleport)
+
+			if not pcall(function()
+				if game.JobId ~= "" then
+					TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, localPlayer)
+				else
+					TeleportService:Teleport(game.PlaceId, localPlayer)
+				end
+			end) then
+				setTeleportBusy(false)
+				notify(rejoinFailTitle, "Roblox could not rejoin the server.")
+			end
+		end
+
+		pcall(function()
+			TeleportService.TeleportInitFailed:Connect(function(rejoinFailedPlayer, rejoinTeleportResult, rejoinErrorMessage)
+				if not isTeleportBusy() then
+					return
+				end
+				setTeleportBusy(false)
+				notify("Teleport Failed", tostring(rejoinErrorMessage ~= "" and rejoinErrorMessage or rejoinTeleportResult))
+			end)
+		end)
+
+		jobIdInput = serverSection:CreateInput({
+			Name = "Job ID",
+			Placeholder = "Paste a server Job ID...",
+			Default = "",
+			MaxLength = 100,
+			Callback = function(jobIdText)
+				str = normalizeJobId(jobIdText)
+			end,
+		})
+
+		if jobIdInput then
+			jobIdInput._configIgnored = true
+
+			if jobIdInput.State and not jobIdInput.State._registered then
+				jobIdInput.State._configIgnored = true
+			end
+		end
+
+		serverSection:CreateButton({
+			Name = "Join Job ID",
+			ButtonText = "Join",
+			Callback = function()
+				if isTeleportBusy() then
+					notify("Join Job ID Failed", "A teleport is already running, try again shortly.")
+					return
+				end
+				local joinJobId = readJobId()
+				if joinJobId == "" then
+					notify("Join Job ID Failed", "Paste a valid Job ID first.")
+					return
+				end
+				setTeleportBusy(true)
+				pcall(AutoLoadBeforeTeleport)
+
+				if not pcall(function()
+					TeleportService:TeleportToPlaceInstance(game.PlaceId, joinJobId, localPlayer)
+				end) then
+					setTeleportBusy(false)
+					notify("Join Job ID Failed", "Roblox could not join that server.")
+				end
+			end,
+		})
+
+		serverSection:CreateButton({
+			Name = "Copy Current Job ID",
+			ButtonText = "Copy",
+			Callback = function()
+				local str2 = tostring(game.JobId or "")
+				writeJobIdInput(str2)
+				local clipboardSetter = setclipboard or toclipboard
+				notify((type(clipboardSetter) == "function" and pcall(clipboardSetter, str2) or false) and "Job ID Copied" or "Job ID Shown", str2)
+			end,
+		})
+
+		serverSection:CreateButton({
+			Name = "Rejoin Server",
+			ButtonText = "Rejoin",
+			Callback = function()
+				if isTeleportBusy() then
+					notify("Rejoin Failed", "A teleport is already running, try again shortly.")
+					return
+				end
+				rejoinServer("Rejoin Failed")
+			end,
+		})
+
+		local rejoinState = { Option = nil, Fired = false, TeleportingAt = 0 }
+
+		--!mv:omit
+		local function isErrorPromptVisible()
+			local robloxPromptGui = CoreGui:FindFirstChild("RobloxPromptGui")
+			robloxPromptGui = robloxPromptGui and robloxPromptGui:FindFirstChild("promptOverlay")
+			return robloxPromptGui ~= nil and robloxPromptGui:FindFirstChild("ErrorPrompt") ~= nil
+		end
+
+		pcall(function()
+			local connection = localPlayer.OnTeleport:Connect(function(teleportState)
+				if teleportState == Enum.TeleportState.Failed then
+					rejoinState.TeleportingAt = 0
+				else
+					rejoinState.TeleportingAt = os.clock()
+				end
+			end)
+
+			addCleanup(function()
+				pcall(function()
+					connection:Disconnect()
+				end)
+			end)
+		end)
+
+		rejoinState.Option = serverSection:CreateToggle({ Name = "Auto Rejoin When Disconnect", Default = true })
+
+		--!mv:omit
+		local function handleDisconnectRejoin(disconnectMessage)
+			if rejoinState.Fired or rejoinState.Option == nil or not saeApi.Toggle(rejoinState.Option, false) or isTeleportBusy() then
+				return
+			end
+			local flag4 = rejoinState.TeleportingAt > 0
+
+			if flag4 then
+				local teleportingAt = rejoinState.TeleportingAt
+				flag4 = os.clock() - teleportingAt < 60
+			end
+
+			if flag4 then
+				return
+			end
+			local lowerMessage = string.lower(tostring(disconnectMessage or ""))
+			if lowerMessage == "" or string.find(lowerMessage, "teleport", 1, true) then
+				return
+			end
+			local errorCode = nil
+
+			pcall(function()
+				errorCode = GuiService2:GetErrorCode()
+			end)
+
+			if errorCode == Enum.ConnectionError.DisconnectDuplicatePlayer or string.find(lowerMessage, "banned", 1, true) or string.find(lowerMessage, "same account", 1, true) then
+				return
+			end
+			rejoinState.Fired = true
+			local placeId = game.PlaceId
+			local str2 = tostring(game.JobId or "")
+			local flag5 = string.find(lowerMessage, "shut", 1, true) ~= nil or string.find(lowerMessage, "no longer", 1, true) ~= nil or string.find(lowerMessage, "closed", 1, true) ~= nil
+			pcall(AutoLoadBeforeTeleport)
+			notify("Auto Rejoin", flag5 and "Server closed, joining another one." or "Disconnected, rejoining now.")
+
+			task.spawn(function()
+				local rejoinAttempt = 0
+
+				while true do
+					rejoinAttempt += 1
+					local flag6 = not flag5 and str2 ~= "" and rejoinAttempt <= 2
+
+					pcall(function()
+						if flag6 then
+							TeleportService:TeleportToPlaceInstance(placeId, str2, localPlayer)
+						else
+							TeleportService:Teleport(placeId, localPlayer)
+						end
+					end)
+
+					task.wait(flag6 and 4 or 5)
+				end
+			end)
+		end
+
+		pcall(function()
+			local connection = GuiService2.ErrorMessageChanged:Connect(function(errorMessage)
+				task.wait(0.3)
+
+				if isErrorPromptVisible() then
+					handleDisconnectRejoin(errorMessage)
+				end
+			end)
+
+			addCleanup(function()
+				pcall(function()
+					connection:Disconnect()
+				end)
+			end)
+		end)
+
+		task.spawn(function()
+			local robloxPromptGui = CoreGui:WaitForChild("RobloxPromptGui", 30)
+			robloxPromptGui = robloxPromptGui and robloxPromptGui:WaitForChild("promptOverlay", 30)
+			if not robloxPromptGui then
+				return
+			end
+
+			local connection = robloxPromptGui.ChildAdded:Connect(function(child)
+				if child.Name ~= "ErrorPrompt" then
+					return
+				end
+				task.wait(0.2)
+				local str2 = ""
+
+				for _, descendant in ipairs(child:GetDescendants()) do
+					if descendant:IsA("TextLabel") and descendant.Name == "ErrorMessage" then
+						str2 = descendant.Text
+					end
+				end
+
+				if str2 == "" then
+					pcall(function()
+						str2 = GuiService2:GetErrorMessage()
+					end)
+				end
+
+				handleDisconnectRejoin(str2 ~= "" and str2 or "disconnected")
+			end)
+
+			addCleanup(function()
+				pcall(function()
+					connection:Disconnect()
+				end)
+			end)
+		end)
+	end
+
+	local webhookTab = linkhiveWindow:CreateTab({ Name = "Webhook", SectionsExpanded = true })
+	lib.tabHandles["Webhook"] = webhookTab
+
+	local miscTab = linkhiveWindow:CreateTab({ Name = "Misc", SectionsExpanded = true })
+	local performanceSection = miscTab:CreateSection({ Name = "Performance", Expanded = true })
+
+	local animToggle
+	animToggle = performanceSection:CreateToggle({
+		Name = "UI Optimizer",
+		Note = "Removes every interface animation and effect (strokes, gradients, glows, pop-ups)",
+		Default = false,
+		Callback = function(optimizerState)
+			if type(optimizerState) ~= "boolean" then
+				optimizerState = saeApi.Toggle(animToggle, true)
+			end
+			LinkhiveLib.SetNoAnim(optimizerState == true)
+		end,
+	})
+
+	local soundToggle
+	soundToggle = performanceSection:CreateToggle({
+		Name = "Interface Sounds",
+		Note = "Soft click and open/close sounds",
+		Default = true,
+		Callback = function(soundState)
+			if type(soundState) ~= "boolean" then
+				soundState = saeApi.Toggle(soundToggle, true)
+			end
+			LinkhiveLib.SoundOn = soundState == true
+		end,
+	})
+
+	do
+		local Lighting = game:GetService("Lighting")
+		local optimizerYieldInterval = 0.003
+		local flag5 = false
+		local optimizerGeneration = 0
+		local thread = nil
+		local optimizerConnections = {}
+		local revertRecords = {}
+		local obj = setmetatable({}, { __mode = "k" })
+		local pendingDescendants = {}
+		local connection = nil
+
+		--!mv:omit
+		local function recordPropertyChange(propertyGetter, propertySetter, propertyTarget)
+			local ok, result = pcall(propertyGetter)
+			if not ok then
+				return
+			end
+			revertRecords[#revertRecords + 1] = { Setter = propertySetter, Value = result }
+			pcall(propertySetter, propertyTarget)
+		end
+
+		--!mv:omit
+		local function setInstanceProperty(targetInstance, propertyName, propertyValue)
+			local instanceProps = obj[targetInstance]
+
+			if not instanceProps then
+				instanceProps = {}
+				obj[targetInstance] = instanceProps
+			end
+
+			if instanceProps[propertyName] == nil then
+				local ok, result = pcall(function()
+					return targetInstance[propertyName]
+				end)
+
+				if not ok then
+					return
+				end
+				instanceProps[propertyName] = { Value = result }
+			end
+
+			pcall(function()
+				targetInstance[propertyName] = propertyValue
+			end)
+		end
+
+		--!mv:omit
+		local function stripEffects(effectInstance)
+			if not flag5 or not effectInstance.Parent then
+				return
+			end
+
+			if effectInstance:IsA("ParticleEmitter") then
+				setInstanceProperty(effectInstance, "Enabled", false)
+				setInstanceProperty(effectInstance, "Rate", 0)
+			elseif effectInstance:IsA("Trail") or effectInstance:IsA("Beam") then
+				setInstanceProperty(effectInstance, "Enabled", false)
+			elseif effectInstance:IsA("PointLight") or effectInstance:IsA("SpotLight") or effectInstance:IsA("SurfaceLight") then
+				setInstanceProperty(effectInstance, "Enabled", false)
+				setInstanceProperty(effectInstance, "Brightness", 0)
+			elseif effectInstance:IsA("Fire") or effectInstance:IsA("Smoke") or effectInstance:IsA("Sparkles") then
+				setInstanceProperty(effectInstance, "Enabled", false)
+			elseif effectInstance:IsA("Explosion") then
+				setInstanceProperty(effectInstance, "Visible", false)
+			elseif effectInstance:IsA("SpecialMesh") then
+				setInstanceProperty(effectInstance, "TextureId", "")
+			elseif effectInstance:IsA("Decal") or effectInstance:IsA("Texture") then
+				if not (effectInstance.Name == "face" and effectInstance.Parent and effectInstance.Parent.Name == "Head") then
+					setInstanceProperty(effectInstance, "Transparency", 1)
+				end
+			elseif effectInstance:IsA("MeshPart") then
+				setInstanceProperty(effectInstance, "RenderFidelity", Enum.RenderFidelity.Performance)
+				setInstanceProperty(effectInstance, "TextureID", "")
+				setInstanceProperty(effectInstance, "CastShadow", false)
+				setInstanceProperty(effectInstance, "Reflectance", 0)
+				setInstanceProperty(effectInstance, "Material", Enum.Material.SmoothPlastic)
+			elseif effectInstance:IsA("BasePart") then
+				setInstanceProperty(effectInstance, "CastShadow", false)
+				setInstanceProperty(effectInstance, "Reflectance", 0)
+				setInstanceProperty(effectInstance, "Material", Enum.Material.SmoothPlastic)
+			elseif effectInstance:IsA("PostEffect") then
+				setInstanceProperty(effectInstance, "Enabled", false)
+			elseif effectInstance:IsA("Clouds") then
+				setInstanceProperty(effectInstance, "Cover", 0)
+				setInstanceProperty(effectInstance, "Density", 0)
+			elseif effectInstance:IsA("Atmosphere") then
+				setInstanceProperty(effectInstance, "Density", 0)
+				setInstanceProperty(effectInstance, "Haze", 0)
+				setInstanceProperty(effectInstance, "Glare", 0)
+			end
+		end
+
+		--!mv:omit
+		local function disconnectOptimizer()
+			for _, optimizerConnection in ipairs(optimizerConnections) do
+				if optimizerConnection.Connected then
+					optimizerConnection:Disconnect()
+				end
+			end
+
+			table.clear(optimizerConnections)
+
+			if connection then
+				pcall(function()
+					connection:Disconnect()
+				end)
+
+				connection = nil
+			end
+		end
+
+		--!mv:omit
+		local function applyLowQuality()
+			local rendering = settings().Rendering
+			local terrain = workspace.Terrain
+
+			--!mv:omit
+			local function applyQualitySetting(qualityObject, qualityProperty, qualityValue)
+				recordPropertyChange(function()
+					return qualityObject[qualityProperty]
+				end, function(appliedValue)
+					qualityObject[qualityProperty] = appliedValue
+				end, qualityValue)
+			end
+
+			applyQualitySetting(rendering, "QualityLevel", Enum.QualityLevel.Level01)
+			applyQualitySetting(rendering, "MeshPartDetailLevel", Enum.MeshPartDetailLevel.Level01)
+			applyQualitySetting(rendering, "EditQualityLevel", Enum.QualityLevel.Level01)
+
+			local ok, result = pcall(function()
+				return UserSettings():GetService("UserGameSettings")
+			end)
+
+			if ok and result then
+				applyQualitySetting(result, "SavedQualityLevel", Enum.SavedQualitySetting.QualityLevel1)
+			end
+
+			applyQualitySetting(Lighting, "GlobalShadows", false)
+			applyQualitySetting(Lighting, "ShadowSoftness", 0)
+			applyQualitySetting(Lighting, "FogEnd", 9e9)
+			applyQualitySetting(Lighting, "Technology", Enum.Technology.Legacy)
+			applyQualitySetting(Lighting, "EnvironmentDiffuseScale", 0)
+			applyQualitySetting(Lighting, "EnvironmentSpecularScale", 0)
+			applyQualitySetting(terrain, "Decoration", false)
+			applyQualitySetting(terrain, "WaterWaveSize", 0)
+			applyQualitySetting(terrain, "WaterWaveSpeed", 0)
+			applyQualitySetting(terrain, "WaterReflectance", 0)
+			applyQualitySetting(terrain, "WaterTransparency", 1)
+		end
+
+		--!mv:omit
+		local function stripDescendants(stripRoot, stripGeneration)
+			local now = os.clock()
+
+			for _, descendant in ipairs(stripRoot:GetDescendants()) do
+				if not flag5 or optimizerGeneration ~= stripGeneration then
+					return false
+				end
+				stripEffects(descendant)
+
+				if os.clock() - now > optimizerYieldInterval then
+					RunService.Heartbeat:Wait()
+					now = os.clock()
+				end
+			end
+
+			return true
+		end
+
+		--!mv:omit
+		local function drainPendingDescendants()
+			if not flag5 or #pendingDescendants == 0 then
+				return
+			end
+			local now = os.clock()
+
+			while #pendingDescendants > 0 do
+				local pendingDescendant = table.remove(pendingDescendants)
+				stripEffects(pendingDescendant)
+				if not (os.clock() - now > optimizerYieldInterval) then
+					continue
+				end
+				break
+			end
+		end
+
+		--!mv:omit
+		local function restoreProperties()
+			local now = os.clock()
+
+			for k, instancePropMap in pairs(obj) do
+				if k.Parent then
+					for k2, propRecord in pairs(instancePropMap) do
+						pcall(function()
+							k[k2] = propRecord.Value
+						end)
+					end
+				end
+
+				obj[k] = nil
+
+				if optimizerYieldInterval < os.clock() - now then
+					RunService.Heartbeat:Wait()
+					now = os.clock()
+				end
+			end
+		end
+
+		--!mv:omit
+		local function disableOptimizer()
+			if not flag5 then
+				return
+			end
+			flag5 = false
+			optimizerGeneration += 1
+			disconnectOptimizer()
+			table.clear(pendingDescendants)
+
+			if thread then
+				pcall(task.cancel, thread)
+				thread = nil
+			end
+
+			restoreProperties()
+
+			for i = #revertRecords, 1, -1 do
+				local revertRecord = revertRecords[i]
+				pcall(revertRecord.Setter, revertRecord.Value)
+			end
+
+			table.clear(revertRecords)
+		end
+
+		--!mv:omit
+		local function enableOptimizer()
+			if flag5 then
+				return
+			end
+			flag5 = true
+			optimizerGeneration += 1
+			local generationSnapshot = optimizerGeneration
+			applyLowQuality()
+
+			--!mv:omit
+			local function watchDescendantAdded(watchedRoot)
+				optimizerConnections[#optimizerConnections + 1] = watchedRoot.DescendantAdded:Connect(function(descendant)
+					if flag5 and optimizerGeneration == generationSnapshot then
+						pendingDescendants[#pendingDescendants + 1] = descendant
+					end
+				end)
+			end
+
+			watchDescendantAdded(workspace)
+			watchDescendantAdded(Lighting)
+
+			connection = RunService.Heartbeat:Connect(MV_OMIT(function()
+				if flag5 and optimizerGeneration == generationSnapshot then
+					drainPendingDescendants()
+				end
+			end))
+
+			thread = task.spawn(function()
+				if stripDescendants(workspace, generationSnapshot) then
+					stripDescendants(Lighting, generationSnapshot)
+				end
+			end)
+		end
+
+		addCleanup(disableOptimizer)
+
+		performanceSection:CreateToggle({
+			Name = "Optimizer",
+			Note = "Strip shadows, textures and effects for the highest FPS",
+			Default = false,
+			Callback = function(optimizerToggleState)
+				if optimizerToggleState then
+					enableOptimizer()
+				else
+					task.spawn(disableOptimizer)
+				end
+			end,
+		})
+	end
+
+	do
+		local pillStats = game:GetService("Stats")
+		local pillHttp = game:GetService("HttpService")
+		local pillGenv = typeof(getgenv) == "function" and getgenv() or _G
+		local PILL_FILE = "Linkhive/StealAnEgg/Linkhive_Pill.json"
+		local rgb = Color3.fromRGB
+		local COL_BG, COL_STROKE, COL_MUTED = rgb(255, 246, 220), rgb(199, 148, 0), rgb(122, 95, 0)
+		local COL_GOOD, COL_WARN, COL_BAD = rgb(30, 122, 60), rgb(138, 90, 0), rgb(179, 38, 30)
+
+		if pillGenv.LinkhivePillGui then
+			pcall(function() pillGenv.LinkhivePillGui:Destroy() end)
+			pillGenv.LinkhivePillGui = nil
+		end
+
+		local pillPos = UDim2.new(0.5, -75, 0, 6)
+		pcall(function()
+			if type(isfile) == "function" and isfile(PILL_FILE) then
+				local d = pillHttp:JSONDecode(readfile(PILL_FILE))
+				if type(d) == "table" and tonumber(d.xs) and tonumber(d.xo) and tonumber(d.ys) and tonumber(d.yo) then
+					pillPos = UDim2.new(d.xs, d.xo, d.ys, d.yo)
+				end
+			end
+		end)
+
+		local pillParent
+		pcall(function() pillParent = typeof(gethui) == "function" and gethui() or nil end)
+		pillParent = pillParent or game:GetService("CoreGui")
+
+		local pillGui = Instance.new("ScreenGui")
+		pillGui.Name = "LinkhivePill"
+		pillGui.ResetOnSpawn = false
+		pillGui.IgnoreGuiInset = true
+		pillGui.DisplayOrder = 30
+		pillGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		pcall(function() pillGui.Parent = pillParent end)
+		if not pillGui.Parent then pillGui.Parent = localPlayer:WaitForChild("PlayerGui") end
+		pillGenv.LinkhivePillGui = pillGui
+
+		local pill = Instance.new("Frame")
+		pill.Name = "Pill"
+		pill.Size = UDim2.fromOffset(150, 38)
+		pill.Position = pillPos
+		pill.BackgroundColor3 = COL_BG
+		pill.BackgroundTransparency = 0.06
+		pill.BorderSizePixel = 0
+		pill.Active = true
+		pill.Parent = pillGui
+		local pillCorner = Instance.new("UICorner"); pillCorner.CornerRadius = UDim.new(0, 19); pillCorner.Parent = pill
+		local pillStroke = Instance.new("UIStroke"); pillStroke.Thickness = 1.5; pillStroke.Color = COL_STROKE; pillStroke.Parent = pill
+
+		local function pillLabel(y, h, size, font)
+			local l = Instance.new("TextLabel")
+			l.BackgroundTransparency = 1
+			l.Position = UDim2.new(0, 14, 0, y)
+			l.Size = UDim2.new(1, -28, 0, h)
+			l.Font = font
+			l.TextSize = size
+			l.TextXAlignment = Enum.TextXAlignment.Center
+			l.Text = ""
+			l.Parent = pill
+			return l
+		end
+		local fpsText = pillLabel(3, 18, 14, Enum.Font.GothamBold)
+		local subText = pillLabel(21, 14, 11, Enum.Font.GothamMedium)
+		subText.TextColor3 = COL_MUTED
+
+		--!mv:omit
+		local function pingMs()
+			local ok, v = pcall(function() return pillStats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
+			if ok and tonumber(v) then return math.floor(v + 0.5) end
+			local ok2, p = pcall(function() return localPlayer:GetNetworkPing() end)
+			if ok2 and tonumber(p) then return math.floor(p * 1000 + 0.5) end
+			return nil
+		end
+
+		local lastFpsLine, lastSubLine
+		--!mv:omit
+		local function refreshPill()
+			local fps = LinkhiveLib.Fps
+			local cap = saeApi.CarryCap
+			local dip = nil
+			if saeApi.FpsDipOn then
+				local hi, lo = saeApi.DipValues()
+				dip = string.format("DIP %d/%d", hi, lo)
+			elseif cap and cap.Active then
+				if cap.Pulse then
+					local hi, lo = saeApi.DipValues()
+					dip = string.format("DIP %d/%d", hi, lo)
+				else
+					dip = "CAP " .. tostring(math.floor(tonumber(saeApi.SafeCarry.CarryFps) or 35))
+				end
+			end
+
+			local line1 = fps and ("FPS " .. fps) or "FPS --"
+			local ping = pingMs()
+			local line2 = (ping and (ping .. " ms") or "-- ms") .. (dip and ("  " .. dip) or "")
+
+			if line1 ~= lastFpsLine then
+				lastFpsLine = line1
+				fpsText.Text = line1
+			end
+			if line2 ~= lastSubLine then
+				lastSubLine = line2
+				subText.Text = line2
+			end
+
+			local ref = tonumber(LinkhiveLib.RefFps) or 60
+			local color = COL_GOOD
+			if dip then
+				color = COL_WARN
+			elseif fps then
+				local ratio = fps / math.max(ref, 1)
+				color = ratio >= 0.85 and COL_GOOD or (ratio >= 0.55 and COL_WARN or COL_BAD)
+			end
+			if fpsText.TextColor3 ~= color then fpsText.TextColor3 = color end
+			subText.TextColor3 = dip and COL_WARN or COL_MUTED
+		end
+
+		--!mv:omit
+		local function savePillPosition()
+			pcall(function()
+				if type(writefile) == "function" then
+					local p = pill.Position
+					writefile(PILL_FILE, pillHttp:JSONEncode({ xs = p.X.Scale, xo = p.X.Offset, ys = p.Y.Scale, yo = p.Y.Offset }))
+				end
+			end)
+		end
+
+		local dragMove, dragEnd
+		--!mv:omit
+		local function stopDrag()
+			if dragMove then dragMove:Disconnect(); dragMove = nil end
+			if dragEnd then dragEnd:Disconnect(); dragEnd = nil end
+		end
+		local pillInput = pill.InputBegan:Connect(function(input)
+			local t = input.UserInputType
+			if t ~= Enum.UserInputType.MouseButton1 and t ~= Enum.UserInputType.Touch then return end
+			stopDrag()
+			local startInput, startPos, moved = input.Position, pill.Position, false
+			dragMove = UserInputService.InputChanged:Connect(function(changed)
+				local ct = changed.UserInputType
+				if ct ~= Enum.UserInputType.MouseMovement and ct ~= Enum.UserInputType.Touch then return end
+				local d = changed.Position - startInput
+				if not moved and d.Magnitude > 6 then moved = true end
+				if moved then
+					pill.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+				end
+			end)
+			dragEnd = UserInputService.InputEnded:Connect(function(ended)
+				local et = ended.UserInputType
+				if et ~= Enum.UserInputType.MouseButton1 and et ~= Enum.UserInputType.Touch then return end
+				stopDrag()
+				if moved then
+					savePillPosition()
+				else
+					local main = LinkhiveLib.mainWindow
+					if main and type(main.SetOpen) == "function" and type(main.IsOpen) == "function" then
+						pcall(function() main:SetOpen(not main.IsOpen()) end)
+					end
+				end
+			end)
+		end)
+
+		local pillAlive = true
+		task.spawn(function()
+			while pillAlive do
+				pcall(refreshPill)
+				task.wait(0.25)
+			end
+		end)
+
+		addCleanup(function()
+			pillAlive = false
+			stopDrag()
+			pcall(function() pillInput:Disconnect() end)
+			pcall(function() pillGui:Destroy() end)
+			pillGenv.LinkhivePillGui = nil
+		end)
+
+		performanceSection:CreateToggle({
+			Name = "FPS pill",
+			Note = "Small pill with your FPS, ping and the FPS dip. Tap it to open / close the hub, hold and drag to move it.",
+			Default = true,
+			Callback = function(pillOn)
+				pillGui.Enabled = pillOn == true
+			end,
+		})
+	end
+
+	do
+		local Stats = game:GetService("Stats")
+		local overlayBaseWidth = 132
+		local overlayScaleFactor = 0.085
+		local overlayRefreshInterval = 0.2
+		local pingSmoothing = 8
+		local overlayPositionState = linkhiveWindow:CreateState({ Name = "FPS and Ping Position", Default = {} })
+
+		--!mv:omit
+		local function getOverlayPosition()
+			local savedPosition = overlayPositionState:Get()
+			if type(savedPosition) == "table" and type(savedPosition.XOffset) == "number" and type(savedPosition.YOffset) == "number" then
+				return UDim2.new(tonumber(savedPosition.XScale) or 0, savedPosition.XOffset, tonumber(savedPosition.YScale) or 0, savedPosition.YOffset)
+			end
+			return UDim2.new(0, 16, 0, 16)
+		end
+
+		--!mv:omit
+		local function saveOverlayPosition(overlayPosition)
+			overlayPositionState:Set({ XScale = overlayPosition.X.Scale, XOffset = overlayPosition.X.Offset, YScale = overlayPosition.Y.Scale, YOffset = overlayPosition.Y.Offset })
+		end
+
+		local color4 = Color3.fromRGB(30, 122, 60)
+		local color5 = Color3.fromRGB(255, 214, 84)
+		local color6 = Color3.fromRGB(255, 96, 96)
+		local color7 = Color3.fromRGB(122, 100, 20)
+		local flag5 = false
+		local overlayConnections = {}
+		local screenGui = nil
+		local frame = nil
+		local uiScale = nil
+		local fpsLabel = nil
+		local pingLabel = nil
+		local userSizeScale = 1
+		local smoothedFps = 0
+		local nextFpsUpdate = 0
+		local lastFpsText = nil
+		local lastPingText = nil
+		local font = nil
+
+		pcall(function()
+			font = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.ExtraBold, Enum.FontStyle.Normal)
+		end)
+
+		--!mv:omit
+		local function fpsColor(fpsValue)
+			if fpsValue >= 100 then
+				return color4
+			end
+
+			if fpsValue >= 50 then
+				return color5
+			end
+			return color6
+		end
+
+		--!mv:omit
+		local function pingColor(pingValue)
+			if pingValue <= 90 then
+				return color4
+			end
+
+			if pingValue <= 180 then
+				return color5
+			end
+			return color6
+		end
+
+		--!mv:omit
+		local function updateOverlayScale()
+			if not uiScale then
+				return
+			end
+			local currentCamera = workspace.CurrentCamera
+			local viewportSize = currentCamera and currentCamera.ViewportSize or Vector2.new(1280, 720)
+
+			if viewportSize.X < 1 then
+				viewportSize = Vector2.new(1280, 720)
+			end
+
+			uiScale.Scale = math.clamp(viewportSize.X * overlayScaleFactor / overlayBaseWidth, 0.7, 1.4) * userSizeScale
+		end
+
+		--!mv:omit
+		local function destroyOverlay()
+			for _, overlayConnection in ipairs(overlayConnections) do
+				pcall(function()
+					overlayConnection:Disconnect()
+				end)
+			end
+
+			table.clear(overlayConnections)
+
+			if screenGui then
+				pcall(function()
+					screenGui:Destroy()
+				end)
+			end
+
+			screenGui = nil
+			frame = nil
+			uiScale = nil
+			fpsLabel = nil
+			pingLabel = nil
+			lastFpsText = nil
+			lastPingText = nil
+			smoothedFps = 0
+		end
+
+		--!mv:omit
+		local function createTextLabel(parent, labelXOffset, labelWidth, textColor3)
+			local textLabel = Instance.new("TextLabel")
+			textLabel.Name = generateRandomId()
+			textLabel.BackgroundTransparency = 1
+			textLabel.Position = UDim2.fromOffset(labelXOffset, 9)
+			textLabel.Size = UDim2.fromOffset(labelWidth, 16)
+			textLabel.Text = ""
+			textLabel.TextColor3 = textColor3
+			textLabel.TextScaled = true
+			textLabel.TextXAlignment = Enum.TextXAlignment.Left
+
+			if font then
+				textLabel.FontFace = font
+			else
+				textLabel.Font = Enum.Font.GothamBold
+			end
+
+			textLabel.Parent = parent
+			return textLabel
+		end
+
+		--!mv:omit
+		local function createOverlay()
+			destroyOverlay()
+			screenGui = Instance.new("ScreenGui")
+			screenGui.Name = generateRandomId()
+			screenGui.Archivable = false
+			screenGui.DisplayOrder = 58
+			screenGui.IgnoreGuiInset = true
+			screenGui.ResetOnSpawn = false
+			screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+			frame = Instance.new("Frame")
+			frame.Name = generateRandomId()
+			frame.Active = true
+			frame.BackgroundColor3 = Color3.fromRGB(255, 246, 220)
+			frame.BackgroundTransparency = 0.28
+			frame.BorderSizePixel = 0
+			frame.Position = getOverlayPosition()
+			frame.Size = UDim2.fromOffset(132, 34)
+			frame.Parent = screenGui
+			local uiCorner = Instance.new("UICorner")
+			uiCorner.Name = generateRandomId()
+			uiCorner.CornerRadius = UDim.new(0, 12)
+			uiCorner.Parent = frame
+			local uiStroke = Instance.new("UIStroke")
+			uiStroke.Name = generateRandomId()
+			uiStroke.Color = Color3.fromRGB(122, 100, 20)
+			uiStroke.Thickness = 1
+			uiStroke.Transparency = 0.9
+			uiStroke.Parent = frame
+			uiScale = Instance.new("UIScale")
+			uiScale.Name = generateRandomId()
+			uiScale.Parent = frame
+			updateOverlayScale()
+			fpsLabel = createTextLabel(frame, 12, 34, color4)
+			createTextLabel(frame, 48, 22, color7).Text = "FPS"
+			local frame2 = Instance.new("Frame")
+			frame2.Name = generateRandomId()
+			frame2.AnchorPoint = Vector2.new(0.5, 0.5)
+			frame2.BackgroundColor3 = Color3.fromRGB(122, 100, 20)
+			frame2.BackgroundTransparency = 0.85
+			frame2.BorderSizePixel = 0
+			frame2.Position = UDim2.new(0, 74, 0.5, 0)
+			frame2.Size = UDim2.fromOffset(1, 14)
+			frame2.Parent = frame
+			pingLabel = createTextLabel(frame, 82, 30, color4)
+			createTextLabel(frame, 113, 14, color7).Text = "ms"
+			screenGui.Parent = uiParent
+			local currentCamera = workspace.CurrentCamera
+
+			if currentCamera then
+				overlayConnections[#overlayConnections + 1] = currentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateOverlayScale)
+			end
+
+			local flag6 = false
+			local activeTouch = nil
+			local vector2 = Vector2.zero
+			local position = nil
+
+			overlayConnections[#overlayConnections + 1] = frame.InputBegan:Connect(function(input)
+				if flag6 or input.UserInputState ~= Enum.UserInputState.Begin then
+					return
+				end
+				local flag7 = input.UserInputType == Enum.UserInputType.Touch
+				if not (input.UserInputType == Enum.UserInputType.MouseButton1) and not flag7 then
+					return
+				end
+				flag6 = true
+				activeTouch = flag7 and input or nil
+				vector2 = Vector2.new(input.Position.X, input.Position.Y)
+				position = frame.Position
+			end)
+
+			overlayConnections[#overlayConnections + 1] = UserInputService.InputChanged:Connect(function(input)
+				if not flag6 or not frame or not position then
+					return
+				end
+
+				if not (activeTouch and input == activeTouch or not activeTouch and input.UserInputType == Enum.UserInputType.MouseMovement) then
+					return
+				end
+				local dragDelta = Vector2.new(input.Position.X, input.Position.Y) - vector2
+				frame.Position = UDim2.new(position.X.Scale, position.X.Offset + dragDelta.X, position.Y.Scale, position.Y.Offset + dragDelta.Y)
+			end)
+
+			overlayConnections[#overlayConnections + 1] = UserInputService.InputEnded:Connect(function(input)
+				if not flag6 then
+					return
+				end
+
+				if activeTouch and input == activeTouch or not activeTouch and input.UserInputType == Enum.UserInputType.MouseButton1 then
+					flag6 = false
+					activeTouch = nil
+					position = nil
+
+					if frame then
+						saveOverlayPosition(frame.Position)
+					end
+				end
+			end)
+
+			local updateFpsOverlay = MV_OMIT(function(deltaTime)
+				if not flag5 or not fpsLabel then
+					return
+				end
+				local frameTime = math.clamp(deltaTime, 0.001, 1)
+				local instantFps = 1 / frameTime
+
+				if smoothedFps <= 0 then
+					smoothedFps = instantFps
+				else
+					smoothedFps += (instantFps - smoothedFps) * (1 - math.exp(-frameTime * pingSmoothing))
+				end
+
+				local now = os.clock()
+				if now < nextFpsUpdate then
+					return
+				end
+				nextFpsUpdate = now + overlayRefreshInterval
+				local displayFps = math.floor(smoothedFps + 0.5)
+				local text = tostring(displayFps)
+
+				if text ~= lastFpsText then
+					lastFpsText = text
+					fpsLabel.Text = text
+					fpsLabel.TextColor3 = fpsColor(displayFps)
+				end
+
+				local rawPing = 0
+
+				pcall(function()
+					rawPing = Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+				end)
+
+				local displayPing = math.floor(rawPing + 0.5)
+				local text2 = tostring(displayPing)
+
+				if text2 ~= lastPingText then
+					lastPingText = text2
+					pingLabel.Text = text2
+					pingLabel.TextColor3 = pingColor(displayPing)
+				end
+			end)
+
+			overlayConnections[#overlayConnections + 1] = RunService.RenderStepped:Connect(updateFpsOverlay)
+		end
+
+		performanceSection:CreateSlider({
+			Name = "FPS and Ping Size",
+			Min = 60,
+			Max = 160,
+			Default = 100,
+			AllowDecimals = false,
+			Increment = 1,
+			Unit = "%",
+			SubOf = performanceSection:CreateToggle({
+				Name = "FPS and Ping",
+				Default = false,
+				Callback = function(fpsPingToggleState)
+					flag5 = fpsPingToggleState == true
+
+					if flag5 then
+						createOverlay()
+					else
+						destroyOverlay()
+					end
+				end,
+			}),
+			Callback = function(sizePercent)
+				userSizeScale = math.clamp((tonumber(sizePercent) or 100) / 100, 0.6, 1.6)
+				updateOverlayScale()
+			end,
+		})
+
+		performanceSection:CreateSlider({
+			Name = "Set FPS Cap",
+			Min = 0,
+			Max = 240,
+			Default = 60,
+			AllowDecimals = false,
+			Increment = 5,
+			Callback = function(cap)
+				saeApi.UserFpsCap = tonumber(cap) or 60
+				if typeof(setfpscap) == "function" and not (saeApi.CarryCap and saeApi.CarryCap.Active) and not saeApi.FpsDipOn then
+					pcall(setfpscap, tonumber(cap) or 60)
+				end
+			end,
+		})
+
+		performanceSection:CreateToggle({
+			Name = "FPS Dip on Instant TP trips",
+			Default = true,
+			Callback = function(on)
+				saeApi.SafeCarry.TpFpsCap = on == true
+			end,
+		})
+		performanceSection:CreateSlider({
+			Name = "FPS Dip High",
+			Min = 30,
+			Max = 240,
+			Default = 50,
+			AllowDecimals = false,
+			Increment = 5,
+			Callback = function(v)
+				saeApi.SafeCarry.DipHigh = tonumber(v) or 50
+			end,
+		})
+		performanceSection:CreateSlider({
+			Name = "FPS Dip Low",
+			Min = 5,
+			Max = 120,
+			Default = 40,
+			AllowDecimals = false,
+			Increment = 5,
+			Callback = function(v)
+				saeApi.SafeCarry.DipLow = tonumber(v) or 40
+			end,
+		})
+
+		addCleanup(destroyOverlay)
+	end
+
+	do
+		local utilitySection = miscTab:CreateSection({ Name = "Utility", Expanded = true })
+		local antiAfkState = { Enabled = true, Alive = true, Silenced = {} }
+
+		local function getIdledConnections()
+			if type(getconnections) ~= "function" then
+				return {}
+			end
+			local ok, result = pcall(getconnections, localPlayer.Idled)
+			return ok and type(result) == "table" and result or {}
+		end
+
+		local function silenceIdled()
+			for _, idledConnection in ipairs(getIdledConnections()) do
+				if pcall(function()
+					idledConnection:Disable()
+				end) then
+					antiAfkState.Silenced[#antiAfkState.Silenced + 1] = idledConnection
+				end
+			end
+		end
+
+		local function restoreIdled()
+			local silenced = antiAfkState.Silenced
+
+			if #silenced == 0 then
+				silenced = getIdledConnections()
+			end
+
+			for _, silencedConnection in ipairs(silenced) do
+				pcall(function()
+					silencedConnection:Enable()
+				end)
+			end
+
+			table.clear(antiAfkState.Silenced)
+		end
+
+		local obj = setmetatable({}, { __index = function()
+			return function()
+			end
+		end })
+
+		local patchedUpvalues = {}
+
+		local function findAntiAfkClosures()
+			local antiAfkRecords = {}
+			if type(getgc) ~= "function" or type(debug) ~= "table" or type(debug.getupvalues) ~= "function" then
+				return antiAfkRecords
+			end
+			local ok, result = pcall(getgc, false)
+			if not ok or type(result) ~= "table" then
+				return antiAfkRecords
+			end
+
+			for gcIndex, antiAfkFunction in ipairs(result) do
+				if gcIndex % 1500 == 0 then task.wait() end
+				if type(antiAfkFunction) == "function" and islclosure(antiAfkFunction) then
+					local ok2, result2 = pcall(debug.info, antiAfkFunction, "s")
+
+					if ok2 and type(result2) == "string" and string.find(result2, "AntiAFK", 1, true) then
+						local ok3, result3 = pcall(debug.getupvalues, antiAfkFunction)
+
+						if ok3 and type(result3) == "table" then
+							for k, antiAfkUpvalue in pairs(result3) do
+								if typeof(antiAfkUpvalue) == "Instance" and antiAfkUpvalue.ClassName == "TeleportService" then
+									antiAfkRecords[#antiAfkRecords + 1] = { Fn = antiAfkFunction, Index = k, Original = antiAfkUpvalue }
+								end
+							end
+						end
+					end
+				end
+			end
+
+			return antiAfkRecords
+		end
+
+		local function patchTeleportUpvalues()
+			for _, antiAfkRecord in ipairs(findAntiAfkClosures()) do
+				local ok, result = pcall(debug.getupvalue, antiAfkRecord.Fn, antiAfkRecord.Index)
+
+				if ok and typeof(result) == "Instance" then
+					if pcall(debug.setupvalue, antiAfkRecord.Fn, antiAfkRecord.Index, obj) then
+						patchedUpvalues[#patchedUpvalues + 1] = antiAfkRecord
+					end
+				end
+			end
+		end
+
+		local function restoreTeleportUpvalues()
+			for _, patchedRecord in ipairs(patchedUpvalues) do
+				pcall(debug.setupvalue, patchedRecord.Fn, patchedRecord.Index, patchedRecord.Original)
+			end
+
+			table.clear(patchedUpvalues)
+		end
+
+		local function applyAntiAfk()
+			silenceIdled()
+
+			if #patchedUpvalues == 0 and os.clock() - (antiAfkState.ScanAt or -1e9) > 600 then
+				antiAfkState.ScanAt = os.clock()
+				patchTeleportUpvalues()
+			end
+		end
+
+		local connection = localPlayer.CharacterAdded:Connect(function()
+			task.delay(1, function()
+				if antiAfkState.Alive and antiAfkState.Enabled then
+					table.clear(antiAfkState.Silenced)
+					pcall(applyAntiAfk)
+				end
+			end)
+		end)
+
+		addCleanup(function()
+			pcall(function()
+				connection:Disconnect()
+			end)
+		end)
+
+		addCleanup(function()
+			antiAfkState.Alive = false
+			restoreIdled()
+			restoreTeleportUpvalues()
+		end)
+
+		task.spawn(function()
+			while antiAfkState.Alive do
+				if antiAfkState.Enabled then
+					applyAntiAfk()
+				end
+
+				task.wait(600)
+			end
+		end)
+
+		utilitySection:CreateToggle({
+			Name = "Anti AFK",
+			Default = true,
+			Callback = function(antiAfkToggleState)
+				antiAfkState.Enabled = antiAfkToggleState ~= false
+
+				if antiAfkState.Enabled then
+					applyAntiAfk()
+				else
+					restoreIdled()
+					restoreTeleportUpvalues()
+				end
+			end,
+		})
+	end
+
+	TweenService = game:GetService("TweenService")
+	GuiService = game:GetService("GuiService")
+	StarterGui = game:GetService("StarterGui")
+	antiGuard = saeApi.AntiGuard
+
+	antiGuardTheme = {
+		Target = "line",
+		LineOffset = 8,
+		Height = 45,
+		OffsetX = -90,
+		OffsetZ = -35,
+		Jitter = 0,
+		Point = false,
+		Disguise = true,
+		Limp = true,
+		Facing = "Zero",
+		Freeze = false,
+		StartAt = 0,
+		Steps = {
+			{ At = 0.1, To = "home" },
+			{ At = 0.33, To = "home" },
+			{ At = 0.56, To = "home" },
+			{ At = 0.75, To = "start" },
+		},
+		ReleaseAt = 0.8,
+		WeldScanGap = 0.03,
+		BusyLimit = 2.5,
+	}
+
+	local function buildAntiGuardProfile(stepCount, startAt, stepGap, startStepAt, releaseAt, busyLimit)
+		local stepList = {}
+
+		for i = 1, stepCount do
+			stepList[#stepList + 1] = { At = startAt + stepGap * (i - 1), To = "home" }
+		end
+
+		stepList[#stepList + 1] = { At = startStepAt, To = "start" }
+
+		return {
+			Target = "home",
+			LineOffset = 8,
+			Height = 0,
+			OffsetX = 0,
+			OffsetZ = 0,
+			Jitter = 0,
+			Point = false,
+			Disguise = true,
+			Limp = false,
+			Facing = "Zero",
+			Freeze = true,
+			StartAt = 0,
+			StartRandom = 0,
+			HopRandom = 0.085,
+			HoldRandom = 0.395,
+			Steps = stepList,
+			ReleaseAt = releaseAt,
+			WeldScanGap = 0.03,
+			BusyLimit = busyLimit,
+		}
+	end
+
+	LinkhiveAntiGuard = { LightDark = antiGuardTheme, Default = buildAntiGuardProfile(25, 0, 0.05, 1.27, 1.52, 2.5) }
+end
+
+pcall(function()
+	getgenv().LinkhiveAntiGuard = LinkhiveAntiGuard
+end)
+
+local colorPalette
+
+colorPalette = {
+	Card = Color3.fromRGB(255, 199, 0),
+	CardTop = Color3.fromRGB(255, 216, 80),
+	Stroke = Color3.fromRGB(199, 148, 0),
+	Text = Color3.fromRGB(43, 31, 0),
+	AccentA = Color3.fromRGB(92, 66, 0),
+	AccentB = Color3.fromRGB(58, 42, 0),
+	Good = Color3.fromRGB(30, 122, 60),
+	Work = Color3.fromRGB(92, 66, 0),
+	Bad = Color3.fromRGB(179, 38, 30),
+	Off = Color3.fromRGB(242, 185, 0),
+}
+
+local worldPartPaths
+
+worldPartPaths = {
+	{ Path = { "GearGiver_Slap", "Podium" }, Offset = Vector3.new(-16.415, 21.072, -6.106) },
+	{
+		Path = { "World", "Machines", "RiftMachine", "Rift", "Meshes/VoidPortal_Cube.003" },
+		Offset = Vector3.new(-26.776, 1.75, 18.665),
+	},
+	{
+		Path = { "__OBJECTS", "Machines", "RiftMachine", "Rift", "Meshes/VoidPortal_Cube.003" },
+		Offset = Vector3.new(-26.776, 1.75, 18.665),
+	},
+}
+
+local panelHeight = 52
+local flag4 = true
+local guardConnections = {}
+local carryState
+
+carryState = {
+	AreaId = nil,
+	SignalCarrying = false,
+	WeldCarrying = false,
+	Carrying = false,
+	Active = false,
+	Disguise = nil,
+	FlashRequest = nil,
+	FlashUntil = 0,
+}
+
+local randomName
+
+randomName = MV_OMIT(function()
+	local nameChars = {}
+
+	for i = 1, math.random(10, 16) do
+		nameChars[i] = string.char(math.random(97, 122))
+	end
+
+	return table.concat(nameChars)
+end)
+
+local hui = nil
+
+pcall(function()
+	hui = gethui()
+end)
+
+hui = hui or CoreGui
+local antiGuardUiCtx = {
+	randomName = randomName,
+	hui = hui,
+	colorPalette = colorPalette,
+	antiGuard = antiGuard,
+	guardConnections = guardConnections,
+	panelHeight = panelHeight,
+	carryState = carryState,
+	LinkhiveLib = LinkhiveLib,
+	localPlayer = localPlayer,
+	isGuardArmed = function()
+		return flag4
+	end,
+	services = {
+		RunService = RunService,
+		TweenService = TweenService,
+		GuiService = GuiService,
+		StarterGui = StarterGui,
+		CoreGui = CoreGui,
+		UserInputService = UserInputService,
+	},
+}
+
+local AntiGuardUI = lib.LoadUI("AntiGuard", antiGuardUiCtx) or {}
+lib.AntiGuardUI = AntiGuardUI
+
+local setFlashRequest = AntiGuardUI.SetFlash or function() end
+local ScreenGui = AntiGuardUI.ScreenGui or Instance.new("ScreenGui")
+local findCarriedModel
+
+findCarriedModel = MV_OMIT(function()
+	local rootPart = saeApi.Root()
+	if not rootPart then
+		return nil
+	end
+
+	local rootPosition = rootPart.Position
+	for _, child in ipairs(workspace:GetChildren()) do
+		local hitbox = child:IsA("Model") and child:FindFirstChild("Hitbox") or nil
+		if hitbox and not (hitbox:IsA("BasePart") and (hitbox.Position - rootPosition).Magnitude > 120) then
+			for _, descendant in ipairs(child:GetDescendants()) do
+				if descendant:IsA("JointInstance") or descendant:IsA("WeldConstraint") or descendant:IsA("RigidConstraint") then
+					local ok, result, result2 = pcall(function()
+						return descendant.Part0, descendant.Part1
+					end)
+
+					if ok and (result == rootPart or result2 == rootPart) then
+						return child
+					end
+				end
+			end
+		end
+	end
+
+	return nil
+end)
+
+local releaseDisguise
+
+do
+	--!mv:omit
+	local function cloneModel(modelToClone, parent)
+		local archivableMap = {}
+
+		for _, descendant in ipairs(modelToClone:GetDescendants()) do
+			archivableMap[descendant] = descendant.Archivable
+
+			pcall(function()
+				descendant.Archivable = true
+			end)
+		end
+
+		local archivable = modelToClone.Archivable
+		modelToClone.Archivable = true
+
+		local ok, result = pcall(function()
+			return modelToClone:Clone()
+		end)
+
+		modelToClone.Archivable = archivable
+
+		for k, archivableValue in pairs(archivableMap) do
+			pcall(function()
+				k.Archivable = archivableValue
+			end)
+		end
+
+		if not ok or not result then
+			return nil
+		end
+		result.Name = randomName()
+
+		for _, descendant in ipairs(result:GetDescendants()) do
+			if descendant:IsA("LuaSourceContainer") or descendant:IsA("Sound") or descendant:IsA("ForceField") or descendant:IsA("JointInstance") or descendant:IsA("Constraint") or descendant:IsA("WeldConstraint") or descendant:IsA("BodyMover") or descendant:IsA("ProximityPrompt") or descendant:IsA("BillboardGui") then
+				pcall(function()
+					descendant:Destroy()
+				end)
+			elseif descendant:IsA("BasePart") then
+				descendant.Anchored = true
+				descendant.CanCollide = false
+				descendant.CanQuery = false
+				descendant.CanTouch = false
+			elseif descendant:IsA("Humanoid") then
+				descendant.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				descendant.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+			end
+		end
+
+		result.Parent = parent
+		return result
+	end
+
+	local semiHidePrompts
+
+	--!mv:omit
+	local function applyDisguise(disguiseCharacter, disguiseOffset, force, cameraCFrame)
+		local currentCamera = workspace.CurrentCamera
+		if not disguiseCharacter or not currentCamera or carryState.Disguise or not (force or saeApi.SafeCarry.Teleport) then
+			return
+		end
+		disguiseOffset = disguiseOffset or Vector3.zero
+		local disguise = { Camera = currentCamera, CameraType = currentCamera.CameraType, CameraCFrame = cameraCFrame or currentCamera.CFrame, Copies = {}, Hidden = {} }
+		carryState.Disguise = disguise
+		task.delay(force and 120 or 14, function()
+			if carryState.Disguise == disguise then
+				releaseDisguise()
+			end
+		end)
+		local disguiseModels = { disguiseCharacter }
+		local ok, result = pcall(findCarriedModel)
+
+		if ok and result then
+			disguiseModels[#disguiseModels + 1] = result
+		end
+
+		for _, disguiseModel in ipairs(disguiseModels) do
+			for _, descendant in ipairs(disguiseModel:GetDescendants()) do
+				if descendant:IsA("BasePart") or descendant:IsA("Decal") or descendant:IsA("Texture") then
+					disguise.Hidden[#disguise.Hidden + 1] = descendant
+				end
+			end
+		end
+
+		local hiddenSet = {}
+		for _, hiddenEntry in ipairs(disguise.Hidden) do
+			hiddenSet[hiddenEntry] = true
+		end
+		local lastScan = os.clock()
+
+		local extraSet = {}
+		disguise.Extras = {}
+		--!mv:omit
+		local function scanExtras()
+			if not force then
+				return
+			end
+			for _, descendant in ipairs(disguiseCharacter:GetDescendants()) do
+				if not extraSet[descendant] and (descendant:IsA("BillboardGui") or descendant:IsA("SurfaceGui") or descendant:IsA("ParticleEmitter") or descendant:IsA("Trail") or descendant:IsA("Beam")
+					or descendant:IsA("Highlight") or descendant:IsA("Fire") or descendant:IsA("Smoke") or descendant:IsA("Sparkles") or descendant:IsA("Light")) then
+					extraSet[descendant] = true
+					local okEnabled, enabledValue = pcall(function()
+						return descendant.Enabled
+					end)
+					disguise.Extras[#disguise.Extras + 1] = { Inst = descendant, Prev = okEnabled and enabledValue or false }
+				end
+			end
+		end
+		pcall(scanExtras)
+
+		--!mv:omit
+		local function disguiseTick()
+			if os.clock() - lastScan > 0.25 then
+				lastScan = os.clock()
+				if disguise.Semi then
+					semiHidePrompts(true)
+				end
+				pcall(function()
+					for _, descendant in ipairs(disguiseCharacter:GetDescendants()) do
+						if not hiddenSet[descendant] and (descendant:IsA("BasePart") or descendant:IsA("Decal") or descendant:IsA("Texture")) then
+							hiddenSet[descendant] = true
+							disguise.Hidden[#disguise.Hidden + 1] = descendant
+						end
+					end
+					for _, copy in ipairs(disguise.Copies) do
+						if copy.Parent ~= currentCamera then
+							copy.Parent = currentCamera
+						end
+					end
+					scanExtras()
+				end)
+			end
+			for _, hiddenPart in ipairs(disguise.Hidden) do
+				pcall(function()
+					hiddenPart.LocalTransparencyModifier = 1
+				end)
+			end
+			for _, extra in ipairs(disguise.Extras) do
+				pcall(function()
+					if extra.Inst.Enabled then
+						extra.Inst.Enabled = false
+					end
+				end)
+			end
+
+			pcall(function()
+				local liveCamera = workspace.CurrentCamera
+				if liveCamera and liveCamera ~= currentCamera then
+					currentCamera = liveCamera
+					disguise.Camera = liveCamera
+				end
+				if currentCamera.CameraType ~= Enum.CameraType.Scriptable then
+					currentCamera.CameraType = Enum.CameraType.Scriptable
+				end
+
+				currentCamera.CFrame = disguise.CameraCFrame
+			end)
+		end
+
+		disguiseTick()
+		disguise.BindName = randomName()
+
+		if not pcall(function()
+			RunService:BindToRenderStep(disguise.BindName, Enum.RenderPriority.Last.Value + 1, disguiseTick)
+		end) then
+			disguise.BindName = nil
+			disguise.Link = RunService.RenderStepped:Connect(disguiseTick)
+		end
+
+		disguise.Beat = RunService.Heartbeat:Connect(disguiseTick)
+
+		for _, copiedModel in ipairs(disguiseModels) do
+			local ok2, result2 = pcall(cloneModel, copiedModel, currentCamera)
+
+			if ok2 and result2 then
+				if disguiseOffset.Magnitude > 0.01 then
+					for _, descendant in ipairs(result2:GetDescendants()) do
+						if descendant:IsA("BasePart") then
+							pcall(function()
+								descendant.CFrame = descendant.CFrame + disguiseOffset
+							end)
+						end
+					end
+				end
+
+				disguise.Copies[#disguise.Copies + 1] = result2
+			end
+		end
+	end
+
+	local semiPromptSaved = nil
+	semiHidePrompts = MV_OMIT(function(hide)
+		pcall(function()
+			local service = game:GetService("ProximityPromptService")
+			if hide then
+				semiPromptSaved = semiPromptSaved or { guis = {}, max = nil }
+				if semiPromptSaved.max == nil then
+					local okMax, current = pcall(function()
+						return service.MaxPromptsVisible
+					end)
+					if okMax then
+						semiPromptSaved.max = current
+					end
+				end
+				pcall(function()
+					service.MaxPromptsVisible = 0
+				end)
+				local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
+				if playerGui then
+					for _, promptGui in ipairs(playerGui:GetChildren()) do
+						local guiName = string.lower(promptGui.Name)
+						if promptGui:IsA("ScreenGui") and promptGui.Enabled and not string.find(guiName, "linkhive", 1, true)
+							and (string.find(guiName, "prompt", 1, true) or string.find(guiName, "interact", 1, true)) then
+							promptGui.Enabled = false
+							semiPromptSaved.guis[#semiPromptSaved.guis + 1] = promptGui
+						end
+					end
+				end
+			elseif semiPromptSaved then
+				local saved = semiPromptSaved
+				semiPromptSaved = nil
+				for _, promptGui in ipairs(saved.guis) do
+					pcall(function()
+						promptGui.Enabled = true
+					end)
+				end
+				if saved.max ~= nil then
+					pcall(function()
+						service.MaxPromptsVisible = saved.max
+					end)
+				end
+			end
+		end)
+	end)
+
+	local semiSinkName = nil
+	local semiTouchSaved = nil
+	--!mv:omit
+	local function semiSink(on)
+		pcall(function()
+			local cas = game:GetService("ContextActionService")
+			if on then
+				if semiSinkName then
+					return
+				end
+				semiSinkName = "LHFreeze" .. tostring(math.random(100000, 999999))
+				cas:BindActionAtPriority(semiSinkName, function()
+					return Enum.ContextActionResult.Sink
+				end, false, 3000, Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.Up, Enum.KeyCode.Down,
+					Enum.KeyCode.Left, Enum.KeyCode.Right, Enum.KeyCode.Space, Enum.KeyCode.Thumbstick1, Enum.KeyCode.ButtonA)
+			elseif semiSinkName then
+				local name = semiSinkName
+				semiSinkName = nil
+				cas:UnbindAction(name)
+			end
+		end)
+		pcall(function()
+			local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
+			local touch = playerGui and playerGui:FindFirstChild("TouchGui")
+			if on then
+				if touch and touch:IsA("ScreenGui") and not semiTouchSaved then
+					semiTouchSaved = { Gui = touch, Enabled = touch.Enabled }
+					touch.Enabled = false
+				end
+			elseif semiTouchSaved then
+				local saved = semiTouchSaved
+				semiTouchSaved = nil
+				saved.Gui.Enabled = saved.Enabled
+			end
+		end)
+	end
+
+	--!mv:omit
+	local function semiControls(on)
+		semiHidePrompts(not on)
+		semiSink(not on)
+		pcall(function()
+			local scripts = localPlayer:FindFirstChild("PlayerScripts")
+			local module = scripts and scripts:FindFirstChild("PlayerModule")
+			if module then
+				local controls = require(module):GetControls()
+				if on then
+					controls:Enable()
+				else
+					controls:Disable()
+				end
+			end
+		end)
+	end
+
+	LinkhiveLib.ReleaseCamera = function()
+		releaseDisguise()
+	end
+
+	LinkhiveLib.ReleaseBackHome = function(home)
+		local frozen = carryState.Disguise
+		if not frozen then
+			return
+		end
+		if typeof(home) ~= "Vector3" then
+			releaseDisguise()
+			return
+		end
+		task.spawn(function()
+			local started = os.clock()
+			while os.clock() - started < 7 and carryState.Disguise == frozen do
+				local root = saeApi.Root()
+				if not root or root.Position.Y < 5000 then
+					break
+				end
+				RunService.Heartbeat:Wait()
+			end
+			for _ = 1, 10 do
+				if carryState.Disguise ~= frozen then
+					return
+				end
+				local root = saeApi.Root()
+				if root then
+					pcall(function()
+						root.CFrame = CFrame.new(home) * root.CFrame.Rotation
+						root.AssemblyLinearVelocity = Vector3.zero
+						root.AssemblyAngularVelocity = Vector3.zero
+					end)
+				end
+				RunService.Heartbeat:Wait()
+			end
+			if carryState.Disguise == frozen then
+				releaseDisguise()
+			end
+		end)
+	end
+
+	LinkhiveLib.FreezeView = function(character, offset, cameraCFrame)
+		local had = carryState.Disguise ~= nil
+		applyDisguise(character, offset or Vector3.zero, true, cameraCFrame)
+		if not had and carryState.Disguise then
+			carryState.Disguise.Semi = true
+			semiControls(false)
+		end
+		return not had and carryState.Disguise ~= nil
+	end
+
+	LinkhiveLib.IsSemiFrozen = function()
+		return carryState.Disguise ~= nil and carryState.Disguise.Semi == true
+	end
+
+	releaseDisguise = MV_OMIT(function()
+		local disguise = carryState.Disguise
+		if not disguise then
+			return
+		end
+		carryState.Disguise = nil
+
+		if disguise.Semi then
+			semiControls(true)
+		end
+
+		if disguise.BindName then
+			pcall(function()
+				RunService:UnbindFromRenderStep(disguise.BindName)
+			end)
+		end
+
+		if disguise.Link then
+			pcall(function()
+				disguise.Link:Disconnect()
+			end)
+		end
+
+		if disguise.Beat then
+			pcall(function()
+				disguise.Beat:Disconnect()
+			end)
+		end
+
+		for _, restoreHiddenPart in ipairs(disguise.Hidden) do
+			pcall(function()
+				restoreHiddenPart.LocalTransparencyModifier = 0
+			end)
+		end
+
+		for _, extra in ipairs(disguise.Extras or {}) do
+			pcall(function()
+				extra.Inst.Enabled = extra.Prev
+			end)
+		end
+
+		pcall(function()
+			disguise.Camera.CameraType = disguise.CameraType
+		end)
+
+		for _, copy in ipairs(disguise.Copies) do
+			pcall(function()
+				copy:Destroy()
+			end)
+		end
+	end)
+
+	--!mv:omit
+	local function findWorldOffset()
+		for _, pathEntry in ipairs(worldPartPaths) do
+			local pathNode = workspace
+
+			for _, pathSegment in ipairs(pathEntry.Path) do
+				pathNode = pathNode and pathNode:FindFirstChild(pathSegment) or nil
+			end
+
+			if pathNode and pathNode:IsA("BasePart") then
+				return pathNode.CFrame:PointToWorldSpace(pathEntry.Offset)
+			end
+		end
+
+		return Vector3.new(528.7, 70.57, -364.11)
+	end
+
+	--!mv:omit
+	local function moveCharacter(character, movedRootPart, movePosition, moveRotation, freezeFlag)
+		local cFrame = CFrame.new(movePosition) * moveRotation
+
+		pcall(function()
+			character:PivotTo(cFrame)
+		end)
+
+		if (movedRootPart.Position - movePosition).Magnitude > 3 then
+			pcall(function()
+				movedRootPart.CFrame = cFrame
+			end)
+		end
+
+		if freezeFlag == false then
+			return
+		end
+
+		for _, descendant in ipairs(character:GetDescendants()) do
+			if descendant:IsA("BasePart") then
+				pcall(function()
+					descendant.AssemblyLinearVelocity = Vector3.zero
+					descendant.AssemblyAngularVelocity = Vector3.zero
+				end)
+			end
+		end
+	end
+
+	--!mv:omit
+	local function resolveAreaId()
+		local areaId = carryState.AreaId
+
+		if type(areaId) ~= "string" or areaId == "" then
+			areaId = type(saeApi.Steal) == "table" and saeApi.Steal.CarryAreaId or nil
+		end
+
+		if type(areaId) ~= "string" or areaId == "" then
+			local attribute = localPlayer:GetAttribute("AreaId")
+			areaId = type(attribute) == "string" and attribute or nil
+		end
+
+		return areaId
+	end
+
+	local profileMap = { lightdark = "LightDark" }
+
+	--!mv:omit
+	local function areaToProfile(areaId)
+		if type(areaId) ~= "string" then
+			return "Default"
+		end
+		local lower = string.lower
+		local lettersOnly = string.gsub(areaId, "[^%a]", "")
+		return profileMap[lower(lettersOnly)] or "Default"
+	end
+
+	antiGuard.ProfileName = function()
+		return areaToProfile(resolveAreaId())
+	end
+
+	--!mv:omit
+	local function getActiveProfile()
+		local ok, result = pcall(function()
+			return getgenv().LinkhiveAntiGuard
+		end)
+
+		if ok and type(result) == "table" then
+			if type(result.Steps) == "table" then
+				return result
+			end
+			local default = result[areaToProfile(resolveAreaId())] or result.Default
+			if type(default) == "table" then
+				return default
+			end
+		end
+
+		return LinkhiveAntiGuard[areaToProfile(resolveAreaId())] or antiGuardTheme
+	end
+
+	--!mv:omit
+	local function buildGuardOptions()
+		local activeProfile = getActiveProfile()
+		local options = antiGuard.Options
+
+		if saeApi.SafeCarry.LineDrop then
+			options = { Destination = "Next To Line", Stay = true, LineOffset = 14 }
+		end
+		if type(options) ~= "table" or options.Destination == "Safe Zone" and not options.Stay then
+			return activeProfile
+		end
+		local optionsCopy = {}
+
+		for k, profileValue in pairs(activeProfile) do
+			optionsCopy[k] = profileValue
+		end
+
+		if options.Destination == "Next To Line" then
+			optionsCopy.Target = "edge"
+			optionsCopy.LineOffset = options.LineOffset or 6
+			optionsCopy.Height = 0
+			optionsCopy.OffsetX = 0
+			optionsCopy.OffsetZ = 0
+		elseif options.Destination == "Saved Spot" and typeof(options.Spot) == "Vector3" then
+			optionsCopy.Target = "point"
+			optionsCopy.Point = options.Spot
+			optionsCopy.Height = 0
+			optionsCopy.OffsetX = 0
+			optionsCopy.OffsetZ = 0
+		end
+
+		if options.Stay and type(activeProfile.Steps) == "table" then
+			local steps = {}
+
+			for _, step in ipairs(activeProfile.Steps) do
+				if type(step) == "table" and step.To ~= "start" then
+					steps[#steps + 1] = step
+				end
+			end
+
+			optionsCopy.Steps = steps
+		end
+
+		if saeApi.SafeCarry.Teleport and type(optionsCopy.Steps) == "table" then
+			local fast = {}
+			local lastAt = 0
+
+			for i, step in ipairs(optionsCopy.Steps) do
+				local at = (tonumber(step.At) or 0) * 0.5
+				lastAt = math.max(lastAt, at)
+				fast[i] = { At = at, To = step.To, Glide = step.Glide }
+			end
+
+			optionsCopy.Steps = fast
+			optionsCopy.ReleaseAt = lastAt + 0.1
+			optionsCopy.HopRandom = math.min(tonumber(optionsCopy.HopRandom) or 0, 0.02)
+			optionsCopy.HoldRandom = math.min(tonumber(optionsCopy.HoldRandom) or 0, 0.05)
+		end
+
+		return optionsCopy
+	end
+
+	--!mv:omit
+	local function computeLinePoint(lineOptions, lineCurrentPosition)
+		local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+		world = world and world:FindFirstChild("Areas")
+		world = world and world:FindFirstChild("SeparationLine")
+
+		if world and world:IsA("BasePart") then
+			local cFrame = world.CFrame
+			local lineCross = (Vector3.new(0, 1, 0)):Cross(world.Size.X >= world.Size.Z and cFrame.RightVector or cFrame.LookVector)
+			local vector = Vector3.new(lineCross.X, 0, lineCross.Z)
+
+			if vector.Magnitude > 0.001 then
+				local unit = vector.Unit
+				local linePoint = cFrame.Position + ((lineCurrentPosition - cFrame.Position):Dot(unit) >= 0 and -unit or unit) * (tonumber(lineOptions.LineOffset) or 8)
+				return Vector3.new(linePoint.X, lineCurrentPosition.Y + 0.5, linePoint.Z)
+			end
+		end
+
+		return nil
+	end
+
+	--!mv:omit
+	local function resolveTargetPoint(targetOptions, targetCurrentPosition)
+		local str = tostring(targetOptions.Target or "home")
+		if str == "sky" then
+			return targetCurrentPosition
+		end
+
+		if str == "point" then
+			if typeof(targetOptions.Point) == "Vector3" then
+				return targetOptions.Point
+			end
+			return targetCurrentPosition
+		end
+
+		if str == "line" then
+			local resolvedLinePoint = computeLinePoint(targetOptions, targetCurrentPosition)
+			if resolvedLinePoint then
+				return resolvedLinePoint
+			end
+		end
+
+		if str == "edge" then
+			local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+			world = world and world:FindFirstChild("Areas")
+			world = world and world:FindFirstChild("SeparationLine")
+
+			if world and world:IsA("BasePart") then
+				local cFrame = world.CFrame
+				local rightVector = world.Size.X >= world.Size.Z and cFrame.RightVector or cFrame.LookVector
+				local vector = Vector3.new(rightVector.X, 0, rightVector.Z)
+				local edgeCross = (Vector3.new(0, 1, 0)):Cross(vector)
+				local vector2 = Vector3.new(edgeCross.X, 0, edgeCross.Z)
+
+				if vector2.Magnitude > 0.001 and vector.Magnitude > 0.001 then
+					local unit = vector.Unit
+					local unit2 = vector2.Unit
+					local edgeToCurrent = targetCurrentPosition - cFrame.Position
+					local edgeHalfNeg = -world.Size.Magnitude / 2
+					local edgeHalfPos = world.Size.Magnitude / 2
+					local edgePoint = cFrame.Position + unit * math.clamp(edgeToCurrent:Dot(unit), edgeHalfNeg, edgeHalfPos) + (edgeToCurrent:Dot(unit2) >= 0 and unit2 or -unit2) * (tonumber(targetOptions.LineOffset) or 6)
+					local worldOffset = findWorldOffset()
+					return Vector3.new(edgePoint.X, (worldOffset and worldOffset.Y or targetCurrentPosition.Y) + 3, edgePoint.Z)
+				end
+			end
+		end
+
+		return findWorldOffset()
+	end
+
+	--!mv:omit
+	local function applyTargetOffset(offsetOptions, offsetCurrentPosition)
+		return resolveTargetPoint(offsetOptions, offsetCurrentPosition) + Vector3.new(tonumber(offsetOptions.OffsetX) or 0, tonumber(offsetOptions.Height) or 0, tonumber(offsetOptions.OffsetZ) or 0)
+	end
+
+	--!mv:omit
+	local function clearBusy()
+		carryState.Active = false
+		antiGuard.Busy = false
+	end
+
+	--!mv:omit
+	local function randomJitter(jitterRange)
+		local jitterMagnitude = math.max(tonumber(jitterRange) or 0, 0)
+		if jitterMagnitude <= 0 then
+			return 0
+		end
+		return (math.random() * 2 - 1) * jitterMagnitude
+	end
+
+	--!mv:omit
+	local function computeRandomizedSteps(stepOptions)
+		local steps = type(stepOptions.Steps) == "table" and stepOptions.Steps or {}
+		local stepsReleaseAt = tonumber(stepOptions.ReleaseAt) or 0
+		local stepsStartAt = math.max(tonumber(stepOptions.StartAt) or 0, 0)
+		local stepsStartRandom = math.max(tonumber(stepOptions.StartRandom) or 0, 0)
+		local stepsHopRandom = math.max(tonumber(stepOptions.HopRandom) or 0, 0)
+		local stepsHoldRandom = math.max(tonumber(stepOptions.HoldRandom) or 0, 0)
+		if stepsStartRandom <= 0 and stepsHopRandom <= 0 and stepsHoldRandom <= 0 then
+			return steps, stepsReleaseAt, stepsStartAt
+		end
+		local stepsStartTime = math.max(stepsStartAt + randomJitter(stepsStartRandom), 0)
+		local randomSteps = {}
+		local prevStepAt = 0
+		local accumulatedTime = 0
+
+		for i, step in ipairs(steps) do
+			if type(step) == "table" then
+				local currentStepAt = math.max(tonumber(step.At) or 0, 0)
+				accumulatedTime = math.max(accumulatedTime + math.max(currentStepAt - prevStepAt, 0) + randomJitter(step.To == "start" and stepsHoldRandom or stepsHopRandom), stepsStartTime)
+				randomSteps[i] = { At = accumulatedTime, To = step.To, Glide = step.Glide }
+				prevStepAt = currentStepAt
+				continue
+			end
+
+			break
+		end
+
+		return randomSteps, accumulatedTime + math.max(stepsReleaseAt - prevStepAt, 0), stepsStartTime
+	end
+
+	--!mv:omit
+	local function runCarry(carryStartClock)
+		local character = localPlayer.Character
+		local carryRootPart = saeApi.Root()
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+		if not carryRootPart or not humanoid or humanoid.Health <= 0 then
+			clearBusy()
+			setFlashRequest(colorPalette.Bad, 1.6)
+			return
+		end
+
+		local function isCarryValid()
+			return flag4 and carryRootPart.Parent ~= nil and humanoid.Parent ~= nil and humanoid.Health > 0
+		end
+
+		local platformStand = humanoid.PlatformStand
+		local cFrame = carryRootPart.CFrame
+		local position = cFrame.Position
+		local carryOptions = buildGuardOptions()
+		local carrySteps, carryHoldTime, carryStartTime = computeRandomizedSteps(carryOptions)
+		local flag5 = carryOptions.Freeze ~= false
+		local str = tostring(carryOptions.Facing or "Keep")
+		local carryJitter = math.max(tonumber(carryOptions.Jitter) or 0, 0)
+		local cframe = str == "Zero" and CFrame.new() or cFrame.Rotation
+
+		local function getFacingCFrame()
+			if str == "Spin" then
+				return CFrame.Angles(0, math.rad(math.random(0, 359)), 0)
+			end
+			return cframe
+		end
+
+		local function jitterPosition(jitteredPosition)
+			if carryJitter <= 0 then
+				return jitteredPosition
+			end
+			return jitteredPosition + Vector3.new((math.random() * 2 - 1) * carryJitter, 0, (math.random() * 2 - 1) * carryJitter)
+		end
+
+		local carryTargetPosition = applyTargetOffset(carryOptions, position)
+
+		local function waitWhileValid(waitDuration)
+			while isCarryValid() and os.clock() - carryStartClock < waitDuration do
+				RunService.Heartbeat:Wait()
+
+				if flag5 then
+					pcall(zeroPartVelocity, carryRootPart)
+				end
+			end
+
+			return isCarryValid()
+		end
+
+		local function moveToTarget(targetPosition, targetRotation)
+			moveCharacter(character, carryRootPart, targetPosition, targetRotation, flag5)
+			RunService.PreSimulation:Wait()
+
+			if isCarryValid() and (carryRootPart.Position - targetPosition).Magnitude > 3 then
+				moveCharacter(character, carryRootPart, targetPosition, targetRotation, flag5)
+			end
+		end
+
+		pcall(function()
+			humanoid.BreakJointsOnDeath = false
+		end)
+
+		if carryOptions.Disguise ~= false then
+			pcall(applyDisguise, character, Vector3.zero)
+		end
+
+		setFlashRequest(colorPalette.Work)
+
+		if waitWhileValid(carryStartTime) and carryOptions.Limp ~= false then
+			humanoid.PlatformStand = true
+		end
+
+		local currentPosition = position
+
+		for _, carryStep in ipairs(carrySteps) do
+			local flag6 = type(carryStep) ~= "table"
+
+			if not flag6 then
+				flag6 = not waitWhileValid(tonumber(carryStep.At) or 0)
+			end
+
+			if not flag6 then
+				local flag7 = carryStep.To == "start" and position or jitterPosition(carryTargetPosition)
+				local facingCFrame = getFacingCFrame()
+
+				if type(carryStep.Glide) == "table" and #carryStep.Glide > 0 then
+					for _, glideValue in ipairs(carryStep.Glide) do
+						if isCarryValid() then
+							local clamp = math.clamp
+							local glideAlpha = tonumber(glideValue) or 1
+							local moveFunction = moveCharacter
+							local clampedGlideAlpha = clamp(glideAlpha, 0, 1)
+							moveFunction(character, carryRootPart, currentPosition:Lerp(flag7, clampedGlideAlpha), facingCFrame, flag5)
+							RunService.Heartbeat:Wait()
+							continue
+						end
+
+						break
+					end
+
+					currentPosition = flag7
+				else
+					moveToTarget(flag7, facingCFrame)
+					currentPosition = flag7
+				end
+
+				continue
+			end
+
+			break
+		end
+
+		waitWhileValid(carryHoldTime)
+
+		pcall(function()
+			humanoid.PlatformStand = platformStand
+		end)
+
+		releaseDisguise()
+		clearBusy()
+
+		if isCarryValid() and carryState.Carrying then
+			setFlashRequest(colorPalette.Good, 1.6)
+		else
+			setFlashRequest(colorPalette.Bad, 1.6)
+		end
+	end
+
+	--!mv:omit
+	local function safeRunCarry(safeCarryStartClock)
+		if not pcall(runCarry, safeCarryStartClock) then
+			pcall(function()
+				local character = localPlayer.Character
+				character = character and character:FindFirstChildOfClass("Humanoid")
+
+				if character then
+					character.PlatformStand = false
+				end
+			end)
+
+			releaseDisguise()
+			clearBusy()
+			setFlashRequest(colorPalette.Bad, 1.6)
+		end
+	end
+
+	local hitArmCooldown = 25
+
+	--!mv:omit
+	local function isHitArmed()
+		if antiGuard.HitArms <= 0 then
+			return false
+		end
+
+		if hitArmCooldown < os.clock() - (antiGuard.HitArmedAt or 0) then
+			antiGuard.HitArms = 0
+			return false
+		end
+		return true
+	end
+
+	--!mv:omit
+	local function evaluateCarry()
+		local carrying = carryState.Carrying
+		carryState.Carrying = carryState.SignalCarrying or carryState.WeldCarrying
+		local enabled = carryState.Carrying and not carrying and flag4  and antiGuard.Enabled
+		local flag5
+
+		if enabled then
+			flag5 = not (saeApi.SafeCarry.StopMode or saeApi.SafeCarry.Teleport)
+		else
+			flag5 = enabled
+		end
+
+		if flag5 and not carryState.Active and not isHitArmed() then
+			carryState.Active = true
+			antiGuard.Busy = true
+			antiGuard.BusySince = os.clock()
+			task.spawn(safeRunCarry, os.clock())
+		end
+	end
+
+	antiGuard.Fire = function()
+		if flag4 and antiGuard.Enabled and not saeApi.SafeCarry.Teleport and not carryState.Active and not isHitArmed() then
+			carryState.Active = true
+			antiGuard.Busy = true
+			antiGuard.BusySince = os.clock()
+			task.spawn(safeRunCarry, os.clock())
+			return true
+		end
+		return false
+	end
+
+	local eggState = tbl.EggState
+	local carryChanged = type(eggState) == "table" and eggState.CarryChanged or nil
+
+	if type(carryChanged) == "table" and type(carryChanged.Connect) == "function" then
+		local ok, result = pcall(carryChanged.Connect, carryChanged, function(carryInfo)
+			local signalCarrying = type(carryInfo) == "table" and carryInfo.IsCarrying == true
+
+			if signalCarrying and carryInfo.GuardDisabled == true then
+				signalCarrying = false
+			end
+
+			if signalCarrying and type(carryInfo.AreaId) == "string" then
+				carryState.AreaId = carryInfo.AreaId
+			end
+
+			if not signalCarrying then
+				carryState.AreaId = nil
+			end
+
+			carryState.SignalCarrying = signalCarrying
+			evaluateCarry()
+		end)
+
+		if ok and result then
+			guardConnections[#guardConnections + 1] = result
+		end
+	end
+
+	local weldScanTimer = 0
+
+	-- Cached guard options for the per-frame guard heartbeat. buildGuardOptions()
+	-- allocates a fresh table on every call; calling it twice per Heartbeat while
+	-- busy creates heavy GC churn and adds VM dispatch cost in the obfuscated build.
+	-- Refresh at most once per second (config UI changes do not need frame-rate latency).
+	local guardOptionsCache = nil
+	local guardOptionsCacheT = 0
+	--!mv:omit
+	local function cachedGuardOptions()
+		local now = os.clock()
+		if guardOptionsCache and now - guardOptionsCacheT < 1 then
+			return guardOptionsCache
+		end
+		guardOptionsCache = buildGuardOptions()
+		guardOptionsCacheT = now
+		return guardOptionsCache
+	end
+
+	guardConnections[#guardConnections + 1] = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
+		local busy = antiGuard.Busy or carryState.Active
+		local flag5
+
+		if busy then
+			local busySince = antiGuard.BusySince
+			local opts = cachedGuardOptions()
+			flag5 = os.clock() - busySince > math.max(tonumber(opts and opts.BusyLimit) or antiGuardTheme.BusyLimit, (tonumber(opts and opts.ReleaseAt) or 0) + 1)
+		else
+			flag5 = busy
+		end
+
+		if flag5 then
+			releaseDisguise()
+			local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+
+			if humanoid and humanoid.PlatformStand then
+				humanoid.PlatformStand = false
+			end
+
+			clearBusy()
+		end
+
+		isHitArmed()
+		weldScanTimer += deltaTime
+		if weldScanTimer < ((busy or carryState.WeldCarrying) and antiGuardTheme.WeldScanGap or math.max(antiGuardTheme.WeldScanGap, 0.15)) then
+			return
+		end
+		weldScanTimer = 0
+		local weldCarrying = findCarriedModel() ~= nil
+
+		if weldCarrying ~= carryState.WeldCarrying then
+			carryState.WeldCarrying = weldCarrying
+			evaluateCarry()
+		end
+	end))
+
+	addCleanup(function()
+		flag4 = false
+
+		for _, cleanupConnection in ipairs(guardConnections) do
+			pcall(function()
+				cleanupConnection:Disconnect()
+			end)
+		end
+
+		table.clear(guardConnections)
+		releaseDisguise()
+		clearBusy()
+		antiGuard.Render = nil
+		antiGuard.ShowPanel = nil
+
+		pcall(function()
+			ScreenGui:Destroy()
+		end)
+	end)
+do
+	local HttpService = game:GetService("HttpService")
+
+	local DEV_AVATAR = "rbxasset://textures/ui/GuiImagePlaceholder.png"
+	local AFKAR_AVATAR = "rbxassetid://77873955243924"
+
+	--!mv:omit
+	local function eggDirectory()
+		local assets = tbl and tbl.Assets
+		local directory = assets and assets.Directory
+		if type(directory) ~= "table" then return nil end
+		return directory
+	end
+
+	--!mv:omit
+	local function countKeys(value)
+		local total = 0
+		if type(value) == "table" then
+			for _ in pairs(value) do total += 1 end
+		end
+		return total
+	end
+
+	--!mv:omit
+	local function rarityChoices()
+		local numbers, names = {}, {}
+		local directory = eggDirectory()
+
+		if directory then
+			for _, entry in pairs(directory) do
+				local rarity = type(entry) == "table" and entry.Rarity or nil
+				local number, name
+				if type(rarity) == "table" then
+					number = tonumber(rarity.RarityNumber or rarity.Rank)
+					name = rarity.DisplayName or rarity._id
+				elseif type(rarity) == "number" then
+					number = rarity
+				elseif type(rarity) == "string" then
+					name = rarity
+				end
+				if number and number > 0 then
+					numbers[number] = true
+					if names[number] == nil and type(name) == "string" and name ~= "" then
+						names[number] = name
+					end
+				end
+			end
+		end
+
+		local sorted = {}
+		for number in pairs(numbers) do sorted[#sorted + 1] = number end
+		table.sort(sorted)
+
+		if #sorted == 0 then
+			for index, fallback in ipairs({ "Common", "Uncommon", "Rare", "Epic", "Legendary", "Mythic", "Cosmic", "Secret", "Eternal", "Divine" }) do
+				sorted[index] = index
+				names[index] = fallback
+			end
+		end
+
+		local options = { "Any" }
+		local numberByName = { Any = 0 }
+		for _, number in ipairs(sorted) do
+			local label = names[number] or ("Rarity " .. tostring(number))
+			options[#options + 1] = label
+			numberByName[label] = number
+		end
+		return options, numberByName
+	end
+
+	local RARE_OPTIONS, RARE_NUMBER_BY_NAME = rarityChoices()
+
+	--!mv:omit
+	local function describeEgg(assetId)
+		local rarityNumber, rarityName = 0, "Unknown"
+		local directory = eggDirectory()
+		local entry = directory and directory[tostring(assetId)] or nil
+
+		if type(entry) == "table" then
+			local rarity = entry.Rarity
+			if type(rarity) == "table" then
+				rarityNumber = tonumber(rarity.RarityNumber or rarity.Rank) or 0
+				rarityName = tostring(rarity.DisplayName or rarity._id or rarityNumber)
+			elseif type(rarity) == "number" then
+				rarityNumber = rarity
+			elseif type(rarity) == "string" then
+				rarityName = rarity
+			end
+			if rarityNumber == 0 then
+				rarityNumber = tonumber(RARE_NUMBER_BY_NAME[rarityName]) or 0
+			end
+			return tostring(entry.DisplayName or assetId or "Unknown egg"), rarityNumber, rarityName
+		end
+		return tostring(assetId or "Unknown egg"), rarityNumber, rarityName
+	end
+
+	--!mv:omit
+	local function fieldRecords()
+		local eggState = tbl and tbl.EggState
+		if type(eggState) ~= "table" or type(eggState.ReadFieldEggs) ~= "function" then
+			return nil
+		end
+		local ok, result = pcall(eggState.ReadFieldEggs)
+		if not ok or type(result) ~= "table" or type(result.Records) ~= "table" then
+			return nil
+		end
+		return result.Records
+	end
+
+	--!mv:omit
+	local function ownedEggCount()
+		local save = tbl and tbl.Save
+		if type(save) ~= "table" or type(save.Get) ~= "function" then return nil end
+		local ok, data = pcall(save.Get)
+		if not ok or type(data) ~= "table" then return nil end
+		return countKeys(data.Inventory)
+	end
+
+	--!mv:omit
+	local function formatClock(seconds)
+		seconds = math.max(0, math.floor(tonumber(seconds) or 0))
+		local hours = math.floor(seconds / 3600)
+		local minutes = math.floor((seconds % 3600) / 60)
+		if hours > 0 then return string.format("%dh %02dm", hours, minutes) end
+		if minutes > 0 then return string.format("%dm %02ds", minutes, seconds % 60) end
+		return string.format("%ds", seconds)
+	end
+
+	--!mv:omit
+	local function formatBreakdown(counts, limit)
+		local rows = {}
+		for label, amount in pairs(counts) do
+			rows[#rows + 1] = { Label = tostring(label), Amount = amount }
+		end
+		table.sort(rows, function(left, right)
+			if left.Amount ~= right.Amount then return left.Amount > right.Amount end
+			return left.Label < right.Label
+		end)
+		if #rows == 0 then return "none" end
+		local parts = {}
+		for index = 1, math.min(#rows, limit) do
+			parts[#parts + 1] = string.format("%s (%d)", rows[index].Label, rows[index].Amount)
+		end
+		if #rows > limit then parts[#parts + 1] = string.format("+%d more", #rows - limit) end
+		return table.concat(parts, ", ")
+	end
+
+	--!mv:omit
+	local function greetingForHour(hour)
+		if hour < 5 then return "Still awake" end
+		if hour < 12 then return "Good morning" end
+		if hour < 18 then return "Good afternoon" end
+		return "Good evening"
+	end
+
+	do
+		local homeTab = lib.homeTab
+		if homeTab then
+			local welcomeSection = homeTab:CreateSection({ Name = "Welcome", Expanded = true })
+			local helloText = welcomeSection:CreateText({ Name = "Hello", Text = "Loading your profile" })
+			local accountText = welcomeSection:CreateText({ Name = "Account", Text = " " })
+			local sessionText = welcomeSection:CreateText({ Name = "Session", Text = " " })
+
+			local statsSection = homeTab:CreateSection({ Name = "Live Egg Stats", Expanded = true })
+			local fieldText = statsSection:CreateText({ Name = "On the field", Text = "Reading the live egg state" })
+			local rarityText = statsSection:CreateText({ Name = "Rarities on the field", Text = " " })
+			local areaText = statsSection:CreateText({ Name = "Areas holding eggs", Text = " " })
+			local bestText = statsSection:CreateText({ Name = "Rarest right now", Text = " " })
+
+			local lastRefresh = 0
+
+			--!mv:omit
+			local function refreshHome(force)
+				local now = os.clock()
+				if force ~= true and now - lastRefresh < 2 then return end
+				lastRefresh = now
+
+				local rawName = localPlayer and (localPlayer.DisplayName or localPlayer.Name) or nil
+				local displayName = type(rawName) == "string" and rawName or "friend"
+				local hour = tonumber(os.date("%H")) or 12
+				helloText:Set(string.format("%s, %s. Welcome back to Linkhive.", greetingForHour(hour), displayName))
+
+				local directory = eggDirectory()
+				local knownEggs = directory and countKeys(directory) or nil
+				local owned = ownedEggCount()
+				accountText:Set(string.format(
+					"Egg types in the game: %s      Eggs you own: %s",
+					knownEggs and tostring(knownEggs) or "unknown",
+					owned and tostring(owned) or "unknown"
+				))
+
+				sessionText:Set(string.format(
+					"Players in this server: %d      Frame rate: %s      Server uptime: %s",
+					#Players:GetPlayers(),
+					lib.Fps and (tostring(lib.Fps) .. " fps") or "measuring",
+					formatClock(workspace.DistributedGameTime)
+				))
+
+				local records = fieldRecords()
+				if not records then
+					fieldText:Set("The live egg state is not readable right now. Join a round and refresh.")
+					rarityText:Set(" ")
+					areaText:Set(" ")
+					bestText:Set(" ")
+					return
+				end
+
+				local total, unique = 0, {}
+				local areaCounts, rarityCounts = {}, {}
+				local bestNumber, bestName = -1, nil
+
+				for _, record in pairs(records) do
+					if type(record) == "table" then
+						total += 1
+						local category = record.AssetCategory or record.AssetId or record.Uid
+						local name, rarityNumber, rarityName = describeEgg(category)
+						if type(record.Rarity) == "number" then rarityNumber = record.Rarity end
+						if rarityNumber == 0 and type(record.RarityName) == "string" then rarityName = record.RarityName end
+						unique[tostring(category)] = true
+						local area = tostring(record.AreaId or record.Area or "Unknown")
+						areaCounts[area] = (areaCounts[area] or 0) + 1
+						rarityCounts[rarityName] = (rarityCounts[rarityName] or 0) + 1
+						if rarityNumber > bestNumber then
+							bestNumber = rarityNumber
+							bestName = name .. " (" .. rarityName .. ")"
+						end
+					end
+				end
+
+				fieldText:Set(string.format("%d eggs on the field, spread over %d egg type%s.",
+					total, countKeys(unique), countKeys(unique) == 1 and "" or "s"))
+				rarityText:Set(formatBreakdown(rarityCounts, 5))
+				areaText:Set(formatBreakdown(areaCounts, 8))
+				bestText:Set(bestName and ("Rarest on the field: " .. bestName) or "No eggs found yet")
+			end
+
+			statsSection:CreateButton({
+				Name = "Refresh stats",
+				Note = "Re-read the field egg state right now",
+				Icon = "refresh-cw",
+				Callback = function() refreshHome(true) end,
+			})
+
+			refreshHome(true)
+
+			scheduler.Add(function()
+				refreshHome(false)
+				return false
+			end)
+		end
+	end
+
+	do
+		local halloweenTab = lib.eventsTab
+		if halloweenTab then
+			local okHalloween, errHalloween = pcall(function()
+				local function HalloweenCore(env)
+					local K = { Delivered = 0, alive = true, Fleeing = false, Status = "", StatusLine = "", Eggs = {}, S = {}, env = env }
+					local S = K.S
+					local realTask = task
+					local function jit(base, amp)
+						amp = amp or base * 0.15
+						return math.max(0, base + (math.random() - 0.5) * 2 * amp)
+					end
+					local task = setmetatable({ wait = function(t) return realTask.wait((env.jitter or jit)(t, t * 0.15)) end }, { __index = realTask })
+					S.SpeedPct = 110
+					S.Hitbox = 3
+					S.Standoff = 6
+					S.Sort = "Price"
+					S.MinPrice = 0
+					S.Monster = "Nearest"
+					S.PortalFallback = true
+					S.FlyHeight = 30
+					S.HuntHeight = 6
+					S.RareChase = true
+					S.RareMin = 10000000
+					S.RoundEvery = 120
+					S.TrainStay = 90
+
+					local Players = game:GetService("Players")
+					local RunService = game:GetService("RunService")
+					local ReplicatedStorage = game:GetService("ReplicatedStorage")
+					local lp = Players.LocalPlayer
+					local PG = lp:WaitForChild("PlayerGui")
+					local networking = env.networking
+					if env.onCleanup then pcall(env.onCleanup, function() K.stop() end) end
+
+					local function chain(inst, ...)
+						for _, n in ipairs({ ... }) do
+							if not inst then return nil end
+							inst = inst:FindFirstChild(n)
+						end
+						return inst
+					end
+					local function root()
+						local c = lp.Character
+						local r = c and c:FindFirstChild("HumanoidRootPart")
+						return r and r:IsDescendantOf(workspace) and r or nil
+					end
+					local function hum()
+						local c = lp.Character
+						return c and c:FindFirstChildOfClass("Humanoid")
+					end
+					local function inDim() return lp:GetAttribute("InHalloweenDimension") == true end
+					K.Trace = {}
+					local function say(text, banner)
+						K.Status = tostring(text)
+						local tr = K.Trace
+						if tr[#tr] == nil or string.sub(tr[#tr], 9) ~= K.Status then
+							tr[#tr + 1] = string.format("%7.1f %s", os.clock() % 100000, K.Status)
+							if #tr > 80 then table.remove(tr, 1) end
+						end
+						if banner and env.banner then pcall(env.banner, tostring(text)) end
+					end
+					local function isShown(g)
+						if not g or not g:IsA("GuiObject") or not g.Visible then return false end
+						local sg = g:FindFirstAncestorWhichIsA("ScreenGui")
+						return not sg or sg.Enabled
+					end
+					local function shownDeep(g)
+						if not g or not g:IsA("GuiObject") then return false end
+						local cur = g
+						while cur and cur:IsA("GuiObject") do
+							if not cur.Visible then return false end
+							cur = cur.Parent
+						end
+						if cur then
+							local okE, en = pcall(function() return cur.Enabled end)
+							if okE and en == false then return false end
+						end
+						if (g:IsA("TextLabel") or g:IsA("TextButton")) and (g.TextTransparency or 0) >= 0.99 then return false end
+						return true
+					end
+					local function posOf(inst)
+						if not inst then return nil end
+						if inst:IsA("BasePart") then return inst.Position end
+						if inst:IsA("Attachment") then return inst.WorldPosition end
+						if inst:IsA("Model") then
+							local ok, cf = pcall(inst.GetPivot, inst)
+							if ok then return cf.Position end
+						end
+						if inst.Parent then return posOf(inst.Parent) end
+						return nil
+					end
+					local function numberOf(text)
+						local s = string.gsub(tostring(text or ""), ",", "")
+						return tonumber(string.match(s, "^%s*([%d%.]+)"))
+					end
+					local function fmt(n)
+						n = tonumber(n)
+						if not n then return "?" end
+						local units = { "", "K", "M", "B", "T", "Qa", "Qi" }
+						local i = 1
+						while n >= 1000 and i < #units do n = n / 1000; i += 1 end
+						if i == 1 then return string.format("%.0f", n) end
+						return string.format("%.2f%s", n, units[i])
+					end
+					K.fmt = fmt
+					local function waitShield(t)
+						local since = os.clock()
+						while env.swapped and not env.swapped() and os.clock() - since < t do RunService.Heartbeat:Wait() end
+					end
+
+					local function walkSpeed()
+						if env.walkSpeed then
+							local ok, v = pcall(env.walkSpeed)
+							if ok and tonumber(v) and v > 0 then return v end
+						end
+						local h = hum()
+						local base = h and h.WalkSpeed or 16
+						local ok, v = pcall(function()
+							local ls = lp:FindFirstChild("leaderstats")
+							ls = ls and ls:FindFirstChild("Speed")
+							local TU = require(ReplicatedStorage.Shared.Util.TreadmillUtil)
+							return ls and TU.SpeedPowerToWalkSpeed(ls.Value) or nil
+						end)
+						if ok and tonumber(v) and v > 0 then base = math.min(base, v) end
+						return base
+					end
+					local function flySpeed()
+						local w = walkSpeed()
+						return math.min(w * (tonumber(S.SpeedPct) or 110) / 100, w * 1.15)
+					end
+					K.flySpeed = flySpeed
+
+					local function restoreControl()
+						local r, h = root(), hum()
+						if r then
+							r.AssemblyLinearVelocity = Vector3.zero
+							r.AssemblyAngularVelocity = Vector3.zero
+						end
+						if h then
+							pcall(function()
+								h.PlatformStand = false
+								h:Move(Vector3.zero)
+								local st = h:GetState()
+								if st == Enum.HumanoidStateType.Physics or st == Enum.HumanoidStateType.Ragdoll or st == Enum.HumanoidStateType.FallingDown then
+									h:ChangeState(Enum.HumanoidStateType.GettingUp)
+								end
+							end)
+						end
+					end
+					local function steerTo(r, pos, gain, scale)
+						local d = pos - r.Position
+						local dist = d.Magnitude
+						if dist < 0.4 or K.backingOff() then
+							r.AssemblyLinearVelocity = Vector3.zero
+							return dist
+						end
+						local sp = math.min(flySpeed() * (scale or 1), dist * (gain or 8)) * (1 - math.random() * 0.05)
+						r.AssemblyLinearVelocity = d.Unit * sp
+						return dist
+					end
+					local function flyTo(pos, reach, alive, timeout)
+						local t0 = os.clock()
+						local ok = false
+						while K.alive and alive() and os.clock() - t0 < (timeout or 60) do
+							local r = root()
+							if not r then break end
+							if (pos - r.Position).Magnitude <= reach then ok = true break end
+							if K.backingOff() then
+								r.AssemblyLinearVelocity = Vector3.zero
+								t0 = t0 + RunService.Heartbeat:Wait()
+							else
+								steerTo(r, pos, nil, math.min(1, 0.35 + (os.clock() - t0) / 0.4 * 0.65))
+								RunService.Heartbeat:Wait()
+							end
+						end
+						local r = root()
+						if r then r.AssemblyLinearVelocity = Vector3.zero end
+						return ok
+					end
+					local function flyPath(pos, reach, alive, timeout)
+						alive = alive or function() return true end
+						local r = root()
+						if not r then return false end
+						local flat = Vector3.new(pos.X - r.Position.X, 0, pos.Z - r.Position.Z).Magnitude
+						local ok
+						if flat > (tonumber(S.ClimbFlat) or 12) then
+							local cruise = math.max(r.Position.Y, pos.Y) + (tonumber(S.FlyHeight) or 90)
+							flyTo(Vector3.new(r.Position.X, cruise, r.Position.Z), 3, alive, 20)
+							r = root()
+							if not r then return false end
+							flyTo(Vector3.new(pos.X, cruise, pos.Z), 6, alive, timeout or 90)
+						end
+						ok = flyTo(pos, reach, alive, 30)
+						restoreControl()
+						return ok
+					end
+					K.flyPath = flyPath
+
+					local function portalPart(model)
+						if not model then return nil end
+						local hit = model:FindFirstChild("Hitbox", true)
+						if hit and hit:IsA("BasePart") then return hit end
+						local portal = model:FindFirstChild("Portal") or model
+						local best, bestVol
+						for _, d in ipairs(portal:GetDescendants()) do
+							if d:IsA("BasePart") and not d.CanCollide and (d.Transparency or 0) >= 0.5 then
+								local v = d.Size.X * d.Size.Y * d.Size.Z
+								if not bestVol or v > bestVol then best, bestVol = d, v end
+							end
+						end
+						return best
+					end
+					local function entryPortal() return portalPart(chain(workspace, "World", "HalloweenDimensionPortal")) end
+					local function homePortal()
+						local d = workspace:FindFirstChild("HalloweenDimension")
+						local home = chain(d, "ZonesAssets", "Spawn", "Safezone", "Spawn Structures", "PortalHome") or (d and d:FindFirstChild("PortalHome", true))
+						local plane = home and home:FindFirstChild("Portal")
+						if plane and plane:IsA("BasePart") then return plane end
+						return portalPart(home) or portalPart(chain(d, "BossPortal"))
+					end
+					local function crossPortal(part, wantIn, cancel)
+						local function live() return K.alive and not (cancel and cancel()) end
+						local r = root()
+						if not r or not part then return false end
+						if inDim() == wantIn then return true end
+						if (r.Position - part.Position).Magnitude > 1500 then return false end
+						waitShield(5)
+						local size = part.Size
+						local axis = Vector3.new(1, 0, 0)
+						if size.Y <= size.X and size.Y <= size.Z then axis = Vector3.new(0, 1, 0)
+						elseif size.Z <= size.X and size.Z <= size.Y then axis = Vector3.new(0, 0, 1) end
+						axis = part.CFrame:VectorToWorldSpace(axis)
+						local side = (r.Position - part.Position):Dot(axis) >= 0 and 1 or -1
+						local ok = false
+						for _ = 1, 3 do
+							local c = part.Position
+							if not flyPath(c + axis * side * 9, 3, function() return live() and inDim() ~= wantIn end) then break end
+							flyTo(c - axis * side * 9, 2, function() return live() and inDim() ~= wantIn end, 8)
+							local t0 = os.clock()
+							while live() and os.clock() - t0 < 3 and inDim() ~= wantIn do RunService.Heartbeat:Wait() end
+							restoreControl()
+							ok = inDim() == wantIn
+							if ok then break end
+							side = -side
+						end
+						ok = inDim() == wantIn
+						if not ok and S.PortalFallback then
+							local start = root() and root().CFrame
+							local offsets = { 0, -2.5, 2.5, 0 }
+							local t0 = os.clock()
+							local jumped = false
+							while live() and os.clock() - t0 < 6 and inDim() ~= wantIn do
+								r = root()
+								if not r then break end
+								if os.clock() - t0 < 2.5 then
+									local k = 1 + math.floor((os.clock() - t0) / 0.15) % #offsets
+									r.CFrame = CFrame.new(part.Position + axis * offsets[k])
+									r.AssemblyLinearVelocity = Vector3.zero
+									if not jumped and os.clock() - t0 > 0.6 then
+										jumped = true
+										local h = hum()
+										if h then pcall(h.ChangeState, h, Enum.HumanoidStateType.Jumping) end
+									end
+								end
+								RunService.Heartbeat:Wait()
+							end
+							ok = inDim() == wantIn
+							if not ok and start and root() then root().CFrame = start end
+							restoreControl()
+						end
+						return ok
+					end
+					function K.enter(cancel)
+						if inDim() then say("Already in the dimension", true) return true end
+						local p = entryPortal()
+						if not p then say("Portal not found (World.HalloweenDimensionPortal)", true) return false end
+						say("Flying into the portal...")
+						local ok = crossPortal(p, true, cancel)
+						say(ok and "In the Corrupted Realm" or "The portal did not take", true)
+						return ok
+					end
+					function K.leave(cancel)
+						if not inDim() then say("Not in the dimension", true) return true end
+						local p = homePortal()
+						if not p then say("Home portal not found", true) return false end
+						say("Flying to the home portal...")
+						local ok = crossPortal(p, false, cancel)
+						say(ok and "Back in the world" or "Leaving failed", true)
+						return ok
+					end
+
+					K.MONSTERS = { "Nearest", "Soul Phantom", "Pumpkin Golem", "Scarecrow", "Hollow Bat", "Chest Mimic", "Candy Corn" }
+					local BAT_FORCE = {
+						["Bat"] = 35, ["Forest Bat"] = 35, ["Lake Bat"] = 38.5, ["Desert Bat"] = 42.35, ["Jungle Bat"] = 46.59, ["Snow Bat"] = 51.24,
+						["Volcano Bat"] = 56.37, ["Abyss Ocean Bat"] = 62, ["Prehistoric Bat"] = 68.21, ["Cosmic Bat"] = 75.03, ["Katana"] = 82.53,
+						["Racing Bat"] = 82.53, ["Scramble Sword"] = 82.53, ["Titan Axe"] = 90.78, ["Light Dark Staff"] = 99.86, ["EnchantedHammer"] = 99.86,
+					}
+					local function monsterList(filter)
+						local out = {}
+						local folder = chain(workspace, "HalloweenDimension", "Monsters")
+						if not folder then return out end
+						for _, m in ipairs(folder:GetChildren()) do
+							local hrp = m:FindFirstChild("HumanoidRootPart")
+							if hrp and hrp:IsA("BasePart") and (filter == "Nearest" or m.Name == filter) then
+								local dead = false
+								local mh = m:FindFirstChildOfClass("Humanoid")
+								if mh and mh.Health <= 0 then dead = true end
+								local hp = chain(hrp, "MonsterBillboard", "Health", "TextLabel")
+								if hp and hp:IsA("TextLabel") and numberOf(hp.Text) == 0 then dead = true end
+								if not dead then out[#out + 1] = { model = m, root = hrp, name = m.Name } end
+							end
+						end
+						return out
+					end
+					local function nearest(list)
+						local r = root()
+						if not r then return nil end
+						local best, bd
+						for _, m in ipairs(list) do
+							local d = (m.root.Position - r.Position).Magnitude
+							if not bd or d < bd then best, bd = m, d end
+						end
+						return best, bd
+					end
+					local function findBat()
+						local c, bp = lp.Character, lp:FindFirstChildOfClass("Backpack")
+						local best, bestF
+						local function consider(t)
+							if t:IsA("Tool") and (t:GetAttribute("IsBat") == true or BAT_FORCE[t.Name]) then
+								local f = BAT_FORCE[t.Name] or 0
+								if not bestF or f > bestF then best, bestF = t, f end
+							end
+						end
+						if c then for _, t in ipairs(c:GetChildren()) do consider(t) end end
+						if bp then for _, t in ipairs(bp:GetChildren()) do consider(t) end end
+						return best
+					end
+					local function equip(tool)
+						local c, h = lp.Character, hum()
+						if not tool or not c or not h then return false end
+						if tool.Parent == c then return true end
+						pcall(h.EquipTool, h, tool)
+						local t0 = os.clock()
+						while tool.Parent ~= c and os.clock() - t0 < 1.2 do task.wait(0.05) end
+						return tool.Parent == c
+					end
+					local grown = {}
+					local function growHitbox(part)
+						if not part or grown[part] or (tonumber(S.Hitbox) or 1) <= 1 then return end
+						grown[part] = { size = part.Size, collide = part.CanCollide }
+						pcall(function()
+							part.Size = part.Size * S.Hitbox
+							part.CanCollide = false
+						end)
+					end
+					local function restoreHitboxes()
+						for part, orig in pairs(grown) do
+							pcall(function()
+								part.Size = orig.size
+								part.CanCollide = orig.collide
+							end)
+							grown[part] = nil
+						end
+					end
+					K.restoreHitboxes = restoreHitboxes
+
+					local data = env.data
+					if not data then
+						data = {}
+						pcall(function() data.EggState = require(ReplicatedStorage.Client.EggState) end)
+						pcall(function() data.Assets = require(ReplicatedStorage.Data.Assets) end)
+						pcall(function() data.Mutations = require(ReplicatedStorage.Shared.Modules.Mutations) end)
+					end
+					local carryFlag = false
+					if type(data.EggState) == "table" and type(data.EggState.CarryChanged) == "table" and type(data.EggState.CarryChanged.Connect) == "function" then
+						pcall(function()
+							local c = data.EggState.CarryChanged:Connect(function(arg) carryFlag = type(arg) == "table" and arg.IsCarrying == true end)
+							if env.onCleanup then env.onCleanup(function() pcall(c.Disconnect, c) end) end
+						end)
+					end
+					local function carrying()
+						if env.carrying then
+							local ok, v = pcall(env.carrying)
+							if ok then return v == true end
+						end
+						return carryFlag
+					end
+					local function eggValue(record)
+						local dir = type(data.Assets) == "table" and data.Assets.Directory
+						local info = type(dir) == "table" and dir[tostring(record.AssetCategory)] or nil
+						local rate = type(info) == "table" and tonumber(info.EarningRate) or nil
+						if not rate then return nil, tostring(record.AssetCategory) end
+						local scale = tonumber(record.AssetScale) or 1
+						local factor = scale > 5 and (scale / 5) ^ 1.2 * 19.637875755794113 or scale ^ 1.85
+						local mut = 1
+						if type(data.Mutations) == "table" and type(data.Mutations.EarningsFor) == "function" then
+							local ok, v = pcall(data.Mutations.EarningsFor, type(record.Mutations) == "table" and record.Mutations or {})
+							if ok and type(v) == "number" then mut = v end
+						end
+						return rate * factor * mut, tostring(info.DisplayName or record.AssetCategory)
+					end
+					local promptCache, promptAt = {}, -10
+					local function stealPrompts()
+						if os.clock() - promptAt < 2 then
+							local ok = true
+							for _, pr in ipairs(promptCache) do
+								if not pr.Parent or not pr.Enabled then ok = false break end
+							end
+							if ok then return promptCache end
+						end
+						local out = {}
+						local folder = chain(workspace, "HalloweenDimension", "WorldEggs")
+						if folder then
+							for _, d in ipairs(folder:GetDescendants()) do
+								if d:IsA("ProximityPrompt") and d.Name == "StealPrompt" and d.Enabled then out[#out + 1] = d end
+							end
+						end
+						promptCache, promptAt = out, os.clock()
+						return out
+					end
+					local listAt, listKey = -10, nil
+					function K.eggList(force)
+						local key = tostring(S.Sort) .. tostring(S.MinPrice)
+						if not force and key == listKey and os.clock() - listAt < 0.6 then return K.Eggs end
+						listAt, listKey = os.clock(), key
+						local records = {}
+						if type(data.EggState) == "table" and type(data.EggState.ReadFieldEggs) == "function" then
+							local ok, res = pcall(data.EggState.ReadFieldEggs)
+							if ok and type(res) == "table" and type(res.Records) == "table" then
+								for _, rec in pairs(res.Records) do
+									if type(rec) == "table" and rec.State ~= "Claimed" and rec.BottomCFrame then records[#records + 1] = rec end
+								end
+							end
+						end
+						local r = root()
+						local list = {}
+						for _, pr in ipairs(stealPrompts()) do
+							local pos = posOf(pr.Parent)
+							if pos then
+								local entry = { prompt = pr, pos = pos, name = "Halloween Egg", dist = r and (pos - r.Position).Magnitude or 0 }
+								local best, bd
+								for _, rec in ipairs(records) do
+									local d = (rec.BottomCFrame.Position - pos).Magnitude
+									if d < 14 and (not bd or d < bd) then best, bd = rec, d end
+								end
+								if best then
+									local v, nm = eggValue(best)
+									entry.value, entry.name, entry.uid = v, nm or entry.name, best.Uid
+								end
+								if entry.value == nil or entry.value >= (tonumber(S.MinPrice) or 0) then list[#list + 1] = entry end
+							end
+						end
+						table.sort(list, function(a, b)
+							if S.Sort == "Price" then
+								local av, bv = a.value or -1, b.value or -1
+								if av ~= bv then return av > bv end
+							end
+							return a.dist < b.dist
+						end)
+						K.Eggs = list
+						return list
+					end
+					local function defaultDeliver(cancel)
+						local plots = workspace:FindFirstChild("Plots")
+						local mine
+						if plots then
+							for _, p in ipairs(plots:GetChildren()) do
+								local nm = chain(p, "PlotSign", "PlayerPlotSign", "Frame", "PlayerName")
+								if nm and nm:IsA("TextLabel") and (nm.Text == lp.Name or nm.Text == lp.DisplayName) then mine = p break end
+							end
+						end
+						local pos = posOf(mine)
+						if not pos then return false end
+						flyPath(pos + Vector3.new(0, 6, 0), 12, function() return not cancel() end)
+						local t0 = os.clock()
+						while K.alive and not cancel() and carrying() and os.clock() - t0 < 8 do task.wait(0.2) end
+						return not carrying()
+					end
+					local function deliver(cancel)
+						local fn = env.deliver or defaultDeliver
+						local ok, res = pcall(fn, cancel)
+						if ok and res then return true end
+						if fn ~= defaultDeliver and carrying() and not cancel() then
+							local ok2, res2 = pcall(defaultDeliver, cancel)
+							return ok2 and res2
+						end
+						return false
+					end
+
+					local FILTER = { "Halloween", "Ghost", "Train", "IslandWars", "Soul", "Bloomery", "Butterflies", "Pumpkin", "ShootingStar", "Manor", "Echo" }
+					K.Log = {}
+					local function ser(v, d)
+						d = d or 0
+						local t = typeof(v)
+						if t == "string" then return string.format("%q", string.sub(v, 1, 80)) end
+						if t == "number" or t == "boolean" or t == "nil" then return tostring(v) end
+						if t == "Instance" then
+							local ok, n = pcall(v.GetFullName, v)
+							return "<" .. v.ClassName .. " " .. (ok and n or v.Name) .. ">"
+						end
+						if t == "table" then
+							if d >= 3 then return "{...}" end
+							local parts, n = {}, 0
+							for k, x in pairs(v) do
+								n += 1
+								if n > 12 then parts[#parts + 1] = "..."; break end
+								parts[#parts + 1] = "[" .. ser(k, d + 1) .. "]=" .. ser(x, d + 1)
+							end
+							return "{" .. table.concat(parts, ", ") .. "}"
+						end
+						return t .. ":" .. tostring(v)
+					end
+					local function matchesFilter(name)
+						for _, f in ipairs(FILTER) do
+							if string.find(name, f, 1, true) then return true end
+						end
+						return false
+					end
+					local function matchesFilter(name)
+						for _, f in ipairs(FILTER) do
+							if string.find(name, f, 1, true) then return true end
+						end
+						return false
+					end
+					local listen = { On = false, Conns = {}, Seen = {} }
+					local guard = { hits = {}, coolUntil = 0 }
+					K.guard = guard
+					function K.backingOff() return os.clock() < guard.coolUntil end
+					local function noteRewind()
+						local now = os.clock()
+						guard.hits[#guard.hits + 1] = now
+						while #guard.hits > 0 and now - guard.hits[1] > 10 do table.remove(guard.hits, 1) end
+						if #guard.hits >= 3 then
+							guard.hits = {}
+							guard.coolUntil = now + 12
+							K.Rewinds = (K.Rewinds or 0) + 1
+							say("The server rewound you 3 times: holding still for 12 s", true)
+						end
+					end
+					local function hasRelocate(v, d)
+						d = d or 0
+						if v == "Relocate" then return true end
+						if d < 3 and type(v) == "table" then
+							if v.Action == "Relocate" then return true end
+							for _, x in pairs(v) do if hasRelocate(x, d + 1) then return true end end
+						end
+						return false
+					end
+					local function firstPos(v, d)
+						d = d or 0
+						if d > 3 then return nil end
+						local t = typeof(v)
+						if t == "Vector3" then return v end
+						if t == "CFrame" then return v.Position end
+						if t == "Instance" then return posOf(v) end
+						if t == "table" then
+							for _, x in pairs(v) do
+								local p = firstPos(x, d + 1)
+								if p then return p end
+							end
+						end
+						return nil
+					end
+					local function incoming(name, ...)
+						local pack = table.pack(...)
+						listen.Seen[name] = (listen.Seen[name] or 0) + 1
+						if listen.Seen[name] <= 4 and #K.Log < 150 then
+							local args = {}
+							for i = 1, pack.n do args[i] = ser(pack[i]) end
+							K.Log[#K.Log + 1] = string.format("[%6.1f] SERVER->CLIENT %s (%s)", os.clock() % 100000, name, table.concat(args, ", "))
+						end
+						if string.find(name, "PumpkinBoss/Drops", 1, true) then
+							local list = {}
+							local function scan(v, d)
+								if d > 4 or #list >= 40 then return end
+								local t = typeof(v)
+								if t == "Vector3" then list[#list + 1] = v
+								elseif t == "CFrame" then list[#list + 1] = v.Position
+								elseif t == "Instance" then
+									local p = posOf(v)
+									if p then list[#list + 1] = p end
+								elseif t == "table" then
+									for _, x in pairs(v) do scan(x, d + 1) end
+								end
+							end
+							scan(pack, 0)
+							K.PumpkinDrops = #list > 0 and { list = list, at = os.clock() } or nil
+						elseif string.find(name, "PumpkinBoss/RemoveDrops", 1, true) then
+							K.PumpkinDrops = nil
+						end
+						if name == "RE/TrainEvent/Ghosts" and type(pack[1]) == "table" then
+							local list = {}
+							if pack[1].Closed ~= true and type(pack[1].Ghosts) == "table" then
+								for _, gh in pairs(pack[1].Ghosts) do
+									if type(gh) == "table" and typeof(gh.Frame) == "CFrame" then list[#list + 1] = { id = gh.Id, pos = gh.Frame.Position, tier = gh.Tier } end
+								end
+							end
+							K.Ghosts = { list = list, at = os.clock() }
+						elseif name == "RE/TrainEvent/State" and type(pack[1]) == "table" then
+							local st = pack[1]
+							local shop = type(st.SoulShop) == "table" and st.SoulShop or {}
+							K.TrainState = { phase = st.Phase, returnAt = tonumber(st.ReturnAt), souls = tonumber(shop.Souls), cost = tonumber(shop.Cost), at = os.clock() }
+						end
+						if string.find(name, "ShootingStar", 1, true) then
+							if string.find(name, "Expired", 1, true) or string.find(name, "Claimed", 1, true) then
+								K.StarPos = nil
+							elseif string.find(name, "Fall", 1, true) or string.find(name, "Wander", 1, true) or string.find(name, "Slipped", 1, true) then
+								local p = firstPos(pack)
+								if p then K.StarPos, K.StarAt = p, os.clock() end
+							end
+						end
+					end
+					function K.startListen()
+						if listen.On then return end
+						listen.On = true
+						local ok, kids = pcall(function() return networking:GetChildren() end)
+						if not ok or type(kids) ~= "table" then return end
+						for _, r in ipairs(kids) do
+							if r:IsA("RemoteEvent") and string.sub(r.Name, 1, 3) == "RE/" and matchesFilter(r.Name) then
+								local name = r.Name
+								local okc, conn = pcall(function() return r.OnClientEvent:Connect(function(...) pcall(incoming, name, ...) end) end)
+								if okc and conn then listen.Conns[#listen.Conns + 1] = conn end
+							elseif r:IsA("RemoteEvent") and r.Name == "RE/RigSync/CorrectionBegan" then
+								local okc, conn = pcall(function() return r.OnClientEvent:Connect(function() pcall(noteRewind) end) end)
+								if okc and conn then listen.Conns[#listen.Conns + 1] = conn end
+							elseif r:IsA("RemoteEvent") and r.Name == "RE/RigSync/Refresh" then
+								local okc, conn = pcall(function() return r.OnClientEvent:Connect(function(...) if hasRelocate({ ... }) then pcall(noteRewind) end end) end)
+								if okc and conn then listen.Conns[#listen.Conns + 1] = conn end
+							end
+						end
+					end
+
+					local lastPrompt, recentPrompt = 0, {}
+					local function usePrompt(pr)
+						if typeof(fireproximityprompt) ~= "function" or not pr or pr.Enabled == false then return false end
+						if recentPrompt[pr] and os.clock() - recentPrompt[pr] < 3 then return false end
+						local r, pos = root(), posOf(pr.Parent)
+						if r and pos and (pos - r.Position).Magnitude > (tonumber(pr.MaxActivationDistance) or 10) + 3 then return false end
+						local gap = os.clock() - lastPrompt
+						if gap < 0.4 then task.wait(0.4 - gap + math.random() * 0.2) end
+						task.wait(0.15 + math.random() * 0.35)
+						local hold = math.clamp(tonumber(pr.HoldDuration) or 0, 0, 3)
+						if hold > 0 then task.wait(hold * (1.02 + math.random() * 0.12)) end
+						lastPrompt, recentPrompt[pr] = os.clock(), os.clock()
+						return (pcall(fireproximityprompt, pr))
+					end
+					K.usePrompt = usePrompt
+					function K.goPrompt(getPrompt, label, needDim, maxDist, cancel)
+						local pr = getPrompt()
+						if needDim and not inDim() then say("Enter the dimension first", true) return false end
+						if not pr then say(label .. " not found right now", true) return false end
+						local pos = posOf(pr.Parent)
+						local r = root()
+						if not pos or not r then say(label .. ": no position", true) return false end
+						local d = (pos - r.Position).Magnitude
+						if d > (maxDist or 1500) then say(label .. " is " .. math.floor(d) .. " studs away (too far)", true) return false end
+						say("Flying to " .. label)
+						local reach = math.max(3, math.min(pr.MaxActivationDistance or 10, 12) - 2)
+						if flyPath(pos, reach, function() return pr.Parent ~= nil and not (cancel and cancel()) end) then
+							if not usePrompt(pr) then
+								say(label .. ": the prompt could not be used (" .. (pr.Enabled == false and "disabled right now" or "out of range or just used") .. ")", true)
+								return false
+							end
+							say(label .. ": done", true)
+							return true
+						end
+						say(label .. ": could not reach it", true)
+						return false
+					end
+					function K.openShop(cancel) return K.goPrompt(function() return chain(workspace, "HalloweenDimension", "EggShop", "Plinth", "EggShopPrompt") end, "the event shop", true, nil, cancel) end
+					function K.openHalloweenEgg(cancel) return K.goPrompt(function() return chain(workspace, "HalloweenEggHolders", "PromptPoint", "HalloweenEggPrompt") end, "the Halloween egg", false, nil, cancel) end
+					function K.talkEcho(cancel) return K.goPrompt(function() return chain(workspace, "GhostDog", "RootPart", "PromptPoint", "ProximityPrompt") end, "Echo", false, nil, cancel) end
+					function K.talkStarHandler(cancel) return K.goPrompt(function() return chain(workspace, "World", "Build", "StarHandler", "RootPart", "InteractionPoint", "StarHandlerPrompt") end, "the Star Handler", false, nil, cancel) end
+					function K.goSpawn()
+						local pos = posOf(chain(workspace, "HalloweenDimension", "Spawns", "Spawn"))
+						if not inDim() or not pos then say("Enter the dimension first", true) return false end
+						return flyPath(pos + Vector3.new(0, 3, 0), 6, function() return K.alive end)
+					end
+					function K.goStar()
+						local pos, at = K.StarPos, K.StarAt
+						if not pos or (os.clock() - (at or 0)) > 300 then say("No shooting star position known (Event Alerts must be ON when it falls)", true) return false end
+						local r = root()
+						if r and (pos - r.Position).Magnitude > 3000 then say("The star is too far", true) return false end
+						say("Flying to the shooting star")
+						return flyPath(pos + Vector3.new(0, 2, 0), 8, function() return K.alive end)
+					end
+
+					local gen = { kill = 0, steal = 0, pilot = 0, echo = 0, clicks = 0, star = 0, pumpkin = 0, round = 0, openEgg = 0, board = 0, boardP = 0, ticket = 0, full = 0 }
+					local actQ = {}
+					function K.inFishScene()
+						return lp:GetAttribute("InGhostFishScene") == true or shownDeep(chain(PG, "GhostDogQuestUI", "Chase"))
+					end
+					function K.onTrain() return K.inFishScene() or shownDeep(chain(PG, "TrainEventJourney", "Frame")) end
+					function K.inTown() return lp:GetAttribute("TrainEventPhase") == "Town" end
+					function K.act(cancel, fn, town)
+						if not town and K.inTown() then task.wait(1) return nil end
+						local token = {}
+						actQ[#actQ + 1] = token
+						while K.alive and not cancel() and (actQ[1] ~= token or K.onTrain()) do task.wait(0.05 + math.random() * 0.05) end
+						local ran, ok, res = false, true, nil
+						if K.alive and not cancel() and actQ[1] == token and (town or not K.inTown()) then
+							ran = true
+							ok, res = pcall(fn)
+						end
+						local i = table.find(actQ, token)
+						if i then table.remove(actQ, i) end
+						if ran and not ok then say("Halloween: " .. tostring(res)) end
+						return ran and ok and res or nil
+					end
+					function K.setKill(on)
+						gen.kill += 1
+						if on ~= true then restoreHitboxes() return end
+						local g = gen.kill
+						task.spawn(function()
+							local lastSwing, swingGap = 0, 0.76
+							while K.alive and g == gen.kill do
+								task.wait(0.1)
+								if not inDim() or K.Fleeing then
+									if not inDim() then say("Auto Kill: enter the dimension first") end
+									task.wait(0.8)
+								else
+									local m = nearest(monsterList(S.Monster))
+									local bat = findBat()
+									if not bat then
+										say("Auto Kill: no bat in the backpack")
+										task.wait(1.5)
+									elseif m and equip(bat) then
+										say("Hunting " .. m.name)
+										growHitbox(m.root)
+										growHitbox(bat:FindFirstChild("Handle"))
+										local function alive() return g == gen.kill and inDim() and m.root.Parent ~= nil and not K.Fleeing end
+										flyPath(m.root.Position + Vector3.new(0, S.HuntHeight or 6, 0), (S.Standoff or 6) + 2, alive)
+										local r0 = root()
+										local away = r0 and Vector3.new(r0.Position.X - m.root.Position.X, 0, r0.Position.Z - m.root.Position.Z) or Vector3.new(1, 0, 0)
+										away = away.Magnitude > 1 and away.Unit or Vector3.new(1, 0, 0)
+										while alive() and root() do
+											local r = root()
+											local mp = m.root.Position
+											steerTo(r, mp + away * (S.Standoff or 6) + Vector3.new(0, S.HuntHeight or 6, 0), 10)
+											if (mp - r.Position).Magnitude <= (S.Standoff or 6) + 5 and os.clock() - lastSwing >= swingGap and bat:GetAttribute("CooldownActive") ~= true then
+												lastSwing = os.clock()
+												swingGap = 0.76 + math.random() * 0.22
+												r.CFrame = CFrame.lookAt(r.Position, Vector3.new(mp.X, r.Position.Y, mp.Z))
+												pcall(bat.Activate, bat)
+											end
+											local hp = chain(m.root, "MonsterBillboard", "Health", "TextLabel")
+											if hp and hp:IsA("TextLabel") and numberOf(hp.Text) == 0 then break end
+											RunService.Heartbeat:Wait()
+										end
+										restoreHitboxes()
+										restoreControl()
+									else
+										say("Auto Kill: no monster found")
+										task.wait(1)
+									end
+								end
+							end
+							restoreHitboxes()
+							restoreControl()
+						end)
+					end
+					function K.setSteal(on)
+						gen.steal += 1
+						K.stealOn = on == true
+						K.TargetRare = false
+						if on ~= true then return end
+						local g = gen.steal
+						task.spawn(function()
+							local function cancel() return g ~= gen.steal or not K.alive end
+							while K.alive and g == gen.steal do
+								task.wait(0.1 + math.random() * 0.1)
+								if K.Fleeing then
+									task.wait(0.8)
+								else K.act(cancel, function()
+								if carrying() then
+									K.Fleeing = false
+									say(K.Chased and "Chased with an egg: straight to the exit, the egg is kept" or "Carrying an egg: leaving the dimension")
+									if inDim() and not K.leave(cancel) then task.wait(2) end
+									if not inDim() and carrying() then
+										say("Delivering the egg")
+										deliver(cancel)
+										if not carrying() then K.Delivered += 1 end
+									end
+								elseif not inDim() then
+									say("Auto Steal: entering the dimension")
+									K.enter(cancel)
+									task.wait(1.5)
+								else
+									local list = K.eggList()
+									local target = list[1]
+									if K.Pinned then
+										for _, e in ipairs(list) do
+											if e.prompt == K.Pinned then target = e break end
+										end
+										if not target or target.prompt ~= K.Pinned then K.Pinned = nil end
+									end
+									K.TargetRare = target ~= nil and S.RareChase == true and target.value ~= nil and target.value >= (tonumber(S.RareMin) or 0)
+									if not target then
+										say("Auto Steal: no egg with a StealPrompt right now")
+										task.wait(1)
+									else
+										say("Going for " .. target.name .. (target.value and (" (" .. fmt(target.value) .. ")") or ""))
+										local pr = target.prompt
+										local reach = math.max(3, math.min(pr.MaxActivationDistance or 10, 10) - 2)
+										if flyPath(target.pos, reach, function() return not cancel() and inDim() and pr.Parent ~= nil and not K.Fleeing end) then
+											for _ = 1, 3 do
+												if cancel() or carrying() then break end
+												if typeof(fireproximityprompt) == "function" then pcall(fireproximityprompt, pr) end
+												task.wait(0.7)
+											end
+										end
+									end
+								end
+								end)
+								end
+							end
+						end)
+					end
+					local function candy()
+						local l = chain(PG, "HalloweenDimensionEggUI", "Main", "CurrencyHolder", "QuantityLabel")
+						return l and l:IsA("TextLabel") and numberOf(l.Text) or nil
+					end
+					K.candy = candy
+					local function sleepFor(sec, ok)
+						local t0 = os.clock()
+						while os.clock() - t0 < sec and ok() do task.wait(0.1) end
+						return ok()
+					end
+
+					local function questState()
+						local gui = PG:FindFirstChild("GhostDogQuestUI")
+						if not gui then return nil end
+						local obj = chain(gui, "Objective", "Text")
+						if shownDeep(obj) then return obj.Text end
+						for _, d in ipairs(gui:GetDescendants()) do
+							if d:IsA("TextLabel") and shownDeep(d) then
+								local t = string.lower(d.Text)
+								if string.find(t, "lost things", 1, true) or string.find(t, "follow echo", 1, true) then return d.Text end
+							end
+						end
+						return nil
+					end
+					K.questState = questState
+					local lastClose = -10
+					local function closeEchoDialog()
+						if os.clock() - lastClose < 3 then return false end
+						local frame = chain(PG, "DogsMemoriesFrame", "Frame")
+						if not shownDeep(frame) then return false end
+						local b = chain(frame, "Close")
+						if b and b:IsA("GuiButton") and typeof(firesignal) == "function" then
+							lastClose = os.clock()
+							pcall(firesignal, b.MouseButton1Click)
+							pcall(firesignal, b.Activated)
+							say("Echo: closed the memories window")
+							return true
+						end
+						return false
+					end
+
+					local QUEST_BUTTONS = {
+						{ "HUD", "GameHUD", "TrainNotification", "TrainStationAction" },
+						{ "HUD", "TradmilHud", "TrainNotification", "TrainStationAction" },
+						{ "TrainEventJourney", "Frame", "Station" },
+						{ "GhostDogQuestOverlay", "Ticket", "Catch" },
+						{ "DogsMemoriesFrame", "Frame", "Main", "TradeUp", "TradeButton" },
+					}
+					local TRAIN_BUTTONS = {
+						{ "HUD", "GameHUD", "TrainNotification", "TrainStationAction" },
+						{ "HUD", "TradmilHud", "TrainNotification", "TrainStationAction" },
+					}
+					local TICKET_BUTTONS = {
+						{ "GhostDogQuestOverlay", "Ticket", "Catch" },
+					}
+					local function clickLoop(key, list, on)
+						gen[key] += 1
+						if on ~= true then return end
+						local g = gen[key]
+						task.spawn(function()
+							local lastClick = {}
+							if typeof(firesignal) ~= "function" then
+								say(key .. ": firesignal is not available, the game's button cannot be pressed")
+								return
+							end
+							while K.alive and g == gen[key] do
+								for i, path in ipairs(list) do
+									local b = chain(PG, table.unpack(path))
+									if b and b:IsA("GuiButton") and shownDeep(b) and (not b.AbsoluteSize or b.AbsoluteSize.X > 0) and os.clock() - (lastClick[i] or -10) >= 2 then
+										lastClick[i] = os.clock()
+										if typeof(firesignal) == "function" then
+											pcall(firesignal, b.MouseButton1Click)
+											pcall(firesignal, b.Activated)
+											say("Clicked " .. path[#path])
+										end
+									end
+								end
+								task.wait(0.5)
+							end
+						end)
+					end
+					function K.setClicks(on) clickLoop("clicks", QUEST_BUTTONS, on) end
+					local function boardingPrompt()
+						local list = {
+							chain(workspace, "TrainBoardingPromptAnchor", "TrainBoardingMoving"),
+							chain(workspace, "HalloweenDimension", "TrainStation", "TrainBoardingMarkers", "Anchor", "BoardingPrompt", "TrainBoard"),
+						}
+						for _, pr in ipairs(list) do
+							if pr and pr:IsA("ProximityPrompt") and pr.Enabled then return pr end
+						end
+						return nil
+					end
+					local function inDimTree(inst)
+						local node = inst
+						while node do
+							if node.Name == "HalloweenDimension" then return true end
+							node = node.Parent
+						end
+						return false
+					end
+					local function trainReturnPrompt()
+						local list = {
+							chain(workspace, "TrainReturnPromptAnchor", "TrainReturn"),
+							chain(workspace, "TrainEventAssets", "Map", "EventMarkers", "TownBounds", "ReturnExit", "TrainReturn"),
+						}
+						for _, pr in ipairs(list) do
+							if pr and pr:IsA("ProximityPrompt") and pr.Enabled then return pr end
+						end
+						return list[1] and list[1]:IsA("ProximityPrompt") and list[1] or nil
+					end
+					local function vacuumPrompt()
+						local p = chain(workspace, "TrainEventRuntime", "GhostVacuum", "Handle", "VacuumPickup", "GhostVacuumPickup")
+						return p and p:IsA("ProximityPrompt") and p or nil
+					end
+					local function vacuumTool()
+						local found
+						pcall(function()
+							for _, holder in ipairs({ lp.Character, lp.Backpack }) do
+								if holder then
+									for _, t in ipairs(holder:GetChildren()) do
+										if t:IsA("Tool") and string.find(string.lower(t.Name), "vacuum", 1, true) then found = t return end
+									end
+								end
+							end
+						end)
+						return found
+					end
+					local function huntGhost(tool, cancel)
+						local cam = workspace.CurrentCamera
+						local function nearest()
+							local gh, r = K.Ghosts, root()
+							if not (gh and r and os.clock() - gh.at < 3) then return nil end
+							local best, bestD
+							for _, x in ipairs(gh.list) do
+								local d = (x.pos - r.Position).Magnitude
+								if not bestD or d < bestD then best, bestD = x, d end
+							end
+							return best
+						end
+						local target = nearest()
+						if not target then return end
+						say("Town: " .. tostring(target.tier or "ghost") .. " - closing in")
+						flyPath(target.pos + Vector3.new(0, 3, 0), 16, function() return not cancel() and K.inTown() end)
+						local tEnd, activated = os.clock() + 6 + math.random() * 2, false
+						while not cancel() and K.inTown() and os.clock() < tEnd and tool.Parent == lp.Character do
+							target = nearest()
+							local r = root()
+							if not (target and r) then break end
+							local d = (target.pos - r.Position).Magnitude
+							if d > 22 then steerTo(r, target.pos + Vector3.new(0, 3, 0), 8) else r.AssemblyLinearVelocity = Vector3.zero end
+							if cam then pcall(function() cam.CFrame = CFrame.lookAt(cam.CFrame.Position, target.pos) end) end
+							if not activated and d <= 24 then
+								activated = true
+								task.wait(0.15 + math.random() * 0.25)
+								pcall(tool.Activate, tool)
+								say("Town: vacuum on " .. tostring(target.tier or "ghost"))
+							end
+							RunService.RenderStepped:Wait()
+						end
+						restoreControl()
+						local h = hum()
+						if h then pcall(function() h:UnequipTools() end) end
+						task.wait(0.4 + math.random() * 0.4)
+					end
+					function K.setBoard(on)
+						clickLoop("board", TRAIN_BUTTONS, on)
+						gen.boardP += 1
+						if on ~= true then return end
+						local g = gen.boardP
+						task.spawn(function()
+							local arrived
+							while K.alive and g == gen.boardP do
+								task.wait(1.5 + math.random())
+								local function cancel() return not (K.alive and g == gen.boardP) end
+								local ret = trainReturnPrompt()
+								local r = root()
+								local rp = ret and posOf(ret.Parent)
+								if not (rp and r and (rp - r.Position).Magnitude < 900) or K.onTrain() then
+									arrived = nil
+								else
+									arrived = arrived or os.clock()
+									if ret.Enabled and os.clock() - arrived >= (tonumber(S.TrainStay) or 90) then
+										say("Board: staying time is over, using Return to Halloween")
+										K.act(cancel, function()
+											K.goPrompt(trainReturnPrompt, "Return to Halloween", false, 900, cancel)
+										end, true)
+										arrived = nil
+									end
+								end
+							end
+						end)
+						task.spawn(function()
+							local lastVac, lastSay = -100, {}
+							local function tip(key, text)
+								if os.clock() - (lastSay[key] or -100) > 25 then lastSay[key] = os.clock() say(text) end
+							end
+							while K.alive and g == gen.boardP do
+								task.wait(0.4 + math.random() * 0.3)
+								local function cancel() return not (K.alive and g == gen.boardP) end
+								if K.inTown() and not K.onTrain() and not K.Fleeing then
+									local tool = vacuumTool()
+									if not tool then
+										local pr = vacuumPrompt()
+										if pr and pr.Enabled and os.clock() - lastVac > 6 then
+											lastVac = os.clock()
+											K.act(cancel, function() K.goPrompt(vacuumPrompt, "the Ghost Vacuum", false, 900, cancel) end, true)
+										else
+											tip("vac", "Town: waiting for the Ghost Vacuum prompt to be enabled")
+										end
+									else
+										local h = hum()
+										if h and tool.Parent ~= lp.Character then pcall(function() h:EquipTool(tool) end) task.wait(0.3 + math.random() * 0.3) end
+										local gh = K.Ghosts
+										if gh and #gh.list > 0 and os.clock() - gh.at < 3 and tool.Parent == lp.Character then
+											K.act(cancel, function() huntGhost(tool, cancel) end, true)
+										else
+											tip("ghost", "Town: no ghost around right now")
+										end
+									end
+								end
+							end
+						end)
+						task.spawn(function()
+							local lastTry, lastSay = -100, -100
+							while K.alive and g == gen.boardP do
+								task.wait(1 + math.random() * 0.5)
+								local function cancel() return not (K.alive and g == gen.boardP) end
+								local pr = boardingPrompt()
+								local riding = shownDeep(chain(PG, "TrainEventJourney", "Frame"))
+								if pr and not riding and not K.Fleeing and os.clock() - lastTry > 6 then
+									lastTry = os.clock()
+									K.act(cancel, function()
+										local target = boardingPrompt()
+										if not target then return end
+										if inDimTree(target) and not inDim() then
+											say("Board: the station is in the Halloween dimension, going in")
+											if not K.enter(cancel) then return end
+										end
+										K.goPrompt(function() return boardingPrompt() end, "the Phantom Express", false, 6000, cancel)
+									end)
+								elseif not pr and os.clock() - lastSay > 30 then
+									lastSay = os.clock()
+									if shownDeep(chain(PG, "HUD", "GameHUD", "TrainNotification")) or shownDeep(chain(PG, "HUD", "TradmilHud", "TrainNotification")) then
+										say("Board: the arrival banner is up but no enabled boarding prompt is loaded here (the station streams in when you are close)")
+									end
+								end
+							end
+						end)
+					end
+					function K.setTicket(on) K.setEcho(on); clickLoop("ticket", TICKET_BUTTONS, on) end
+					local QUEST_FARMS = {
+						["Phantom Ticket (Echo)"] = function(on) K.setTicket(on) end,
+						["Phantom Board"] = function(on) K.setBoard(on) end,
+						["Shooting Star"] = function(on) K.setStar(on) end,
+						["Quest Helpers"] = function(on) K.setHelpers(on) end,
+					}
+					K.QUEST_FARMS = { "Phantom Ticket (Echo)", "Phantom Board", "Shooting Star", "Quest Helpers" }
+					function K.setQuest(on, picked)
+						local any = false
+						if type(picked) == "table" then
+							for name in pairs(QUEST_FARMS) do if picked[name] == true then any = true end end
+						end
+						for name, farm in pairs(QUEST_FARMS) do
+							farm(on == true and (not any or picked[name] == true))
+						end
+						if on == true then
+							local names = {}
+							for _, name in ipairs(K.QUEST_FARMS) do
+								if not any or picked[name] == true then names[#names + 1] = name end
+							end
+							say("Auto Quest: " .. table.concat(names, ", "))
+						end
+					end
+					function K.setFull(on)
+						gen.full += 1
+						if on ~= true then return end
+						local g = gen.full
+						task.spawn(function()
+							local was = false
+							while K.alive and g == gen.full do
+								task.wait(2)
+								local l = chain(PG, "BackpackGui", "Backpack", "Main", "Inventory", "Capacity")
+								local txt = l and (l:IsA("TextLabel") or l:IsA("TextButton")) and string.gsub(l.Text, ",", "") or nil
+								local a, b
+								if txt then a, b = string.match(txt, "(%d+)%s*/%s*(%d+)") end
+								local full = a ~= nil and tonumber(b) > 0 and tonumber(a) >= tonumber(b)
+								if full and not was and env.notify then pcall(env.notify, "Halloween", "Backpack full (" .. tostring(l.Text) .. ")") end
+								was = full
+							end
+						end)
+					end
+
+					local function firePromptsNear(pos, radius)
+						local fired = 0
+						if typeof(fireproximityprompt) ~= "function" or type(workspace.GetPartBoundsInRadius) ~= "function" then return 0 end
+						local ok, parts = pcall(workspace.GetPartBoundsInRadius, workspace, pos, radius)
+						if not ok or type(parts) ~= "table" then return 0 end
+						local seen, list = {}, {}
+						for _, part in ipairs(parts) do
+							local pr = part:FindFirstChildWhichIsA("ProximityPrompt", true)
+							if pr and pr.Enabled and not seen[pr] then
+								seen[pr] = true
+								list[#list + 1] = pr
+							end
+						end
+						local r = root()
+						if r then
+							table.sort(list, function(a, b)
+								local pa, pb = posOf(a.Parent), posOf(b.Parent)
+								return (pa and (pa - r.Position).Magnitude or 1e9) < (pb and (pb - r.Position).Magnitude or 1e9)
+							end)
+						end
+						for i = 1, math.min(#list, 3) do
+							if usePrompt(list[i]) then fired += 1 end
+						end
+						return fired
+					end
+					K.firePromptsNear = firePromptsNear
+
+					local function starReach()
+						local reach = 18
+						pcall(function()
+							local m = chain(ReplicatedStorage, "Shared", "Flags", "ShootingStarFlags")
+							local t = m and require(m)
+							local v = t and t.CatchReachStuds and t.CatchReachStuds.Value
+							if tonumber(v) then reach = tonumber(v) end
+						end)
+						return math.clamp(reach - 5, 5, 14)
+					end
+					function K.setStar(on)
+						gen.star += 1
+						if on ~= true then return end
+						local g = gen.star
+						task.spawn(function()
+							local doneAt = -1
+							while K.alive and g == gen.star do
+								task.wait(0.5)
+								local pos, at = K.StarPos, K.StarAt
+								if pos and at and at ~= doneAt and os.clock() - at < 300 and not K.Fleeing then K.act(function() return not (K.alive and g == gen.star) end, function()
+									say("Auto Star: flying to the shooting star")
+									if flyPath(pos + Vector3.new(0, 2, 0), 6, function() return K.alive and g == gen.star and K.StarPos ~= nil end) then
+										local n = firePromptsNear(pos, 20)
+										say("Auto Star: used " .. n .. " prompt(s), now hitting it")
+										local bat = findBat()
+										if bat and equip(bat) then
+											task.wait(0.3 + math.random() * 0.5)
+											local reach = starReach()
+											local tEnd, lastSw, swGap = os.clock() + 45, -1, 0.82
+											while K.alive and g == gen.star and K.StarPos ~= nil and os.clock() < tEnd do
+												local sp, r = K.StarPos, root()
+												if sp and r then
+													if (sp - r.Position).Magnitude > reach then
+														steerTo(r, sp + Vector3.new(0, 2, 0), 8)
+													else
+														r.AssemblyLinearVelocity = Vector3.zero
+														if os.clock() - lastSw >= swGap and bat:GetAttribute("CooldownActive") ~= true then
+															lastSw = os.clock()
+															swGap = 0.82 + math.random() * 0.25
+															r.CFrame = CFrame.lookAt(r.Position, Vector3.new(sp.X, r.Position.Y, sp.Z))
+															pcall(bat.Activate, bat)
+														end
+													end
+												end
+												local prog = chain(PG, "ShootingStarUI", "Objective", "BarHolder", "Progress")
+												if prog and prog:IsA("TextLabel") and string.find(prog.Text, "3/3", 1, true) then break end
+												RunService.Heartbeat:Wait()
+											end
+											restoreControl()
+										end
+										doneAt = at
+									end
+								end) end
+							end
+						end)
+					end
+
+					local depositCache = { at = -100, pr = nil }
+					local function findDeposit()
+						if os.clock() - depositCache.at < 20 then return depositCache.pr end
+						depositCache.at, depositCache.pr = os.clock(), nil
+						local dim = workspace:FindFirstChild("HalloweenDimension")
+						if not dim then return nil end
+						local n = 0
+						for _, d in ipairs(dim:GetDescendants()) do
+							n += 1
+							if n % 3000 == 0 then task.wait() end
+							if d:IsA("ProximityPrompt") and d.Enabled then
+								local t = string.lower(tostring(d.ActionText) .. " " .. tostring(d.ObjectText))
+								if (string.find(t, "deposit", 1, true) or string.find(t, "return", 1, true) or string.find(t, "altar", 1, true) or string.find(t, "pumpkin", 1, true))
+									and not string.find(t, "egg", 1, true) then
+									depositCache.pr = d
+									break
+								end
+							end
+						end
+						return depositCache.pr
+					end
+					function K.setPumpkin(on)
+						gen.pumpkin += 1
+						if on ~= true then return end
+						local g = gen.pumpkin
+						task.spawn(function()
+							local collected = 0
+							local tried, scanAt, found, lastWait = {}, -10, {}, os.clock()
+							local function pumpkinPrompt()
+								if os.clock() - scanAt >= 4 then
+									scanAt, found = os.clock(), {}
+									local dim = workspace:FindFirstChild("HalloweenDimension")
+									local listed = {}
+									local runaway = dim and dim:FindFirstChild("RunawayPumpkins")
+									if runaway then
+										for _, d in ipairs(runaway:GetDescendants()) do
+											if d:IsA("ProximityPrompt") and d.Enabled then found[#found + 1] = d; listed[d] = true end
+										end
+									end
+									if dim then
+										for _, d in ipairs(dim:GetDescendants()) do
+											if d:IsA("ProximityPrompt") and d.Enabled and not listed[d] then
+												local par = d.Parent
+												local label = string.lower((d.ObjectText or "") .. " " .. (d.ActionText or "") .. " " .. (par and par.Name or "") .. " " .. (par and par.Parent and par.Parent.Name or ""))
+												if string.find(label, "pumpkin", 1, true) and not (string.find(label, "deposit", 1, true) or string.find(label, "return", 1, true)
+													or string.find(label, "altar", 1, true) or string.find(label, "egg", 1, true)) then
+													found[#found + 1] = d
+												end
+											end
+										end
+									end
+								end
+								local r, best, bestD = root(), nil, nil
+								for _, pr in ipairs(found) do
+									local pos = pr.Parent and pr.Parent.Parent and posOf(pr.Parent)
+									if pos and (tried[pr] or 0) < 5 then
+										local dist = r and (pos - r.Position).Magnitude or 0
+										if not bestD or dist < bestD then best, bestD = pr, dist end
+									end
+								end
+								return best
+							end
+							while K.alive and g == gen.pumpkin do
+								task.wait(0.4)
+								local d = K.PumpkinDrops
+								local fbPr = (not (d and #d.list > 0)) and inDim() and not K.Fleeing and pumpkinPrompt() or nil
+								if K.Fleeing then
+								elseif (d and #d.list > 0 and os.clock() - d.at < 90 and inDim()) or fbPr or (collected > 0 and inDim() and not (d and #d.list > 0)) then K.act(function() return not (K.alive and g == gen.pumpkin) end, function()
+								d = K.PumpkinDrops
+								fbPr = (not (d and #d.list > 0)) and inDim() and not K.Fleeing and pumpkinPrompt() or nil
+								if fbPr then
+									tried[fbPr] = (tried[fbPr] or 0) + 1
+									local runawayPumpkin = fbPr.Name == "CatchPrompt"
+									say("Auto Pumpkin: " .. (runawayPumpkin and "catching " or "picking up ") .. (fbPr.ObjectText ~= "" and fbPr.ObjectText or fbPr.Parent.Name))
+									local alive = function() return K.alive and g == gen.pumpkin and inDim() end
+									for _ = 1, 6 do
+										if not (alive() and fbPr.Parent and fbPr.Enabled) then break end
+										local at = posOf(fbPr.Parent)
+										if not at then break end
+										flyPath(at + Vector3.new(0, 1.5, 0), 2.5, alive)
+										local r, now = root(), posOf(fbPr.Parent)
+										if r and now and (now - r.Position).Magnitude <= (tonumber(fbPr.MaxActivationDistance) or 10) + 2 and usePrompt(fbPr) then
+											if runawayPumpkin then K.Caught = (K.Caught or 0) + 1 else collected += 1 end
+											break
+										end
+									end
+								elseif d and #d.list > 0 and os.clock() - d.at < 90 and inDim() and not K.Fleeing then
+									local r = root()
+									local bi, bd
+									for i, p in ipairs(d.list) do
+										local dist = r and (p - r.Position).Magnitude or 0
+										if not bd or dist < bd then bi, bd = i, dist end
+									end
+									local p = table.remove(d.list, bi)
+									say("Auto Pumpkin: " .. #d.list .. " drop(s) left")
+									if flyPath(p + Vector3.new(0, 1.5, 0), 2.5, function() return K.alive and g == gen.pumpkin and inDim() end) then
+										firePromptsNear(p, 10)
+										collected += 1
+									end
+								elseif collected > 0 and inDim() and not K.Fleeing and not (d and #d.list > 0) then
+									local ok = K.goPrompt(findDeposit, "the pumpkin altar", true, nil, function() return not (K.alive and g == gen.pumpkin) end)
+									say(ok and ("Auto Pumpkin: handed in " .. collected .. " pumpkin(s)") or "Auto Pumpkin: could not find the altar prompt (hand them in yourself)")
+									collected = 0
+								end
+								end) end
+								if os.clock() - lastWait > 25 then
+									lastWait = os.clock()
+									if not (d and #d.list > 0) and not fbPr and collected == 0 then
+										say("Auto Pumpkin: nothing to pick up" .. (inDim() and "" or " (pumpkins are only followed inside the Halloween dimension)")
+											.. (shownDeep(chain(PG, "ReturnPumpkinsHUDTimer")) and " - the Return Pumpkins event is on screen" or ""))
+									end
+								end
+							end
+						end)
+					end
+
+					function K.setRound(on)
+						gen.round += 1
+						if on ~= true then return end
+						local g = gen.round
+						task.spawn(function()
+							local nextAt = 0
+							while K.alive and g == gen.round do
+								task.wait(0.5)
+								if os.clock() >= nextAt and not K.Fleeing and not K.inTown() then
+									nextAt = os.clock() + (tonumber(S.RoundEvery) or 120)
+									local stopped = function() return not (K.alive and g == gen.round) end
+									if inDim() then
+										if not questState() and chain(workspace, "GhostDog") then K.talkEcho(stopped) end
+									else
+										K.talkStarHandler(stopped)
+									end
+								end
+							end
+						end)
+					end
+					function K.setOpenEgg(on)
+						gen.openEgg += 1
+						if on ~= true then return end
+						local g = gen.openEgg
+						task.spawn(function()
+							while K.alive and g == gen.openEgg do
+								if not inDim() and not K.Fleeing and not carrying() then
+									local function stopped() return not (K.alive and g == gen.openEgg) end
+									K.act(stopped, function() K.openHalloweenEgg(stopped) end)
+								end
+								sleepFor(8, function() return K.alive and g == gen.openEgg end)
+							end
+						end)
+					end
+					function K.goBossPortal()
+						local pos = posOf(chain(workspace, "HalloweenDimension", "BossPortal"))
+						if not inDim() or not pos then say("Enter the dimension first", true) return false end
+						return flyPath(pos + Vector3.new(0, 3, 0), 6, function() return K.alive end)
+					end
+					function K.openSoulShop(cancel)
+						return K.goPrompt(function()
+							local assets = workspace:FindFirstChild("TrainEventAssets")
+							if not assets then return nil end
+							local best
+							for _, name in ipairs({ "ShopPrompt", "ProximityPrompt" }) do
+								local holder = assets:FindFirstChild(name, true)
+								local pr = holder and (holder:IsA("ProximityPrompt") and holder or holder:FindFirstChildOfClass("ProximityPrompt"))
+								if pr and (pr.ActionText == "Trade Souls" or pr:GetAttribute("TrainEventAction") == "OpenSoulShop" or holder:GetAttribute("TrainEventAction") == "OpenSoulShop") then
+									if pr.Enabled then return pr end
+									best = best or pr
+								end
+							end
+							return best
+						end, "the Soul shop", false, nil, cancel)
+					end
+
+					function K.setPilot(on)
+						gen.pilot += 1
+						if on ~= true then
+							K.setSteal(false); K.setKill(false)
+							return
+						end
+						local g = gen.pilot
+						task.spawn(function()
+							local function live() return K.alive and g == gen.pilot end
+							while live() do
+								local d0 = K.Delivered
+								K.setKill(false)
+								K.setSteal(true)
+								say("Autopilot: stealing eggs")
+								local t0, idle = os.clock(), nil
+								while live() and K.Delivered == d0 and os.clock() - t0 < 150 do
+									task.wait(0.5)
+									if inDim() and not carrying() and #stealPrompts() == 0 then
+										idle = idle or os.clock()
+										if os.clock() - idle > 8 then break end
+									else
+										idle = nil
+									end
+								end
+								while live() and carrying() do task.wait(0.4) end
+								if not live() then break end
+								K.setSteal(false)
+								say("Autopilot: hunting monsters")
+								if not inDim() then K.enter(function() return not live() end) end
+								K.setKill(true)
+								local t1, none = os.clock(), nil
+								while live() and os.clock() - t1 < 60 do
+									task.wait(0.5)
+									if inDim() and #monsterList(S.Monster) == 0 then
+										none = none or os.clock()
+										if os.clock() - none > 5 then break end
+									else
+										none = nil
+									end
+								end
+								K.setKill(false)
+							end
+						end)
+					end
+
+
+					local function gui(name) return chain(PG, name) end
+					local function textOf(path)
+						local l = chain(PG, table.unpack(path))
+						return l and l:IsA("TextLabel") and l.Text or nil
+					end
+
+					local function echoArtifacts()
+						local list = {}
+						pcall(function()
+							local m = chain(ReplicatedStorage, "Data", "GhostDogQuest")
+							local d = m and require(m)
+							if type(d) == "table" and type(d.Artifacts) == "table" then
+								for _, a in ipairs(d.Artifacts) do
+									list[#list + 1] = { id = tostring(a.Id), marker = tostring(a.Marker or ("Artifact_" .. tostring(a.Id))), model = tostring(a.Model or ""), name = tostring(a.DisplayName or a.Id), hint = tostring(a.Hint or "") }
+								end
+							end
+						end)
+						if #list == 0 then
+							for _, id in ipairs({ "Collar", "Bone", "Toy", "Photo" }) do list[#list + 1] = { id = id, marker = "Artifact_" .. id, model = "", name = id, hint = "" } end
+						end
+						return list
+					end
+					K.echoArtifacts = echoArtifacts
+
+					function K.setEcho(on)
+						gen.echo += 1
+						if on ~= true then return end
+						local g = gen.echo
+						task.spawn(function()
+							local function live() return K.alive and g == gen.echo end
+							local arts = echoArtifacts()
+							local tries, lastTalk, cache, lastWhere = {}, -100, {}, -100
+							local function slotDone(i)
+								local slot = chain(PG, "GhostDogQuestUI", "Memories", "Slots", "Slot" .. i)
+								if not slot then return false end
+								return shownDeep(slot:FindFirstChild("Check")) and not shownDeep(slot:FindFirstChild("Unknown"))
+							end
+							local function lookup(a)
+								local c = cache[a.id]
+								if c and c.inst and c.inst.Parent then return c.inst end
+								if c and os.clock() - c.at < 3 then return nil end
+								c = { at = os.clock() }
+								cache[a.id] = c
+								c.inst = workspace:FindFirstChild(a.marker, true) or (a.model ~= "" and workspace:FindFirstChild(a.model, true)) or nil
+								return c.inst
+							end
+							local function questOffered()
+								local q = chain(workspace, "GhostDog", "QuestMarker")
+								if not q then return nil end
+								local okE, en = pcall(function() return q.Enabled end)
+								if okE and type(en) == "boolean" then return en end
+								return true
+							end
+							local lastEnter, lastCastTip, lastRod = -100, -100, -100
+							while live() do
+								task.wait(0.6)
+								if K.Fleeing then
+									task.wait(1)
+								elseif K.inFishScene() then
+									say("Echo: chase in progress, hands off")
+									task.wait(1)
+								elseif not inDim() then
+									if os.clock() - lastEnter > 25 then
+										lastEnter = os.clock()
+										say("Echo: Echo and his pillars only exist inside the Corrupted Realm - entering")
+										K.act(function() return not live() end, function() K.enter(function() return not live() end) end)
+									end
+									task.wait(1)
+								else K.act(function() return not live() end, function()
+									local objective = questState()
+									local active = objective ~= nil
+									if closeEchoDialog() then sleepFor(0.5, live) end
+									local count = textOf({ "GhostDogQuestUI", "Memories", "Header", "Count" })
+									local objLow = objective and string.lower(objective) or ""
+									local objCount = objective and string.match(objective, "%((%d+%s*/%s*%d+)%)") or nil
+									if objCount then count = objCount end
+									local artifactStage = active and (string.find(objLow, "lost things", 1, true) ~= nil or string.find(objLow, "memor", 1, true) ~= nil or string.find(objLow, "find", 1, true) ~= nil)
+									local did = false
+									if shownDeep(chain(PG, "GhostDogQuestOverlay", "Ticket")) then
+										say("Echo: the Phantom Express ticket is unlocked")
+										did = true
+										sleepFor(1, live)
+									end
+									if K.inFishScene() then
+										say("Echo: chase in progress, hands off")
+										did = true
+										sleepFor(0.5, live)
+									end
+									local pillar = workspace:FindFirstChild("GhostDogPillar")
+									if pillar and not did and (artifactStage or not active) then
+										local r0 = root()
+										local bestPr, bestD, bestI
+										for i, a in ipairs(arts) do
+											if not slotDone(i) then
+												for _, pr in ipairs(pillar:GetDescendants()) do
+													if pr:IsA("ProximityPrompt") and pr.Enabled and pr.ObjectText == a.name and (tries[pr] or 0) < 4 then
+														local pp = posOf(pr.Parent)
+														local d = pp and r0 and (pp - r0.Position).Magnitude or 0
+														if pp and (not bestD or d < bestD) then bestPr, bestD, bestI = pr, d, i end
+													end
+												end
+											end
+										end
+										if bestPr then
+											tries[bestPr] = (tries[bestPr] or 0) + 1
+											say("Echo: picking up " .. arts[bestI].name .. " on the pillar")
+											if flyPath(posOf(bestPr.Parent) + Vector3.new(0, 2, 0), 3, live) then
+												sleepFor(0.4 + math.random() * 0.7, live)
+												usePrompt(bestPr)
+												sleepFor(1, live)
+											end
+											did = true
+										end
+									end
+									if not did and artifactStage then
+										local r0 = root()
+										local best, bestD, bestI
+										for i, a in ipairs(arts) do
+											local m = (not slotDone(i)) and lookup(a) or nil
+											if m and m.Parent and (tries[m] or 0) < 4 then
+												local mp = posOf(m)
+												if mp then
+													local d = r0 and (mp - r0.Position).Magnitude or 0
+													if not bestD or d < bestD then best, bestD, bestI = m, d, i end
+												end
+											end
+										end
+										if best then
+											local a, m = arts[bestI], best
+											tries[m] = (tries[m] or 0) + 1
+											if tries[m] > 1 then sleepFor(3 + math.random() * 5, live) end
+											local pos = posOf(m)
+											if pos then
+												say("Echo: " .. a.name .. (a.hint ~= "" and (" - " .. a.hint) or "") .. (count and (" [" .. count .. "]") or ""))
+												if flyPath(pos + Vector3.new(0, 2, 0), 3, live) then
+													sleepFor(0.4 + math.random() * 0.7, live)
+													local pr = m:FindFirstChildWhichIsA("ProximityPrompt", true) or (m.Parent and m.Parent:FindFirstChildWhichIsA("ProximityPrompt")) or nil
+													if pr then usePrompt(pr) else firePromptsNear(pos, 5) end
+													if typeof(firetouchinterest) == "function" and lp.Character then
+														local r = root()
+														local part = m:IsA("BasePart") and m or m:FindFirstChildWhichIsA("BasePart", true)
+														if r and part and (part.Position - r.Position).Magnitude <= 10 then
+															pcall(firetouchinterest, r, part, 0)
+															task.wait(0.1 + math.random() * 0.2)
+															pcall(firetouchinterest, r, part, 1)
+														end
+													end
+													sleepFor(1.2 + math.random() * 1.6, live)
+												end
+												did = true
+											end
+										end
+									end
+									local found, total = nil, nil
+									if count then
+										local a, b = string.match(count, "(%d+)%s*/%s*(%d+)")
+										found, total = tonumber(a), tonumber(b)
+									end
+									local allFound = found ~= nil and total ~= nil and found >= total
+									if not did and artifactStage and not allFound and os.clock() - lastWhere > 20 then
+										lastWhere = os.clock()
+										local miss = {}
+										for i, a in ipairs(arts) do
+											if not slotDone(i) then miss[#miss + 1] = a.name .. (a.hint ~= "" and (" (" .. a.hint .. ")") or "") end
+										end
+										say("Echo: not in the world here yet: " .. table.concat(miss, "; ") .. " - they appear on the GhostDogPillar once Echo has given the quest (talk to him)")
+									end
+									local lowObj = objLow
+									if not did and active and (allFound or string.find(lowObj, "fish", 1, true) or string.find(lowObj, "cast", 1, true) or string.find(lowObj, "ripple", 1, true)) then
+										local spot = workspace:FindFirstChild("GhostDogCastSpot")
+										local fh = spot and spot:FindFirstChild("FishHere", true)
+										local spos = fh and posOf(fh)
+										if spos then
+											local r = root()
+											if r and (spos - r.Position).Magnitude > 14 then
+												say("Echo: flying to FISH HERE")
+												flyPath(spos + Vector3.new(0, 3, 0), 8, live)
+											else
+												local rod
+												local okR = pcall(function()
+													for _, t in ipairs(lp.Backpack:GetChildren()) do
+														if t:IsA("Tool") and string.find(string.lower(t.Name), "rod", 1, true) then rod = t break end
+													end
+												end)
+												local h = hum()
+												if okR and rod and h then pcall(function() h:EquipTool(rod) end) end
+												local holding = lp.Character and lp.Character:FindFirstChildWhichIsA("Tool")
+												if okR and not rod and not (holding and string.find(string.lower(holding.Name), "rod", 1, true)) and os.clock() - lastRod > 45 then
+													lastRod = os.clock()
+													say("Echo: no fishing rod in the backpack - asking the Ghost Fisherman")
+													K.goPrompt(function() return chain(workspace, "GhostFisherman", "HumanoidRootPart", "PromptPoint", "ProximityPrompt") end, "the Ghost Fisherman", false, 900, live)
+												end
+												if os.clock() - lastCastTip > 60 then
+													lastCastTip = os.clock()
+													say("Echo: at FISH HERE - cast by hand now: hold the mouse on the glowing ripples, release when the bar is full", true)
+												else
+													say("Echo: at FISH HERE - cast by hand (hold, release when the bar is full)")
+												end
+											end
+											did = true
+										end
+									end
+									if not did and active and objective and string.find(string.lower(objective), "follow", 1, true) then
+										local echo = chain(workspace, "GhostDog", "RootPart") or chain(workspace, "GhostDog")
+										local epos = posOf(echo)
+										local r = root()
+										if epos and r and (epos - r.Position).Magnitude > 7 then
+											say("Echo: " .. objective)
+											flyTo(epos + Vector3.new(0, 2, 0), 5, live, 4)
+											restoreControl()
+										end
+										did = true
+									end
+									if not did and not active and os.clock() - lastTalk > 30 and questOffered() ~= false then
+										lastTalk = os.clock()
+										say("Echo: starting the quest")
+										K.talkEcho(function() return not live() end)
+									elseif not did and active then
+										say("Echo: objective \"" .. tostring(objective) .. "\" " .. (count and ("[" .. count .. "] ") or "") .. "- nothing to do for this step yet")
+									end
+								end) end
+							end
+						end)
+					end
+
+					function K.talkGhostHunter(cancel)
+						return K.goPrompt(function()
+							local ok, list = pcall(function() return game:GetService("CollectionService"):GetTagged("HalloweenGhostHunterNpc") end)
+							local npc = ok and list and list[1]
+							return npc and npc:FindFirstChildWhichIsA("ProximityPrompt", true)
+						end, "the Ghost Hunter", false, nil, cancel)
+					end
+
+					function K.scanQuest()
+						local out = {}
+						local function add(s) out[#out + 1] = s end
+						local r = root()
+						add(string.format("inDim=%s pos=%s", tostring(inDim()), r and string.format("%.0f,%.0f,%.0f", r.Position.X, r.Position.Y, r.Position.Z) or "?"))
+						for _, a in ipairs(echoArtifacts()) do
+							local m = workspace:FindFirstChild(a.marker, true)
+							local p = m and posOf(m)
+							add(string.format("ARTIFACT %s | %s | hint=%s | marker=%s", a.id, a.name, a.hint, p and string.format("%.0f,%.0f,%.0f", p.X, p.Y, p.Z) or "not in the world"))
+						end
+						for _, n in ipairs({ "GhostDog", "GhostDogCastSpot", "GhostFisherman", "FishingSpotRipples", "GhostDogCastRipples" }) do
+							local p = posOf(workspace:FindFirstChild(n))
+							add("WORLD " .. n .. " " .. (p and string.format("%.0f,%.0f,%.0f", p.X, p.Y, p.Z) or "-"))
+						end
+						for _, n in ipairs({ "GhostDogQuestUI", "GhostDogQuestOverlay", "DogsMemoriesFrame", "FishingUI", "ShootingStarUI", "TrainEventJourney", "PetWheel", "CursedIslandWarsUI", "ReturnPumpkinsHUDTimer", "HalloweenDimensionUI" }) do
+							local sg = gui(n)
+							if sg and sg:IsA("ScreenGui") and sg.Enabled then
+								add("GUI " .. n)
+								local count = 0
+								for _, d in ipairs(sg:GetDescendants()) do
+									if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Text ~= "" and isShown(d) then
+										count += 1
+										if count <= 40 then add("  " .. d.Name .. " (" .. (d.Parent and d.Parent.Name or "") .. ") = " .. d.Text) end
+									end
+								end
+							end
+						end
+						if r and type(workspace.GetPartBoundsInRadius) == "function" then
+							local ok, parts = pcall(workspace.GetPartBoundsInRadius, workspace, r.Position, 60)
+							if ok and type(parts) == "table" then
+								local seen, n = {}, 0
+								for _, part in ipairs(parts) do
+									local pr = part:FindFirstChildWhichIsA("ProximityPrompt", true)
+									if pr and not seen[pr] and n < 25 then
+										seen[pr] = true
+										n += 1
+										add("PROMPT " .. pr.Name .. " @" .. part.Name .. " | " .. tostring(pr.ActionText) .. " / " .. tostring(pr.ObjectText))
+									end
+								end
+							end
+						end
+						add("STREAMING " .. tostring(workspace.StreamingEnabled))
+						local okE, ep = pcall(function() return chain(workspace, "GhostDog", "RootPart", "PromptPoint", "ProximityPrompt") end)
+						if okE and ep then
+							add(string.format("ECHO PROMPT enabled=%s maxDist=%s hold=%s action=%s", tostring(ep.Enabled), tostring(ep.MaxActivationDistance), tostring(ep.HoldDuration), tostring(ep.ActionText)))
+						else
+							add("ECHO PROMPT not found (Echo is not in the world right now)")
+						end
+						local dog = workspace:FindFirstChild("GhostDog")
+						if dog then
+							local names = {}
+							for _, c in ipairs(dog:GetChildren()) do names[#names + 1] = c.ClassName .. ":" .. c.Name end
+							add("GHOSTDOG children " .. table.concat(names, ", "))
+						end
+						local attrs = {}
+						for k, v in pairs(lp:GetAttributes()) do
+							local low = string.lower(tostring(k))
+							if string.find(low, "ghost", 1, true) or string.find(low, "echo", 1, true) or string.find(low, "quest", 1, true) or string.find(low, "dog", 1, true) or string.find(low, "fish", 1, true) then
+								attrs[#attrs + 1] = tostring(k) .. "=" .. tostring(v)
+							end
+						end
+						add("PLAYER ATTRS " .. (#attrs > 0 and table.concat(attrs, ", ") or "none"))
+						local hits, n = 0, 0
+						for _, d in ipairs(workspace:GetDescendants()) do
+							n += 1
+							if n % 4000 == 0 then task.wait() end
+							local low = string.lower(d.Name)
+							if hits < 40 and (string.find(low, "artifact", 1, true) or string.find(low, "_studs", 1, true) or string.find(low, "echo", 1, true)) then
+								hits += 1
+								local p = posOf(d)
+								add(string.format("FOUND %s %s @%s", d.ClassName, d:GetFullName(), p and string.format("%.0f,%.0f,%.0f", p.X, p.Y, p.Z) or "-"))
+							end
+						end
+						if hits == 0 then add("FOUND nothing named artifact / _studs / echo in the loaded world") end
+						for _, t in ipairs(K.Trace) do add("TRACE " .. t) end
+						for i = math.max(1, #K.Log - 15), #K.Log do add("LOG " .. K.Log[i]) end
+						return table.concat(out, "\n")
+					end
+					function K.copyScan()
+						local ok = env.copy and env.copy(K.scanQuest())
+						say(ok and "Quest state copied" or "Clipboard unavailable", true)
+						return ok
+					end
+
+					function K.setHelpers(on)
+						K.setClicks(on); K.setRound(on); K.setOpenEgg(on)
+					end
+					function K.setQuests(on)
+						K.setEcho(on); K.setStar(on); K.setPumpkin(on); K.setHelpers(on)
+					end
+
+					K.escapeOn, K.alertsOn, K.espOn = false, true, false
+					local marks = {}
+					local function mark(inst, color)
+						if not inst or marks[inst] then return end
+						local h = Instance.new("Highlight")
+						h.Name = env.partName and env.partName() or h.Name
+						h.FillColor = color; h.OutlineColor = color; h.FillTransparency = 0.6
+						h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+						h.Parent = inst
+						marks[inst] = h
+					end
+					local function clearMarks()
+						for inst, h in pairs(marks) do pcall(h.Destroy, h); marks[inst] = nil end
+					end
+					local fleeing = false
+					K.Chased = false
+					task.spawn(function()
+						local seen = {}
+						local function edge(key, cond, text)
+							if cond and not seen[key] then
+								seen[key] = true
+								if K.alertsOn and env.notify then pcall(env.notify, "Halloween", text) end
+							elseif not cond then
+								seen[key] = false
+							end
+						end
+						local lastPortal
+						while K.alive do
+							pcall(function()
+								local statusLabel = chain(workspace, "World", "HalloweenDimensionPortal", "Hitbox", "Sign", "Status")
+								local portalState = statusLabel and statusLabel:IsA("TextLabel") and statusLabel.Text or "?"
+								local souls = chain(PG, "HUD", "GameHUD", "BottomLeft", "Souls", "Row", "Value")
+								local mons = inDim() and #monsterList("Nearest") or 0
+								local list = inDim() and K.eggList() or {}
+								K.Eggs = list
+								local gate = chain(workspace, "HalloweenDimension", "CastleGate", "Hitbox", "Sign", "Title")
+								K.StatusLine = string.format("%s | portal %s | Candy Corn %s | Souls %s | monsters %d | eggs %d%s%s",
+									inDim() and "IN the Corrupted Realm" or "in the world", portalState,
+									tostring(candy() or "?"), souls and souls:IsA("TextLabel") and souls.Text or "?", mons, #list,
+									(gate and gate:IsA("TextLabel") and (" | gate: " .. gate.Text) or ""), K.StarPos and " | star known" or "")
+								local gh = chain(PG, "HUD", "GameHUD")
+								edge("train", isShown(chain(gh, "TrainNotification")), "The Phantom Express has arrived! Boarding is open.")
+								edge("moon", isShown(chain(gh, "WorldEventNotification")), "World event: Blood Moon in the Corrupted Realm.")
+								edge("star", isShown(chain(PG, "ShootingStarUI", "Caption")), "A shooting star has fallen! Catch it for a free Star." .. (K.StarPos and " (Go To Shooting Star)" or ""))
+								edge("trainOpen", workspace:GetAttribute("LiveEventFlag_TrainEventOpen") ~= nil and workspace:GetAttribute("LiveEventFlag_TrainEventOpen") ~= false, "Train event is open (Phantom Express).")
+								edge("starHandler", workspace:GetAttribute("LiveEventFlag_StarHandlerOpen") == true, "The Star Handler is open.")
+								edge("halloweenOn", workspace:GetAttribute("LiveEventFlag_HalloweenDimensionContentEnabled") == true, "Halloween Dimension content is enabled.")
+								local chased = isShown(chain(PG, "HalloweenDimensionUI", "Chase"))
+								edge("chase", chased, "RUN! Something is chasing you in the Corrupted Realm.")
+								if lastPortal and lastPortal ~= portalState and K.alertsOn and env.notify then pcall(env.notify, "Halloween", "Portal: " .. portalState) end
+								lastPortal = portalState
+								K.Chased = chased and inDim()
+								K.Fleeing = (K.escapeOn or K.stealOn == true) and K.Chased and not carrying() and not K.TargetRare
+								if K.Fleeing and not fleeing then
+									fleeing = true
+									task.spawn(function()
+										local pos = posOf(chain(workspace, "HalloweenDimension", "Spawns", "Spawn"))
+										if pos then
+											local mid = pos + Vector3.new(0, 3, 0)
+											flyPath(mid, 2.5, function() return K.Fleeing and not carrying() end, 25)
+											local t0 = os.clock()
+											while K.alive and K.Chased and not carrying() and os.clock() - t0 < 25 do
+												local r = root()
+												if not r then break end
+												steerTo(r, mid, 10)
+												RunService.Heartbeat:Wait()
+											end
+										end
+										restoreControl()
+										fleeing = false
+									end)
+								end
+								if K.espOn and inDim() then
+									for _, m in ipairs(monsterList("Nearest")) do mark(m.model, Color3.fromRGB(255, 140, 30)) end
+									for _, pr in ipairs(stealPrompts()) do
+										mark(pr:FindFirstAncestorWhichIsA("Model") or pr.Parent, Color3.fromRGB(170, 80, 255))
+									end
+									for inst, h in pairs(marks) do
+										if not inst.Parent then pcall(h.Destroy, h); marks[inst] = nil end
+									end
+								elseif next(marks) then
+									clearMarks()
+								end
+								if env.onTick then env.onTick(K) end
+							end)
+							task.wait(K.Fleeing and 0.4 or 1)
+						end
+						clearMarks()
+					end)
+
+					K.Active = {}
+					for _, name in ipairs({ "setKill", "setSteal", "setClicks", "setBoard", "setTicket", "setStar", "setPumpkin", "setRound", "setOpenEgg", "setPilot", "setEcho", "setFull" }) do
+						local fn = K[name]
+						if fn then
+							K[name] = function(on, ...)
+								K.Active[string.sub(name, 4)] = on == true or nil
+								return fn(on, ...)
+							end
+						end
+					end
+					local function hubReport()
+						local out = {}
+						local on = {}
+						for name in pairs(K.Active) do on[#on + 1] = name end
+						table.sort(on)
+						local r = root()
+						out[#out + 1] = string.format("HUB|state|alive=%s|inDim=%s|active=%s|escape=%s|fleeing=%s|chased=%s|carrying=%s|rewinds=%s|pos=%s", tostring(K.alive), tostring(inDim()),
+							#on > 0 and table.concat(on, ",") or "none", tostring(K.escapeOn == true), tostring(K.Fleeing == true), tostring(K.Chased == true), tostring(carrying()),
+							tostring(K.Rewinds or 0), r and string.format("%.0f,%.0f,%.0f", r.Position.X, r.Position.Y, r.Position.Z) or "-")
+						out[#out + 1] = "HUB|status|" .. tostring(K.Status)
+						out[#out + 1] = "HUB|statusline|" .. tostring(K.StatusLine)
+						local lastBy, nowT = {}, os.clock() % 100000
+						for _, t in ipairs(K.Trace) do
+							out[#out + 1] = "HUB|trace|" .. t
+							local ts, txt = string.match(t, "^%s*([%d%.]+) (.*)$")
+							if txt then lastBy[string.match(txt, "^([^:]+):") or "other"] = { ts = tonumber(ts) or 0, txt = txt } end
+						end
+						local keys = {}
+						for key in pairs(lastBy) do keys[#keys + 1] = key end
+						table.sort(keys)
+						for _, key in ipairs(keys) do
+							out[#out + 1] = string.format("HUB|auto|%s|age=%.0f|%s", key, (nowT - lastBy[key].ts) % 100000, lastBy[key].txt)
+						end
+						for i = math.max(1, #K.Log - 20), #K.Log do out[#out + 1] = "HUB|log|" .. tostring(K.Log[i]) end
+						return out
+					end
+					pcall(function() getgenv().YslemHubReport = hubReport end)
+					function K.stop()
+						if not K.alive then return end
+						K.alive = false
+						pcall(function() if getgenv().YslemHubReport == hubReport then getgenv().YslemHubReport = nil end end)
+						gen.kill += 1; gen.steal += 1; gen.pilot += 1; gen.echo += 1; gen.clicks += 1; gen.star += 1; gen.pumpkin += 1; gen.round += 1; gen.openEgg += 1; gen.board += 1; gen.ticket += 1; gen.full += 1
+						restoreHitboxes()
+						restoreControl()
+						for _, c in ipairs(listen.Conns) do pcall(c.Disconnect, c) end
+						clearMarks()
+					end
+					pcall(K.startListen)
+					return K
+				end
+				local K = HalloweenCore({
+					networking = networking,
+					ncc = LinkhiveAD and LinkhiveAD.ncc,
+					walkSpeed = function() return saeApi.WalkSpeed() end,
+					carrying = function() return saeApi.Steal ~= nil and saeApi.Steal.Carrying == true end,
+					deliver = function(cancel)
+						local uid = saeApi.Steal.CarryUid
+						local engine = saeApi.InstantEngine
+						if type(uid) == "string" and engine and type(engine.deliver) == "function" and not saeApi.AntiGuard.Enabled then
+							return engine.deliver(uid, cancel)
+						end
+						return false
+					end,
+					swapped = function() return saeApi.Swapped() end,
+					banner = function(t) LinkhiveLib.Banner(t, 4) end,
+					notify = MV_OMIT(function(title, t) LinkhiveLib.Banner(title .. ": " .. t, 6) end),
+					copy = function(t) local fn = setclipboard or toclipboard if fn then fn(t) return true end return false end,
+					onCleanup = function(fn) addCleanup(fn) end,
+					data = { EggState = tbl.EggState, Assets = tbl.Assets, Mutations = tbl.Mutations },
+				})
+				local S = K.S
+				local sec = halloweenTab:CreateSection({ Name = "Halloween", Expanded = true })
+				local statusRow = sec:CreateText({ Name = "Halloween Status", Text = "Loading..." })
+				K.env.onTick = function()
+					statusRow:Set(K.StatusLine .. "\n" .. (K.Status or ""))
+				end
+
+				sec:CreateToggle({ Name = "Auto Collect Halloween Egg", Default = false, NoRestore = true,
+					Note = "steals the eggs of the Corrupted Realm (most expensive first), leaves the dimension and delivers with your delivery method",
+					Callback = function(on) K.setSteal(on == true) end })
+				sec:CreateToggle({ Name = "Auto Farm Halloween Egg", Default = false, NoRestore = true,
+					Note = "opens the Halloween egg at your base every few seconds; can run together with Collect",
+					Callback = function(on) K.setOpenEgg(on == true) end })
+				local questOn, questPick = false, {}
+				sec:CreateToggle({ Name = "Auto Quest", Default = false, NoRestore = true,
+					Note = "runs the sub-categories selected below (none selected = all of them); off = all of them stop",
+					Callback = function(on) questOn = on == true; K.setQuest(questOn, questPick) end })
+				sec:CreateMultiDropdown({ Name = "Quest Sub-category", Default = {}, Options = K.QUEST_FARMS,
+					Callback = function(picked) questPick = picked; if questOn then K.setQuest(true, picked) end end })
+				sec:CreateToggle({ Name = "Auto Pumpkin Boom", Default = false, NoRestore = true,
+					Note = "pumpkin boss: flies over the drops the server announces, then hands them in at the altar",
+					Callback = function(on) K.setPumpkin(on == true) end })
+				sec:CreateToggle({ Name = "Notify When Backpack Is Full", Default = false,
+					Note = "tells you once when the game's capacity label shows n/n",
+					Callback = function(on) K.setFull(on == true) end })
+				sec:CreateToggle({ Name = "Run To Safezone When Chased", Default = false, NoRestore = true,
+					Note = "a monster chases you in the dimension: flies to the dimension spawn (an egg in your hands is never dropped)",
+					Callback = function(on) K.escapeOn = on == true end })
+				sec:CreateToggle({ Name = "Event Alerts", Default = true,
+					Note = "Phantom Express arrival, Blood Moon, shooting star, portal state",
+					Callback = function(on) K.alertsOn = on == true end })
+
+				sec:CreateButton({ Name = "Halloween Shop", ButtonText = "Fly", Callback = function()
+					task.spawn(function()
+						if game:GetService("Players").LocalPlayer:GetAttribute("InHalloweenDimension") ~= true then K.enter() end
+						K.openShop()
+					end)
+				end })
+				sec:CreateButton({ Name = "Soul Shop (Spirit Guardian)", ButtonText = "Fly", Callback = function() task.spawn(K.openSoulShop) end })
+				sec:CreateButton({ Name = "Enter Halloween Dimension", ButtonText = "Fly", Callback = function() task.spawn(K.enter) end })
+				sec:CreateButton({ Name = "Back To The World", ButtonText = "Fly", Callback = function() task.spawn(K.leave) end })
+
+				sec:CreateSlider({ Name = "Halloween Fly Speed", Min = 50, Max = 115, Default = S.SpeedPct, Increment = 1, AllowDecimals = false,
+					Note = "% of your walk speed; 115 is the maximum (faster = the server rewinds you)",
+					Callback = function(v) S.SpeedPct = math.min(tonumber(v) or 110, 115) end })
+				sec:CreateSlider({ Name = "Halloween Fly Height", Min = 5, Max = 120, Default = S.FlyHeight, Increment = 5, AllowDecimals = false,
+					Callback = function(v) S.FlyHeight = tonumber(v) or 30 end })
+				sec:CreateSlider({ Name = "Phantom Express Stay", Min = 20, Max = 600, Default = S.TrainStay, Increment = 10, AllowDecimals = false,
+					Note = "seconds spent in the train town before Auto Board uses Return to Halloween (only when the game enables the prompt)",
+					Callback = function(v) S.TrainStay = tonumber(v) or 90 end })
+				sec:CreateButton({ Name = "Copy Quest State", ButtonText = "Copy", ConfirmText = "Copied",
+					Callback = function() K.copyScan() end })
+				K.HubReady = true
+			end)
+			if not okHalloween then
+				warn("[Linkhive] Halloween section: " .. tostring(errHalloween))
+				pcall(function() LinkhiveLib.Banner("Halloween section failed: " .. tostring(errHalloween), 15) end)
+			end
+		end
+	end
+
+	do
+		local eventsTab = lib.eventsTab
+		if eventsTab then
+			local rallyRaceSection = eventsTab:CreateSection({ Name = "Rally Race", Expanded = true })
+			local rallyStatus = rallyRaceSection:CreateText({ Name = "Status", Text = "Idle" })
+
+			local autoRally = false
+			local autoJoin = false
+			local raceSpeedScale = 1.0
+
+			local eventShopSection = eventsTab:CreateSection({ Name = "Event Shop", Expanded = true })
+			local shopStatus = eventShopSection:CreateText({ Name = "Status", Text = "Idle" })
+			local autoBuyShop = false
+			local eventOffers = { "MutationToken", "CashBooster", "SpeedBoost", "TreadmillBoost", "RacingBat" }
+			pcall(function()
+				local raceData = safeRequire(function() return ReplicatedStorage.Data.RaceRally end)
+				if raceData and raceData.OrderedOffers then
+					local realOffers = {}
+					for _, off in ipairs(raceData.OrderedOffers()) do
+						if off and (off.Id or off.Name or off._id) then
+							table.insert(realOffers, tostring(off.Id or off.Name or off._id))
+						end
+					end
+					if #realOffers > 0 then eventOffers = realOffers end
+				end
+			end)
+			local selectedShopTarget = eventOffers[1] or "MutationToken"
+
+			--!mv:omit
+			local function racePhase()
+				local track = workspace:FindFirstChild("RaceTrack")
+				return track and track:GetAttribute("RacePhase") or nil
+			end
+
+			--!mv:omit
+			local function raceLive()
+				if localPlayer:GetAttribute("RaceId") ~= nil then return true end
+				if racePhase() ~= nil then return true end
+				return workspace:GetAttribute("RaceRallyRunning") == true
+			end
+
+			--!mv:omit
+			local function raceJoined()
+				return localPlayer:GetAttribute("RaceId") ~= nil
+			end
+
+			--!mv:omit
+			local function raceStage()
+				local phase = racePhase()
+				if raceJoined() then return "Racing" end
+				return phase or "Idle"
+			end
+
+			local function findRallyArea()
+				local raceTrack = workspace:FindFirstChild("RaceTrack")
+				if raceTrack then return raceTrack end
+				local portal = workspace:FindFirstChild("RaceRallyPortal", true)
+				if portal then return portal end
+				for _, name in ipairs({ "RaceTrack", "RaceRallyPortal", "RaceRally", "MountRace", "Rally", "RallyEvent", "RaceArea", "Course", "Track", "Race" }) do
+					local area = workspace:FindFirstChild(name)
+					if area then return area end
+				end
+				local eventsFolder = workspace:FindFirstChild("Events")
+				if eventsFolder then
+					for _, name in ipairs({ "RaceTrack", "RaceRallyPortal", "RaceRally", "MountRace", "Rally", "Race", "Course", "Track" }) do
+						local area = eventsFolder:FindFirstChild(name)
+						if area then return area end
+					end
+				end
+				return nil
+			end
+
+			local function getCheckpoints(rallyArea)
+				if not rallyArea then return {} end
+				local points = {}
+				local attTrack = rallyArea:FindFirstChild("AttachmentTrack")
+				if attTrack then
+					for _, att in ipairs(attTrack:GetChildren()) do
+						local n = tonumber(att.Name)
+						if n and (att:IsA("Attachment") or att:IsA("BasePart")) then
+							table.insert(points, {
+								inst = att,
+								order = n,
+								pos = att:IsA("Attachment") and att.WorldPosition or att.Position,
+							})
+						end
+					end
+					table.sort(points, function(a, b) return a.order < b.order end)
+					return points
+				end
+				local cpFolder = rallyArea:FindFirstChild("Checkpoints") or rallyArea:FindFirstChild("Gates") or rallyArea
+				for _, child in ipairs(cpFolder:GetChildren()) do
+					if child:IsA("BasePart") or child:IsA("Model") then
+						local n = child.Name:match("(%d+)")
+						if n or child.Name:find("CP") or child.Name:find("Point") or child.Name:find("Gate") then
+							table.insert(points, {
+								inst = child,
+								order = tonumber(n) or 999,
+								pos = child:IsA("BasePart") and child.Position or (child:FindFirstChildWhichIsA("BasePart") and child:FindFirstChildWhichIsA("BasePart").Position),
+							})
+						end
+					end
+				end
+				table.sort(points, function(a, b) return a.order < b.order end)
+				return points
+			end
+
+			local function findEventRemotes()
+				local remotes = { Buy = nil, Join = nil, State = nil, Claim = nil, Equip = nil }
+				local net = ReplicatedStorage:FindFirstChild("Packages") and ReplicatedStorage.Packages:FindFirstChild("Networking")
+				if net then
+					remotes.Buy = net:FindFirstChild("RF/RaceRally/AskBuy")
+					remotes.Claim = net:FindFirstChild("RF/RaceRally/AskClaimMilestone")
+					remotes.Equip = net:FindFirstChild("RF/RaceRally/AskEquipRacer")
+					remotes.Leave = net:FindFirstChild("RE/MountRace/AskLeave")
+					remotes.PowerUp = net:FindFirstChild("RE/MountRace/PowerUp")
+					if not remotes.Buy then
+						for _, child in ipairs(net:GetChildren()) do
+							local lower = child.Name:lower()
+							if lower:find("rally") or lower:find("race") or lower:find("eventshop") then
+								if lower:find("buy") or lower:find("purchase") then
+									remotes.Buy = child
+								elseif lower:find("join") or lower:find("enter") or lower:find("queue") then
+									remotes.Join = child
+								elseif lower:find("state") or lower:find("info") or lower:find("data") then
+									remotes.State = child
+								end
+							end
+						end
+					end
+				end
+				return remotes
+			end
+
+			local function buyEventItem(itemId)
+				local remotes = findEventRemotes()
+				if remotes.Buy and remotes.Buy:IsA("RemoteFunction") then
+					local ok, res = pcall(remotes.Buy.InvokeServer, remotes.Buy, itemId or "MutationToken")
+					if ok then
+						shopStatus:Set("Purchased: " .. tostring(itemId or "MutationToken"))
+						return true
+					else
+						shopStatus:Set("Purchase failed: " .. tostring(res))
+						return false
+					end
+				elseif remotes.Buy and remotes.Buy:IsA("RemoteEvent") then
+					pcall(remotes.Buy.FireServer, remotes.Buy, itemId or "MutationToken")
+					shopStatus:Set("Purchase requested")
+					return true
+				end
+				shopStatus:Set("Event buy remote not detected")
+				return false
+			end
+
+			rallyRaceSection:CreateToggle({
+				Name = "Auto Rally Race",
+				Note = "Automatically navigate to the race area and complete rally checkpoints",
+				Default = false,
+				Callback = function(enabled)
+					autoRally = enabled == true
+					if not autoRally then
+						rallyRun = false
+						lapCooldownUntil = 0
+						saeApi.ReleaseMovement("rally")
+						rallyStatus:Set("Idle")
+					end
+				end,
+			})
+
+			rallyRaceSection:CreateToggle({
+				Name = "Auto Join Race",
+				Note = "Interact with prompts and queue zones to enter the race",
+				Default = false,
+				Callback = function(enabled)
+					autoJoin = enabled == true
+				end,
+			})
+
+			rallyRaceSection:CreateSlider({
+				Name = "Race Speed Multiplier",
+				Min = 50,
+				Max = 200,
+				Default = 100,
+				Increment = 5,
+				Unit = "%",
+				Callback = function(val)
+					raceSpeedScale = math.clamp((tonumber(val) or 100) / 100, 0.5, 2.0)
+				end,
+			})
+
+			eventShopSection:CreateToggle({
+				Name = "Auto Buy Limited Items",
+				Note = "Automatically buy limited event shop items when funds are available",
+				Default = false,
+				Callback = function(enabled)
+					autoBuyShop = enabled == true
+				end,
+			})
+
+			eventShopSection:CreateDropdown({
+				Name = "Target Item",
+				Options = eventOffers,
+				Default = selectedShopTarget,
+				Callback = function(sel)
+					selectedShopTarget = sel
+				end,
+			})
+
+			eventShopSection:CreateButton({
+				Name = "Buy Limited Item",
+				Note = "Attempt to purchase the active limited event item once",
+				Callback = function()
+					buyEventItem(selectedShopTarget)
+				end,
+			})
+
+			local rallyGen = 0
+			local rallyRun = false
+			local joinRun = false
+			local lapCooldownUntil = 0
+			scheduler.Add(function()
+				if not autoRally and not autoJoin and not autoBuyShop then
+					return false
+				end
+
+				if autoBuyShop then
+					pcall(buyEventItem, selectedShopTarget)
+				end
+
+				if not autoRally and not autoJoin then
+					return false
+				end
+
+				if not raceLive() then
+					rallyStatus:Set("Waiting for a rally event to start")
+					rallyRun = false
+					joinRun = false
+					lapCooldownUntil = 0
+					if saeApi.Movement.Owner == "rally" then
+						saeApi.ReleaseMovement("rally")
+					end
+					return false
+				end
+
+				local rallyArea = findRallyArea()
+				if not rallyArea then
+					rallyStatus:Set("Rally is live - looking for the track...")
+					return false
+				end
+
+				local stage = raceStage()
+
+				if autoJoin and not raceJoined() then
+					local portal = workspace:FindFirstChild("RaceRallyPortal", true)
+					if not portal then
+						rallyStatus:Set("Rally is live (" .. stage .. ") - join window not open")
+						return false
+					end
+
+					local char = localPlayer.Character
+					local root = char and char:FindFirstChild("HumanoidRootPart")
+					local prompt, promptPart
+					for _, desc in ipairs(portal:GetDescendants()) do
+						local pPart = desc:IsA("ProximityPrompt") and desc.Enabled and desc.Parent
+						if pPart and pPart:IsA("BasePart") then
+							prompt, promptPart = desc, pPart
+							break
+						end
+					end
+
+					if prompt and root and (root.Position - promptPart.Position).Magnitude <= prompt.MaxActivationDistance + 4 then
+						pcall(fireproximityprompt, prompt)
+						rallyStatus:Set("Rally is live (" .. stage .. ") - entering")
+						return false
+					end
+
+					local joinTarget = promptPart or portal:FindFirstChildWhichIsA("BasePart", true)
+					if not (joinTarget and root) then
+						rallyStatus:Set("Rally is live (" .. stage .. ") - waiting for the join portal")
+						return false
+					end
+
+					if saeApi.Steal and (saeApi.Steal.Active or saeApi.Steal.Carrying) then
+						return false
+					end
+
+					if joinRun then
+						rallyStatus:Set("Rally is live (" .. stage .. ") - walking to the join portal")
+						return false
+					end
+
+					if saeApi.ClaimMovement("rally") then
+						local joinGen = rallyGen + 1
+						rallyGen = joinGen
+						joinRun = true
+						local joinDest = joinTarget.Position + Vector3.new(0, 3, 0)
+						task.spawn(function()
+							local function joinCancelled()
+								return not autoJoin or rallyGen ~= joinGen or saeApi.Movement.Owner ~= "rally" or raceJoined() or not raceLive()
+							end
+							if saeApi.FlyDirect then
+								saeApi.FlyDirect(joinDest, joinCancelled, "rally")
+							elseif saeApi.FlyTo then
+								saeApi.FlyTo(joinDest, joinCancelled, "rally")
+							end
+							joinRun = false
+							saeApi.ReleaseMovement("rally")
+						end)
+					end
+
+					rallyStatus:Set("Rally is live (" .. stage .. ") - walking to the join portal")
+					return false
+				end
+
+				if not autoRally then
+					return false
+				end
+
+				if not raceJoined() then
+					rallyStatus:Set("Rally is live (" .. stage .. ") - enable Auto Join Race to enter")
+					return false
+				end
+
+				if saeApi.Steal and (saeApi.Steal.Active or saeApi.Steal.Carrying) then
+					return false
+				end
+
+				if rallyRun then
+					return false
+				end
+
+				if tick() < lapCooldownUntil then
+					return false
+				end
+
+				if not saeApi.ClaimMovement("rally") then
+					return false
+				end
+
+				local curGen = rallyGen + 1
+				rallyGen = curGen
+				rallyRun = true
+
+				task.spawn(function()
+					local function isCancelled()
+						return not autoRally or rallyGen ~= curGen or saeApi.Movement.Owner ~= "rally" or not raceLive()
+					end
+
+					local checkpoints = getCheckpoints(rallyArea)
+					if #checkpoints == 0 then
+						rallyStatus:Set("In the race - waiting for the track spline")
+						local centerPart = rallyArea:FindFirstChild("PlayerLineUpArea") or rallyArea:FindFirstChild("FinishLine")
+						if centerPart and not isCancelled() then
+							local targetPos = centerPart.Position + Vector3.new(0, 3, 0)
+							if saeApi.FlyDirect then
+								saeApi.FlyDirect(targetPos, isCancelled, "rally")
+							elseif saeApi.FlyTo then
+								saeApi.FlyTo(targetPos, isCancelled, "rally")
+							end
+						end
+						rallyRun = false
+						lapCooldownUntil = tick() + 2
+						saeApi.ReleaseMovement("rally")
+						return
+					end
+
+					local lapFailed = false
+					for idx, cp in ipairs(checkpoints) do
+						if isCancelled() then break end
+						rallyStatus:Set(string.format("Racing (%d/%d)", idx, #checkpoints))
+						local cpPos = cp.pos or (cp.inst and (cp.inst:IsA("Attachment") and cp.inst.WorldPosition or (cp.inst:IsA("BasePart") and cp.inst.Position)))
+						if cpPos then
+							local target = cpPos + Vector3.new(0, 1.5, 0)
+							local reached = true
+							if saeApi.FlyDirect then
+								reached = saeApi.FlyDirect(target, isCancelled, "rally")
+							elseif saeApi.FlyTo then
+								reached = saeApi.FlyTo(target, isCancelled, "rally")
+							end
+							if not reached and not isCancelled() then
+								lapFailed = true
+								break
+							end
+						end
+					end
+
+					if not isCancelled() then
+						if lapFailed then
+							rallyStatus:Set("Rally - could not reach a checkpoint, retrying")
+							lapCooldownUntil = tick() + 3
+						else
+							rallyStatus:Set("Lap finished")
+							lapCooldownUntil = tick() + 2.5
+						end
+					end
+					rallyRun = false
+					saeApi.ReleaseMovement("rally")
+				end)
+
+				return false
+			end)
+		end
+	end
+
+	lib.pendingTabs[#lib.pendingTabs + 1] = {
+		name = "Developer",
+		build = function(tab)
+			local section = tab:CreateSection({ Name = "Team", Expanded = true })
+			section:CreateText({
+				Name = "Who builds Linkhive",
+				Text = "The developers behind Linkhive and its Steal An Egg automation suite.",
+			})
+			section:CreateButton({
+				Name = "Linkhive.lol",
+				Note = "Lead Developer",
+				Icon = AIRFLOW_ICON,
+				IconSize = 32,
+				UntintIcon = true,
+				Callback = function()
+					if type(v.Notify) == "function" then
+						pcall(v.Notify, "Linkhive.lol", "Lead Developer", 4)
+					end
+				end,
+			})
+			section:CreateButton({
+				Name = "afkar.lol",
+				Note = "Developer",
+				Icon = AFKAR_AVATAR,
+				IconSize = 32,
+				UntintIcon = true,
+				Callback = function()
+					if type(v.Notify) == "function" then
+						pcall(v.Notify, "afkar.lol", "Developer", 4)
+					end
+				end,
+			})
+			section:CreateText({
+				Name = "Credits",
+				Text = "Interface built on Airflow-UI by PookiePepelsss.",
+			})
+		end,
+	}
+
+	local webhookState = {
+		carryUid = nil,
+		carryName = nil,
+		carryRarity = 0,
+		carryRarityName = "Unknown",
+		finishedAt = 0,
+		sentAt = 0,
+	}
+
+	local webhookToggle, webhookUrl, webhookBotName
+	local webhookSuccessToggle, webhookFailureToggle, webhookRareToggle, webhookRareDropdown
+	local webhookStatusText
+
+	--!mv:omit
+	local function categoryForCarry(carryUid)
+		local safeCarry = type(saeApi) == "table" and saeApi.SafeCarry or nil
+		if type(safeCarry) == "table" and safeCarry.Category ~= nil then
+			return safeCarry.Category
+		end
+		local records = fieldRecords()
+		if records then
+			for _, record in pairs(records) do
+				if type(record) == "table" and tostring(record.Uid) == tostring(carryUid) then
+					return record.AssetCategory or record.AssetId
+				end
+			end
+		end
+		return nil
+	end
+
+	--!mv:vm skid
+	local function httpPostJson(url, body)
+		local sender
+		if typeof(request) == "function" then
+			sender = request
+		elseif typeof(http_request) == "function" then
+			sender = http_request
+		elseif type(getgenv) == "function" then
+			local env = getgenv()
+			if type(env) == "table" then
+				if type(env.request) == "function" then
+					sender = env.request
+				elseif type(env.http_request) == "function" then
+					sender = env.http_request
+				elseif type(env.http) == "table" and type(env.http.request) == "function" then
+					sender = env.http.request
+				end
+			end
+		end
+		if type(sender) ~= "function" then
+			return false, "This executor cannot send web requests"
+		end
+		local ok, result = pcall(sender, {
+			Url = url,
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json" },
+			Body = body,
+		})
+		if not ok then return false, tostring(result) end
+		local status = type(result) == "table" and tonumber(result.StatusCode or result.Status) or nil
+		if status and (status < 200 or status >= 300) then
+			return false, "Discord replied with HTTP " .. tostring(status)
+		end
+		return true, nil
+	end
+
+	--!mv:omit
+	local function webhookColour(kind)
+		if kind == "success" then return 0x2E7D32 end
+		if kind == "failure" then return 0xB3261E end
+		return 0xFFC700
+	end
+
+	--!mv:omit
+	local function webhookSetStatus(message)
+		if webhookStatusText then webhookStatusText:Set(tostring(message)) end
+	end
+
+	--!mv:vm skid
+	local function webhookSend(title, description, colour)
+		if not webhookUrl then return false, "The Webhook tab is not ready yet" end
+		local url = tostring(webhookUrl:Get() or "")
+		if url == "" then return false, "Add a Discord webhook URL first" end
+
+		local now = os.clock()
+		if now - webhookState.sentAt < 2 then
+			return false, "One post every two seconds, Discord rate limits us"
+		end
+		webhookState.sentAt = now
+
+		local botName = webhookBotName and tostring(webhookBotName:Get() or "") or ""
+		if botName == "" then botName = "Linkhive" end
+
+		local ok, encoded = pcall(function()
+			return HttpService:JSONEncode({
+				username = botName,
+				embeds = {
+					{
+						title = tostring(title),
+						description = tostring(description),
+						color = colour,
+						footer = { text = "Linkhive - Steal An Egg" },
+						timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+					},
+				},
+			})
+		end)
+		if not ok then return false, "Could not encode the message" end
+		return httpPostJson(url, encoded)
+	end
+
+	--!mv:vm skid
+	local function webhookTick()
+		local steal = type(saeApi) == "table" and saeApi.Steal or nil
+		if type(steal) ~= "table" then return end
+
+		if steal.Carrying == true and type(steal.CarryUid) == "string" and steal.CarryUid ~= webhookState.carryUid then
+			webhookState.carryUid = steal.CarryUid
+			local name, rarityNumber, rarityName = describeEgg(categoryForCarry(steal.CarryUid))
+			webhookState.carryName = name
+			webhookState.carryRarity = rarityNumber
+			webhookState.carryRarityName = rarityName
+		end
+
+		local finishedAt = tonumber(steal.LastFinishedAt) or 0
+		if finishedAt <= 0 or finishedAt == webhookState.finishedAt then return end
+		webhookState.finishedAt = finishedAt
+
+		local hadEgg = webhookState.carryName ~= nil
+		local eggName = webhookState.carryName or "an egg"
+		local rarityNumber = webhookState.carryRarity or 0
+		local rarityName = webhookState.carryRarityName or "Unknown"
+		webhookState.carryUid = nil
+		webhookState.carryName = nil
+
+		if not saeApi.Toggle(webhookToggle, false) then return end
+
+		if hadEgg and saeApi.Toggle(webhookSuccessToggle, true) then
+			local ok, err = webhookSend("Steal delivered",
+				string.format("**%s** (%s) is safe on your plot.", eggName, rarityName),
+				webhookColour("success"))
+			webhookSetStatus(ok and ("Last post: delivered " .. eggName) or ("Post failed: " .. tostring(err)))
+		elseif not hadEgg and saeApi.Toggle(webhookFailureToggle, false) then
+			local ok, err = webhookSend("Steal failed",
+				"Linkhive could not bring an egg home this time.",
+				webhookColour("failure"))
+			webhookSetStatus(ok and "Last post: steal failed" or ("Post failed: " .. tostring(err)))
+		else
+			webhookSetStatus("Nothing to post for that run")
+		end
+
+		if hadEgg and saeApi.Toggle(webhookRareToggle, false) then
+			local minimum = 0
+			if webhookRareDropdown then
+				minimum = tonumber(RARE_NUMBER_BY_NAME[tostring(webhookRareDropdown:Get())]) or 0
+			end
+			if minimum > 0 and rarityNumber >= minimum then
+				webhookSend("Rare egg stolen",
+					string.format("**%s** came home with a %s rarity.", eggName, rarityName),
+					webhookColour("rare"))
+				webhookSetStatus("Last post: rare egg " .. eggName)
+			end
+		end
+	end
+
+	scheduler.Add(function()
+		webhookTick()
+		return false
+	end)
+
+	lib.pendingTabs[#lib.pendingTabs + 1] = {
+		name = "Webhook",
+		build = function(tab)
+			local section = tab:CreateSection({ Name = "Discord Webhook", Expanded = true })
+			section:CreateText({
+				Name = "How it works",
+				Text = "Paste a Discord webhook URL, switch the sender on and pick the events you want. Linkhive then posts a short embed whenever a steal run finishes.",
+			})
+			webhookUrl = section:CreateInput({
+				Name = "Webhook URL",
+				Placeholder = "https://discord.com/api/webhooks/...",
+				Default = "",
+			})
+			webhookBotName = section:CreateInput({
+				Name = "Bot name",
+				Placeholder = "Linkhive",
+				Default = "Linkhive",
+			})
+			webhookToggle = section:CreateToggle({
+				Name = "Enable webhook",
+				Note = "Nothing is posted while this is off",
+				Default = false,
+			})
+
+			local eventsSection = tab:CreateSection({ Name = "Events", Expanded = true })
+			webhookSuccessToggle = eventsSection:CreateToggle({
+				Name = "Steal success",
+				Note = "Post when an egg reaches your plot",
+				Default = true,
+			})
+			webhookFailureToggle = eventsSection:CreateToggle({
+				Name = "Steal failed",
+				Note = "Post when a run ends without an egg",
+				Default = false,
+			})
+			webhookRareToggle = eventsSection:CreateToggle({
+				Name = "Rare egg",
+				Note = "Extra post when the stolen egg is rare",
+				Default = false,
+			})
+
+			local rareOptions = RARE_OPTIONS
+			local rareDefault = rareOptions[math.max(2, #rareOptions - 3)] or rareOptions[#rareOptions] or "Any"
+			webhookRareDropdown = eventsSection:CreateDropdown({
+				Name = "Rare from",
+				Note = "Eggs at this rarity and above count as rare",
+				Options = rareOptions,
+				Default = rareDefault,
+			})
+
+			local testSection = tab:CreateSection({ Name = "Test", Expanded = true })
+			webhookStatusText = testSection:CreateText({ Name = "Status", Text = "Idle" })
+			testSection:CreateButton({
+				Name = "Send test message",
+				Note = "Posts a sample embed to the URL above",
+				Icon = "send",
+				Callback = function()
+					if tostring(webhookUrl:Get() or "") == "" then
+						webhookSetStatus("Add a webhook URL first")
+						return
+					end
+					local ok, err = webhookSend("Linkhive test",
+						"If you can read this, the webhook is wired up correctly.",
+						webhookColour("rare"))
+					webhookSetStatus(ok and "Test message sent" or ("Test failed: " .. tostring(err)))
+				end,
+			})
+			testSection:CreateButton({
+				Name = "Clear status",
+				Note = "Reset the line above",
+				Callback = function() webhookSetStatus("Idle") end,
+			})
+		end,
+	}
+
+	local UPDATES_URL = tostring(lib.LH_UI_BASE or "") .. "Linkhive_Updates.luau"
+
+	--!mv:omit
+	local function parseUpdateFeed(text)
+		if type(text) ~= "string" or #text < 8 then return nil end
+		local ls = (type(lib.resolveLoadstring) == "function" and lib.resolveLoadstring()) or loadstring
+		if typeof(ls) == "function" then
+			local okChunk, chunk = pcall(ls, text)
+			if okChunk and typeof(chunk) == "function" then
+				local okRun, data = pcall(chunk)
+				if okRun and type(data) == "table" then return data end
+			end
+		end
+		local okJson, data = pcall(function() return HttpService:JSONDecode(text) end)
+		if okJson and type(data) == "table" then return data end
+		return nil
+	end
+
+	--!mv:omit
+	local function fetchUpdateFeed()
+		local remote
+		local ok, err = pcall(function() remote = game:HttpGet(UPDATES_URL) end)
+		if ok and type(remote) == "string" and #remote > 8 then
+			local data = parseUpdateFeed(remote)
+			if data then return data end
+		end
+		return nil, tostring(err or "Failed to load update feed from URL")
+	end
+
+	lib.pendingTabs[#lib.pendingTabs + 1] = {
+		name = "Updates",
+		build = function(tab)
+			local section = tab:CreateSection({ Name = "What's new", Expanded = true })
+			local versionText = section:CreateText({ Name = "Version", Text = "Checking for updates..." })
+			local changesText = section:CreateText({ Name = "Changes", Text = " " })
+
+			--!mv:omit
+			local function loadFeed()
+				local data, err = fetchUpdateFeed()
+				if not data then
+					versionText:Set("Update feed unavailable")
+					changesText:Set(tostring(err or "Try again in a moment."))
+					return
+				end
+
+				local version = tostring(data.Version or data.version or "unknown")
+				local released = data.Released or data.released or data.Date or data.date
+				versionText:Set(released and string.format("Version %s   -   %s", version, tostring(released)) or ("Version " .. version))
+
+				local changes = data.Changes or data.changes or {}
+				local lines = {}
+				if type(changes) == "table" then
+					for index, change in ipairs(changes) do
+						if type(change) == "table" then
+							local kind = change.Type or change.Kind or change.type or "Changed"
+							local body = change.Text or change.Change or change.text or change.Description or ""
+							lines[#lines + 1] = string.format("%d. [%s] %s", index, tostring(kind), tostring(body))
+						elseif type(change) == "string" then
+							lines[#lines + 1] = string.format("%d. %s", index, change)
+						end
+					end
+				end
+				changesText:Set(#lines > 0 and table.concat(lines, "\n") or "No changes listed for this build.")
+			end
+
+			section:CreateButton({
+				Name = "Check for updates",
+				Note = "Fetch the changelog again",
+				Icon = "refresh-cw",
+				Callback = function() loadFeed() end,
+			})
+
+			task.delay(0.6, function() pcall(loadFeed) end)
+		end,
+	}
+end
+end
+
+v:Finalize({ Window = linkhiveWindow, MainTab = defaultTab, ShowMainTab = true })
+
+task.defer(function()
+	for i = 1, 3 do
+		RunService.Heartbeat:Wait()
+	end
+
+	if type(saeApi.RestoreStealPanel) == "function" then
+		local ok, err = pcall(saeApi.RestoreStealPanel)
+		if not ok and fn then
+			pcall(fn, "[Linkhive] RestoreStealPanel error: " .. tostring(err))
+		end
+	end
+end)
+
