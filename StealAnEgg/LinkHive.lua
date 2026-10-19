@@ -22987,7 +22987,7 @@ do
 					end
 					function K.openShop(cancel) return K.goPrompt(function() return chain(workspace, "HalloweenDimension", "EggShop", "Plinth", "EggShopPrompt") end, "the event shop", true, nil, cancel) end
 					function K.openHalloweenEgg(cancel) return K.goPrompt(function() return chain(workspace, "HalloweenEggHolders", "PromptPoint", "HalloweenEggPrompt") end, "the Halloween egg", false, nil, cancel) end
-					function K.talkEcho(cancel) return K.goPrompt(function() return chain(workspace, "GhostDog", "RootPart", "PromptPoint", "ProximityPrompt") end, "Echo", false, nil, cancel) end
+					function K.talkEcho(cancel, maxDist) return K.goPrompt(function() return chain(workspace, "GhostDog", "RootPart", "PromptPoint", "ProximityPrompt") end, "Echo", false, maxDist, cancel) end
 					function K.talkStarHandler(cancel) return K.goPrompt(function() return chain(workspace, "World", "Build", "StarHandler", "RootPart", "InteractionPoint", "StarHandlerPrompt") end, "the Star Handler", false, nil, cancel) end
 					function K.goSpawn()
 						local pos = posOf(chain(workspace, "HalloweenDimension", "Spawns", "Spawn"))
@@ -24137,6 +24137,11 @@ do
 											end
 											did = true
 										end
+									end
+									if not did and active and string.find(objLow, "bring", 1, true) and os.clock() - lastTalk > 15 then
+										lastTalk = os.clock()
+										K.talkEcho(function() return not live() end, 4000)
+										did = true
 									end
 									if not did and active and objective and string.find(string.lower(objective), "follow", 1, true) then
 										local echo = chain(workspace, "GhostDog", "RootPart") or chain(workspace, "GhostDog")
