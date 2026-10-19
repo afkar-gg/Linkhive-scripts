@@ -23838,6 +23838,121 @@ do
 					end
 					K.echoArtifacts = echoArtifacts
 
+					local function chasing()
+						return lp:GetAttribute("GhostDogChase") ~= nil or workspace:FindFirstChild("GhostDogChaseScene") ~= nil
+					end
+
+					function K.dodgeChase(live)
+						local vim = game:GetService("VirtualInputManager")
+						local okData, data = pcall(function() return require(ReplicatedStorage.Data.GhostDogQuest) end)
+						local cfg = okData and type(data) == "table" and data.Chase
+						if not cfg then say("Echo: chase data is not readable, dodge it by hand (A / D)", true) return end
+						local held
+						local function hold(key)
+							if key == held then return end
+							if held then pcall(vim.SendKeyEvent, vim, false, held, false, game) end
+							held = key
+							if key then pcall(vim.SendKeyEvent, vim, true, key, false, game) end
+						end
+						local function along(p)
+							local th = math.atan2(p.Z - cfg.Center.Z, p.X - cfg.Center.X)
+							return ((th - cfg.StartAngle + math.pi) % (2 * math.pi) - math.pi) * cfg.Radius
+						end
+						local function lateral(p, d) return data.ChaseFrame(0, d):PointToObjectSpace(p).X end
+						say("Echo: chase started, dodging the sea mines")
+						local ok, err = pcall(function()
+							local mines, scanAt, gone = {}, 0, 0
+							local px, pt, vel, aim = nil, os.clock(), 0, 0
+							while live() do
+								local scene = workspace:FindFirstChild("GhostDogChaseScene")
+								local r = root()
+								if not scene and lp:GetAttribute("GhostDogChase") == nil then
+									gone += 1
+									if gone > 40 then break end
+								else
+									gone = 0
+								end
+								if scene and r then
+									local now = os.clock()
+									if now - scanAt > 0.15 then
+										scanAt, mines = now, {}
+										for _, m in ipairs(scene:GetDescendants()) do
+											if m.Name == "SeaMine" and m:IsA("Model") then mines[#mines + 1] = m end
+										end
+									end
+									local dp = along(r.Position)
+									local x = lateral(r.Position, dp)
+									local dt = now - pt
+									if px and dt > 0 then vel += ((x - px) / dt - vel) * math.min(dt * 20, 1) end
+									px, pt = x, now
+									local threats = {}
+									for _, m in ipairs(mines) do
+										if m.Parent then
+											local p = m:GetPivot().Position
+											local dm = along(p)
+											local gap = dm - dp
+											if gap > -3 and gap < 40 then threats[#threats + 1] = lateral(p, dm) end
+										end
+									end
+									local function clearance(c)
+										local best = 9
+										for _, t in ipairs(threats) do best = math.min(best, math.abs(t - c)) end
+										return best
+									end
+									if clearance(aim) < 6.5 then
+										local pick, top
+										for c = -11, 11 do
+											local cl = clearance(c)
+											local score = (cl >= 6.5 and 100 or cl) - math.abs(c - x) * 0.05
+											if not top or score > top then pick, top = c, score end
+										end
+										aim = pick
+									end
+									local rest = x + vel / 16
+									hold(rest < aim - 1 and Enum.KeyCode.D or rest > aim + 1 and Enum.KeyCode.A or nil)
+								end
+								RunService.Heartbeat:Wait()
+							end
+						end)
+						hold(nil)
+						if not ok then say("Echo: chase steering failed - " .. tostring(err), true) end
+					end
+
+					function K.castAtSpot(live, shift)
+						local UIS = game:GetService("UserInputService")
+						local okMods, Fishing, Flags = pcall(function()
+							return require(ReplicatedStorage.Shared.Util.Fishing), require(ReplicatedStorage.Shared.Flags.FishingFlags)
+						end)
+						local r, cam = root(), workspace.CurrentCamera
+						local target = okMods and Fishing.QuestPoint("CastTarget")
+						local rod = okMods and Fishing.EquippedRod(lp.Character)
+						if not (target and r and cam and rod) then return false end
+						local flat = Vector3.new(target.X - r.Position.X, 0, target.Z - r.Position.Z).Magnitude
+						local minD, maxD = Flags.MinCastDistance:Get(), Flags.MaxCastDistance:Get()
+						local want = flat + (shift or 0)
+						if want > maxD + 10 then say("Echo: too far from the water to cast (" .. math.floor(flat) .. " studs)") return false end
+						local charge = math.clamp((want - minD) / math.max(maxD - minD, 1), 0, 1)
+						local holdFor = Flags.ChargeSeconds:Get() * charge ^ (1 / 1.4)
+						local mouse = UIS:GetMouseLocation()
+						local dcam = cam.CFrame:VectorToObjectSpace(cam:ViewportPointToRay(mouse.X, mouse.Y).Direction)
+						local eye = r.Position + Vector3.new(0, 7, 0)
+						local rot = CFrame.lookAt(Vector3.zero, (target - eye).Unit) * CFrame.lookAt(Vector3.zero, dcam):Inverse()
+						local savedType = cam.CameraType
+						r.CFrame = CFrame.lookAt(r.Position, Vector3.new(target.X, r.Position.Y, target.Z))
+						cam.CameraType = Enum.CameraType.Scriptable
+						RunService:BindToRenderStep("LHEchoCast", Enum.RenderPriority.Camera.Value + 2, function()
+							cam.CFrame = CFrame.new(eye) * rot
+						end)
+						say(string.format("Echo: casting at the ripples (%.0f studs, hold %.2fs)", want, holdFor))
+						pcall(rod.Activate, rod)
+						realTask.wait(holdFor)
+						pcall(rod.Deactivate, rod)
+						realTask.wait(0.4)
+						RunService:UnbindFromRenderStep("LHEchoCast")
+						cam.CameraType = savedType
+						return true
+					end
+
 					function K.setEcho(on)
 						gen.echo += 1
 						if on ~= true then return end
@@ -23867,11 +23982,13 @@ do
 								if okE and type(en) == "boolean" then return en end
 								return true
 							end
-							local lastEnter, lastCastTip, lastRod = -100, -100, -100
+							local lastEnter, lastCastTip, lastRod, castTry = -100, -100, -100, 0
 							while live() do
 								task.wait(0.6)
 								if K.Fleeing then
 									task.wait(1)
+								elseif chasing() then
+									K.dodgeChase(live)
 								elseif K.inFishScene() then
 									say("Echo: chase in progress, hands off")
 									task.wait(1)
@@ -24006,11 +24123,16 @@ do
 													say("Echo: no fishing rod in the backpack - asking the Ghost Fisherman")
 													K.goPrompt(function() return chain(workspace, "GhostFisherman", "HumanoidRootPart", "PromptPoint", "ProximityPrompt") end, "the Ghost Fisherman", false, 900, live)
 												end
-												if os.clock() - lastCastTip > 60 then
+												sleepFor(0.5, live)
+												local casts = { 0, 3, -3, 6, -6 }
+												castTry += 1
+												if K.castAtSpot(live, casts[(castTry - 1) % #casts + 1]) then
+													local t0 = os.clock()
+													while live() and not chasing() and os.clock() - t0 < 30 do task.wait(0.2) end
+													if chasing() then K.dodgeChase(live) end
+												elseif os.clock() - lastCastTip > 60 then
 													lastCastTip = os.clock()
-													say("Echo: at FISH HERE - cast by hand now: hold the mouse on the glowing ripples, release when the bar is full", true)
-												else
-													say("Echo: at FISH HERE - cast by hand (hold, release when the bar is full)")
+													say("Echo: cannot cast here - is the Haunted Rod equipped and the ripples in range?", true)
 												end
 											end
 											did = true
