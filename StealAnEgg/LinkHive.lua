@@ -255,9 +255,7 @@ do
 			src = src:gsub("local%s+h%s*=%s*aa:Create%(e,%s*d,%s*f%)%s*h:Play%(%)%s*return%s+h", "local ok,h=pcall(aa.Create,aa,e,d,f) if ok and h then pcall(h.Play,h) return h end return nil")
 			src = src:gsub('local Q=c%("ImageLabel",{Position=UDim2.fromOffset%(22,27%),Size=UDim2.fromOffset%(30,28%),BackgroundTransparency=1,Image="",ImageColor3=a.Accent', 'local Q=c("ImageLabel",{Position=UDim2.fromOffset(22,27),Size=UDim2.fromOffset(30,28),BackgroundTransparency=1,Image="",ImageColor3=Color3.fromRGB(255,255,255)')
 			src = src:gsub('local n=c%("ImageLabel",{AnchorPoint=Vector2.new%(%.5,%.5%),Position=UDim2.fromScale%(%.5,%.5%),Size=UDim2.fromScale%(%.5,%.5%),Rotation=-14,BackgroundTransparency=1,ImageColor3=a.Accent', 'local n=c("ImageLabel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(.5,.5),Rotation=-14,BackgroundTransparency=1,ImageColor3=Color3.fromRGB(255,255,255)')
-			local ok, res = MV_OMIT(function()
-				return pcall(function() return ls(src)() end)
-			end)()
+			local ok, res = pcall(function() return ls(src)() end)
 			if ok and type(res) == "table" then Airflow = res end
 		end
 		if not Airflow then
@@ -497,7 +495,6 @@ do
 		return nil
 	end)
 
-	--!mv:omit
 	function Section:CreateToggle(cfg)
 		local key = pathKey(self, cfg.Name)
 		local value = cfg.Default == true
@@ -572,7 +569,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateButton(cfg)
 		local h = {Name = cfg.Name, Kind = "Button"}
 		queueAf(self, function()
@@ -650,7 +646,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateText(cfg)
 		local text = tostring(cfg.Text or "")
 		local h = {Name = cfg.Name, Kind = "Text"}
@@ -667,7 +662,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateLabel(cfg)
 		if cfg.Update == nil then
 			return self:CreateText({Name = cfg.Name, Text = cfg.Text})
@@ -689,7 +683,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateSlider(cfg)
 		local key = pathKey(self, cfg.Name)
 		local minV, maxV = tonumber(cfg.Min) or 0, tonumber(cfg.Max) or 100
@@ -739,7 +732,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateDropdown(cfg)
 		local key = pathKey(self, cfg.Name)
 		local options = cfg.Options or {}
@@ -790,7 +782,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateMultiDropdown(cfg)
 		local key = pathKey(self, cfg.Name)
 		local options = cfg.Options or {}
@@ -808,9 +799,7 @@ do
 		end
 		local subs = newSignalList()
 		local h = {Name = cfg.Name, Kind = "MultiDropdown"}
-		--!mv:omit
 		local function copy() local c = {}; for k in pairs(selected) do c[k] = true end; return c end
-		--!mv:omit
 		local function asList(t) local l = {}; for k in pairs(t or {}) do l[#l + 1] = k end; return l end
 
 		queueAf(self, function()
@@ -854,7 +843,6 @@ do
 		return h
 	end
 
-	--!mv:omit
 	function Section:CreateInput(cfg)
 		local key = pathKey(self, cfg.Name)
 		local value = cfg.Default and tostring(cfg.Default) or ""
@@ -893,7 +881,6 @@ do
 		if FORCE_SECTIONS_OPEN then return true end
 		return cfg.Expanded ~= false
 	end
-	--!mv:omit
 	function Section:_afSetOpen(open)
 		self._afOpen = open ~= false
 		for _, el in ipairs(self._afElements or {}) do
@@ -904,7 +891,6 @@ do
 			pcall(function() self._afHeading:Set(mark .. tostring(self.name)) end)
 		end
 	end
-	--!mv:omit
 	function Section:_afBuild(onStep)
 		if self._afBuilt then return end
 		self._afBuilt = true
@@ -930,7 +916,6 @@ do
 	end
 	local Tab = {}
 	Tab.__index = Tab
-	--!mv:omit
 	function Tab:CreateSection(cfg)
 		local target = self
 		local sec = setmetatable({
@@ -991,19 +976,16 @@ do
 		if afWin then
 			pcall(function()
 				local ICON_WHITE = Color3.fromRGB(255, 255, 255)
-				--!mv:omit
 				local function isLinkhiveIcon(inst)
 					return inst:IsA("ImageLabel")
 						and type(inst.Image) == "string"
 						and inst.Image:find(AIRFLOW_ICON_ID, 1, true) ~= nil
 				end
-				--!mv:omit
 				local function untint(inst)
 					if isLinkhiveIcon(inst) and inst.ImageColor3 ~= ICON_WHITE then
 						inst.ImageColor3 = ICON_WHITE
 					end
 				end
-				--!mv:omit
 				local function watch(inst)
 					if not isLinkhiveIcon(inst) then return end
 					pcall(function() inst:SetAttribute("AirflowNoTheme", true) end)
@@ -1012,7 +994,6 @@ do
 						inst:GetPropertyChangedSignal("ImageColor3"):Connect(function() untint(inst) end)
 					end)
 				end
-				--!mv:omit
 				local function sweep()
 					if afWin._logo then watch(afWin._logo) end
 					local winGui = afWin.Gui or guiParent():FindFirstChild(HUB_NAME)
@@ -1208,11 +1189,8 @@ do
 
 	local Win = {}
 	Win.__index = Win
-	--!mv:omit
 	function Win:GetDefaultTab() return self.defaultTab end
-	--!mv:omit
 	function Win:CreateTab(cfg) return self.main:AddTab(cfg.Name) end
-	--!mv:omit
 	function Win:CreateState(cfg)
 		local key = "State>" .. tostring(cfg.Name)
 		local value = cfg.Default == true
@@ -1229,12 +1207,9 @@ do
 		lib.states[cfg.Name] = st
 		return st
 	end
-	--!mv:omit
 	function Win:GetState(name) return lib.states[name] end
-	--!mv:omit
 	function Win:CreateExclusiveGroup(cfg) return {members = {}, max = cfg.MaxActive or 1, Name = cfg.Name} end
 
-	--!mv:omit
 	function lib:CreateWindow(cfg)
 		local main = makeMainWindow({name = "main", w = 640, h = 480})
 		lib.mainWindow = main
@@ -1340,7 +1315,6 @@ do
 		end)
 	end
 
-	--!mv:omit
 	function lib:Finalize(cfg)
 		local main = lib.mainWindow
 		buildConfigTab()
@@ -1501,7 +1475,7 @@ do
 		localPlayer = Players.LocalPlayer
 		networking = (function()
 			local real = ReplicatedStorage:WaitForChild("Packages"):WaitForChild("Networking")
-			--!mv:omit
+			--!mv:vm skid
 			local function find(name)
 				local r = real:FindFirstChild(name)
 				if r then return r end
@@ -1640,7 +1614,6 @@ do
 				local minExponent = 3
 				local maxExponent = 12
 
-				--!mv:omit
 				local function roundSig(roundValue)
 					if roundValue <= 0 then
 						return 0
@@ -1649,7 +1622,6 @@ do
 					return math.floor(roundValue / roundUnit + 0.5) * roundUnit
 				end
 
-				--!mv:omit
 				local function sliderToValue(sliderPosA)
 					local clampedPos = math.clamp(tonumber(sliderPosA) or 0, 0, 1000)
 					if clampedPos <= 0 then
@@ -1658,7 +1630,6 @@ do
 					return roundSig(10 ^ (minExponent + (maxExponent - minExponent) * clampedPos / n))
 				end
 
-				--!mv:omit
 				local function valueToSlider(sliderRawValue)
 					local sliderNum = tonumber(sliderRawValue) or 0
 					if sliderNum <= 0 then
@@ -1668,7 +1639,6 @@ do
 					return math.clamp(math.floor((math.log10(sliderNum) - minExponent) / exponentRange * n * 100 + 0.5) / 100, 0, 1000)
 				end
 
-				--!mv:omit
 				local function formatNumber(formatValue)
 					local str = string.format(formatValue >= 100 and "%.0f" or (formatValue >= 10 and "%.1f" or "%.2f"), formatValue)
 
@@ -1679,7 +1649,6 @@ do
 					return str
 				end
 
-				--!mv:omit
 				local function formatRate(rateSliderPos)
 					local rateRawValue = sliderToValue(rateSliderPos)
 					if rateRawValue <= 0 then
@@ -1696,7 +1665,6 @@ do
 					return formatNumber(rateRawValue / 1e9) .. " B/s"
 				end
 
-				--!mv:omit
 				local function formatShort(shortSliderPos)
 					local shortRawValue = sliderToValue(shortSliderPos)
 					if shortRawValue <= 0 then
@@ -1711,7 +1679,6 @@ do
 
 				local suffixMultipliers = { k = 1000, m = 1000000, b = 1e9, t = 1e12 }
 
-				--!mv:omit
 				local function parseValue(parseText)
 					local parseNormalized = string.gsub(string.lower((string.gsub(tostring(parseText or ""), "[%s,/]", ""))), "s$", "")
 					if parseNormalized == "" or parseNormalized == "off" then
@@ -1787,7 +1754,6 @@ do
 				end
 				local flag = false
 
-				--!mv:omit
 				local function fixText(textLabel)
 					if flag then
 						return
@@ -1800,7 +1766,6 @@ do
 					end
 				end
 
-				--!mv:omit
 				local function handleDescendant(descendant)
 					if not descendant:IsA("TextLabel") or descendant.Name ~= "Value" then
 						return
@@ -7322,7 +7287,6 @@ do
 
 					if lo and bestD < 60 then
 						local spot, size = (lo + hi) / 2, hi - lo
-						--!mv:omit
 						local function inBiome()
 							local r = saeApi.Root()
 							return r ~= nil and r.Position.Y > 5000
@@ -7337,7 +7301,6 @@ do
 								stableRot = CFrame.lookAt(Vector3.zero, Vector3.new(look.X, 0, look.Z)).Rotation
 							end
 						end)
-						--!mv:omit
 						local function placeAt(p)
 							local r = saeApi.Root()
 							if r then
@@ -7348,7 +7311,6 @@ do
 								end)
 							end
 						end
-						--!mv:omit
 						local function jumpNow()
 							local character = localPlayer.Character
 							local hum = character and character:FindFirstChildOfClass("Humanoid")
@@ -7359,7 +7321,6 @@ do
 								end)
 							end
 						end
-						--!mv:omit
 						local function unfreeze()
 							if saeApi.SemiFrozen then
 								saeApi.SemiFrozen = false
@@ -7392,7 +7353,6 @@ do
 							end
 							local good = { "exit", "leave", "return", "back", "home", "portal", "gate", "door", "out", "teleport", "warp", "spawn", "lobby", "world", "main" }
 							local bad = { "fusion", "shrine", "pad", "place", "sell", "buy", "shop", "lion", "whale" }
-							--!mv:omit
 							local function score(inst, extra)
 								local text = string.lower(inst.Name .. " " .. (inst.Parent and inst.Parent.Name or "") .. " " .. (extra or ""))
 								for _, w in ipairs(bad) do
@@ -7462,7 +7422,6 @@ do
 									end
 								end
 							end)
-							--!mv:omit
 							local function posOf(c)
 								if c:IsA("ProximityPrompt") then
 									local part = c.Parent
@@ -7566,7 +7525,6 @@ do
 							end)
 							return ok and typeof(cf) == "CFrame" and cf.Position or position
 						end
-						--!mv:omit
 						local function holdPause(t)
 							local w = 0
 							while w < t and not shouldCancelSteal(runToPlayer) do
@@ -7574,7 +7532,6 @@ do
 							end
 						end
 						local groundSkip, groundSkipAt = nil, 0
-						--!mv:omit
 						local function groundAt(pos, from)
 							local found = nil
 							pcall(function()
@@ -7617,7 +7574,6 @@ do
 							end)
 							return found
 						end
-						--!mv:omit
 						local function recoverBody()
 							local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
 							if hum then
@@ -7633,7 +7589,6 @@ do
 								end)
 							end
 						end
-						--!mv:omit
 						local function standHeight()
 							local h = 3
 							pcall(function()
@@ -7663,7 +7618,6 @@ do
 								approachDir = flat.Unit
 							end
 						end)
-						--!mv:omit
 						local function landFor(egg)
 							local dir = approachDir or Vector3.new(-1, 0, 0)
 							local stand = 2.5
@@ -7683,7 +7637,6 @@ do
 							end
 							return base
 						end
-						--!mv:omit
 						local function settle(land)
 							local r = saeApi.Root()
 							if not r then
@@ -7708,10 +7661,8 @@ do
 							end)
 							return land
 						end
-						--!mv:omit
 						local function holdOnEgg()
 							str2 = "Semi TP: clown going to the egg"
-							--!mv:omit
 							local function carried()
 								return saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(runToEgg.Uid)
 							end
@@ -7850,7 +7801,6 @@ do
 								local params = RaycastParams.new()
 								params.FilterType = Enum.RaycastFilterType.Exclude
 								params.FilterDescendantsInstances = { character }
-								--!mv:omit
 								local function solidAt(x, fallbackY)
 									local y = nil
 									pcall(function()
@@ -7931,7 +7881,6 @@ do
 							end
 						end)
 
-						--!mv:omit
 						local function enterBiome()
 							local entered = inBiome()
 							local since = os.clock()
@@ -7958,7 +7907,6 @@ do
 							return entered
 						end
 
-						--!mv:omit
 						local function walkOut()
 							str2 = "Semi TP: clown waiting for the return"
 							local t0 = os.clock()
@@ -7975,7 +7923,6 @@ do
 							end
 							str2 = "Semi TP: clown going back"
 							local arrival = saeApi.Root() and saeApi.Root().Position or nil
-							--!mv:omit
 							local function goBack(dir)
 								local r = saeApi.Root()
 								if not r or not arrival then
@@ -8762,7 +8709,6 @@ do
 						local hopStops = 0
 						local hopRetries = 0
 						local lastImpulse = saeApi.Analyzer.ImpulseAt
-						--!mv:omit
 						local function eggAtNest()
 							local record = findEggRecord()
 							return record ~= nil and record.State == "Slot"
@@ -8849,7 +8795,6 @@ do
 								str2 = string.format("Delivery step %d/%d", hopStops, hopStopsWanted + 1)
 								pcall(saeApi.Analyzer.Event, "step", string.format("%d/%d at x=%.0f", hopStops, hopStopsWanted + 1, x2))
 
-								--!mv:omit
 								local function tripStop()
 									saeApi.Trip = { Phase = "Stop", Progress = (hopStartX - x2) / math.max(hopStartX - vector.X, 1), Stop = hopStops, Stops = hopStopsWanted + 1, At = os.clock() }
 								end
@@ -9874,7 +9819,6 @@ local function dangers()
 	end
 	dangerAt = os.clock()
 	local list = {}
-	--!mv:omit
 	local function add(inst)
 		local ok, cf, size = pcall(boundsOf, inst)
 		if ok and cf and size then
@@ -22417,7 +22361,6 @@ do
 						if (g:IsA("TextLabel") or g:IsA("TextButton")) and (g.TextTransparency or 0) >= 0.99 then return false end
 						return true
 					end
-					--!mv:omit
 					local function posOf(inst)
 						if not inst then return nil end
 						if inst:IsA("BasePart") then return inst.Position end
@@ -22572,7 +22515,6 @@ do
 					end
 					--!mv:omit
 					local function crossPortal(part, wantIn, cancel)
-						--!mv:omit
 						local function live() return K.alive and not (cancel and cancel()) end
 						local r = root()
 						if not r or not part then return false end
@@ -22667,7 +22609,6 @@ do
 						end
 						return out
 					end
-					--!mv:omit
 					local function nearest(list)
 						local r = root()
 						if not r then return nil end
@@ -23103,7 +23044,6 @@ do
 										say("Hunting " .. m.name)
 										growHitbox(m.root)
 										growHitbox(bat:FindFirstChild("Handle"))
-										--!mv:omit
 										local function alive() return g == gen.kill and inDim() and m.root.Parent ~= nil and not K.Fleeing end
 										flyPath(m.root.Position + Vector3.new(0, S.HuntHeight or 6, 0), (S.Standoff or 6) + 2, alive)
 										local r0 = root()
@@ -23142,7 +23082,6 @@ do
 						if on ~= true then return end
 						local g = gen.steal
 						task.spawn(function()
-							--!mv:omit
 							local function cancel() return g ~= gen.steal or not K.alive end
 							while K.alive and g == gen.steal do
 								task.wait(0.1 + math.random() * 0.1)
@@ -23333,7 +23272,6 @@ do
 					--!mv:omit
 					local function huntGhost(tool, cancel)
 						local cam = workspace.CurrentCamera
-						--!mv:omit
 						local function nearest()
 							local gh, r = K.Ghosts, root()
 							if not (gh and r and os.clock() - gh.at < 3) then return nil end
@@ -23378,7 +23316,6 @@ do
 							local arrived
 							while K.alive and g == gen.boardP do
 								task.wait(1.5 + math.random())
-								--!mv:omit
 								local function cancel() return not (K.alive and g == gen.boardP) end
 								local ret = trainReturnPrompt()
 								local r = root()
@@ -23399,13 +23336,11 @@ do
 						end)
 						task.spawn(function()
 							local lastVac, lastSay = -100, {}
-							--!mv:omit
 							local function tip(key, text)
 								if os.clock() - (lastSay[key] or -100) > 25 then lastSay[key] = os.clock() say(text) end
 							end
 							while K.alive and g == gen.boardP do
 								task.wait(0.4 + math.random() * 0.3)
-								--!mv:omit
 								local function cancel() return not (K.alive and g == gen.boardP) end
 								if K.inTown() and not K.onTrain() and not K.Fleeing then
 									local tool = vacuumTool()
@@ -23434,7 +23369,6 @@ do
 							local lastTry, lastSay = -100, -100
 							while K.alive and g == gen.boardP do
 								task.wait(1 + math.random() * 0.5)
-								--!mv:omit
 								local function cancel() return not (K.alive and g == gen.boardP) end
 								local pr = boardingPrompt()
 								local riding = shownDeep(chain(PG, "TrainEventJourney", "Frame"))
@@ -23616,7 +23550,6 @@ do
 						task.spawn(function()
 							local collected = 0
 							local tried, scanAt, found, lastWait = {}, -10, {}, os.clock()
-							--!mv:omit
 							local function pumpkinPrompt()
 								if os.clock() - scanAt >= 4 then
 									scanAt, found = os.clock(), {}
@@ -23732,7 +23665,6 @@ do
 						task.spawn(function()
 							while K.alive and g == gen.openEgg do
 								if not inDim() and not K.Fleeing and not carrying() then
-									--!mv:omit
 									local function stopped() return not (K.alive and g == gen.openEgg) end
 									K.act(stopped, function() K.openHalloweenEgg(stopped) end)
 								end
@@ -23770,7 +23702,6 @@ do
 						end
 						local g = gen.pilot
 						task.spawn(function()
-							--!mv:omit
 							local function live() return K.alive and g == gen.pilot end
 							while live() do
 								local d0 = K.Delivered
@@ -23841,17 +23772,14 @@ do
 						if on ~= true then return end
 						local g = gen.echo
 						task.spawn(function()
-							--!mv:omit
 							local function live() return K.alive and g == gen.echo end
 							local arts = echoArtifacts()
 							local tries, lastTalk, cache, lastWhere = {}, -100, {}, -100
-							--!mv:omit
 							local function slotDone(i)
 								local slot = chain(PG, "GhostDogQuestUI", "Memories", "Slots", "Slot" .. i)
 								if not slot then return false end
 								return shownDeep(slot:FindFirstChild("Check")) and not shownDeep(slot:FindFirstChild("Unknown"))
 							end
-							--!mv:omit
 							local function lookup(a)
 								local c = cache[a.id]
 								if c and c.inst and c.inst.Parent then return c.inst end
@@ -23861,7 +23789,6 @@ do
 								c.inst = workspace:FindFirstChild(a.marker, true) or (a.model ~= "" and workspace:FindFirstChild(a.model, true)) or nil
 								return c.inst
 							end
-							--!mv:omit
 							local function questOffered()
 								local q = chain(workspace, "GhostDog", "QuestMarker")
 								if not q then return nil end
@@ -24051,7 +23978,6 @@ do
 
 					function K.scanQuest()
 						local out = {}
-						--!mv:omit
 						local function add(s) out[#out + 1] = s end
 						local r = root()
 						add(string.format("inDim=%s pos=%s", tostring(inDim()), r and string.format("%.0f,%.0f,%.0f", r.Position.X, r.Position.Y, r.Position.Z) or "?"))
@@ -24143,7 +24069,6 @@ do
 
 					K.escapeOn, K.alertsOn, K.espOn = false, true, false
 					local marks = {}
-					--!mv:omit
 					local function mark(inst, color)
 						if not inst or marks[inst] then return end
 						local h = Instance.new("Highlight")
@@ -24153,7 +24078,6 @@ do
 						h.Parent = inst
 						marks[inst] = h
 					end
-					--!mv:omit
 					local function clearMarks()
 						for inst, h in pairs(marks) do pcall(h.Destroy, h); marks[inst] = nil end
 					end
@@ -24161,7 +24085,6 @@ do
 					K.Chased = false
 					task.spawn(function()
 						local seen = {}
-						--!mv:omit
 						local function edge(key, cond, text)
 							if cond and not seen[key] then
 								seen[key] = true
@@ -24288,21 +24211,21 @@ do
 				local K = HalloweenCore({
 					networking = networking,
 					ncc = LinkhiveAD and LinkhiveAD.ncc,
-					walkSpeed = MV_OMIT(function() return saeApi.WalkSpeed() end),
-					carrying = MV_OMIT(function() return saeApi.Steal ~= nil and saeApi.Steal.Carrying == true end),
-					deliver = MV_OMIT(function(cancel)
+					walkSpeed = function() return saeApi.WalkSpeed() end,
+					carrying = function() return saeApi.Steal ~= nil and saeApi.Steal.Carrying == true end,
+					deliver = function(cancel)
 						local uid = saeApi.Steal.CarryUid
 						local engine = saeApi.InstantEngine
 						if type(uid) == "string" and engine and type(engine.deliver) == "function" and not saeApi.AntiGuard.Enabled then
 							return engine.deliver(uid, cancel)
 						end
 						return false
-					end),
-					swapped = MV_OMIT(function() return saeApi.Swapped() end),
-					banner = MV_OMIT(function(t) LinkhiveLib.Banner(t, 4) end),
-					notify = MV_OMIT(function(title, t) LinkhiveLib.Banner(title .. ": " .. t, 6) end),
-					copy = MV_OMIT(function(t) local fn = setclipboard or toclipboard if fn then fn(t) return true end return false end),
-					onCleanup = MV_OMIT(function(fn) addCleanup(fn) end),
+					end,
+					swapped = function() return saeApi.Swapped() end,
+					banner = function(t) LinkhiveLib.Banner(t, 4) end,
+					notify = function(title, t) LinkhiveLib.Banner(title .. ": " .. t, 6) end,
+					copy = function(t) local fn = setclipboard or toclipboard if fn then fn(t) return true end return false end,
+					onCleanup = function(fn) addCleanup(fn) end,
 					data = { EggState = tbl.EggState, Assets = tbl.Assets, Mutations = tbl.Mutations },
 				})
 				local S = K.S
@@ -24667,7 +24590,6 @@ do
 						joinRun = true
 						local joinDest = joinTarget.Position + Vector3.new(0, 3, 0)
 						task.spawn(function()
-							--!mv:omit
 							local function joinCancelled()
 								return not autoJoin or rallyGen ~= joinGen or saeApi.Movement.Owner ~= "rally" or raceJoined() or not raceLive()
 							end
@@ -24715,7 +24637,6 @@ do
 				rallyRun = true
 
 				task.spawn(function()
-					--!mv:omit
 					local function isCancelled()
 						return not autoRally or rallyGen ~= curGen or saeApi.Movement.Owner ~= "rally" or not raceLive()
 					end
