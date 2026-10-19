@@ -2136,7 +2136,8 @@ do
 				end)
 			end)
 
-			local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
+			--!mv:vm skid
+			local function healBeat()
 				local now = os.clock()
 				if healState.Paused or now - lastTickTime < n then
 					return
@@ -2152,7 +2153,8 @@ do
 					disableDeathStates(localHumanoid)
 					healHumanoid(localHumanoid)
 				end
-			end))
+			end
+			local connection2 = RunService.Heartbeat:Connect(healBeat)
 
 			task.defer(function()
 				attachHumanoid(getLocalHumanoid())
@@ -2690,7 +2692,8 @@ do
 				shieldTick()
 				n = 0
 
-				connection = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
+				--!mv:vm skid
+				local function shieldBeat(deltaTime)
 					n += deltaTime
 					local character = localPlayer.Character
 					local flag = shieldMethod == shieldMethods[1]
@@ -2703,7 +2706,8 @@ do
 						n = 0
 						shieldTick()
 					end
-				end))
+				end
+				connection = RunService.Heartbeat:Connect(shieldBeat)
 
 				connection2 = localPlayer.CharacterAdded:Connect(function(character)
 					disconnectSwapLinks()
@@ -4046,9 +4050,38 @@ do
 		})
 
 		saeApi.GoMethod = {
-			Names = { "Run", "Fly", "Semi TP" },
+			Names = { "Run", "Fly", "Semi TP", "Smart Semi TP" },
 			Current = function()
 				return saeApi.SafeCarry.GoMethod or "Semi TP"
+			end,
+			Active = function()
+				return saeApi.GoEffective or saeApi.SafeCarry.GoMethod or "Semi TP"
+			end,
+			Pick = function(eggEntry)
+				local sc = saeApi.SafeCarry
+				local method = sc.GoMethod or "Semi TP"
+				saeApi.GoEffective = nil
+
+				if method ~= "Smart Semi TP" then
+					return method
+				end
+				local picked = "Run"
+				local target = type(eggEntry) == "table" and typeof(eggEntry.CFrame) == "CFrame" and eggEntry.CFrame.Position or nil
+				local startRoot = saeApi.Root()
+				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+				local lanes = world and world:FindFirstChild("Build")
+				lanes = lanes and lanes:FindFirstChild("FuseBiomeLanePortals")
+
+				if target and startRoot and lanes then
+					local viaPortal = Vector3.new(target.X - 5572.6, 0, target.Z + 435.7).Magnitude
+					local onFoot = Vector3.new(target.X - startRoot.Position.X, 0, target.Z - startRoot.Position.Z).Magnitude
+
+					if viaPortal + 400 < onFoot then
+						picked = "Semi TP"
+					end
+				end
+				saeApi.GoEffective = picked
+				return picked
 			end,
 			Apply = function(name)
 				local sc = saeApi.SafeCarry
@@ -4057,14 +4090,15 @@ do
 					name = "Semi TP"
 				end
 				sc.GoMethod = name
-				sc.RunHeight = (name == "Fly" or name == "Semi TP") and 50 or 0
+				saeApi.GoEffective = nil
+				sc.RunHeight = (name == "Fly" or name == "Semi TP" or name == "Smart Semi TP") and 50 or 0
 				local handle = sc.GoHandle
 
 				if handle and type(handle.Set) == "function" then
 					pcall(handle.Set, handle, name, false)
 				end
 
-				if name == "Semi TP" and sc.InstantSteal and saeApi.Method then
+				if (name == "Semi TP" or name == "Smart Semi TP") and sc.InstantSteal and saeApi.Method then
 					saeApi.Method.Apply("Instant TP")
 				end
 			end,
@@ -4102,7 +4136,7 @@ do
 					name = "Normal"
 				end
 
-				if name == "Instant Steal" and sc.GoMethod == "Semi TP" then
+				if name == "Instant Steal" and (sc.GoMethod == "Semi TP" or sc.GoMethod == "Smart Semi TP") then
 					name = "Instant TP"
 				end
 
@@ -4196,7 +4230,7 @@ do
 
 		saeApi.SafeCarry.GoHandle = autoStealSection:CreateDropdown({
 			Name = "Go Method",
-			Note = "How you reach the egg: Run (on the ground), Fly (above the ground) or Semi TP (the yslem clown goes through the Light Dark portal while you stay frozen; with Instant Steal as Delivery Method the Instant Steal way is used)",
+			Note = "How you reach the egg: Run (on the ground), Fly (above the ground), Semi TP (the yslem clown goes through the Light Dark portal while you stay frozen; with Instant Steal as Delivery Method the Instant Steal way is used) or Smart Semi TP (only takes the Light Dark portal when the egg is much closer to it than to you, otherwise runs)",
 			Options = saeApi.GoMethod.Names,
 			Default = "Semi TP",
 			Callback = function(goMethodName)
@@ -4891,6 +4925,10 @@ do
 		local shouldCancelSteal
 
 		shouldCancelSteal = function(cancelUid)
+			local external = saeApi.ExternalCancel
+			if external and cancelUid == external.Token then
+				return external.Cancel() == true
+			end
 			return cancelUid ~= stealGeneration or not saeApi.Toggle(stealToggleRef, false)
 		end
 
@@ -5394,7 +5432,8 @@ do
 				end
 				moveState = {}
 
-				connection = RunService.Heartbeat:Connect(MV_OMIT(function()
+				--!mv:vm skid
+				local function teleportBeat()
 					if not teleportTarget or alwaysTrue() or isRagdolled2() or saeApi.AntiGuard.Busy then
 						return
 					end
@@ -5404,9 +5443,11 @@ do
 					end
 
 					pcall(applyTeleportPose, teleportRoot, teleportTarget)
-				end))
+				end
+				connection = RunService.Heartbeat:Connect(teleportBeat)
 
-				connection2 = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
+				--!mv:vm skid
+				local function teleportPresim(deltaTime)
 					if not teleportTarget or not alwaysTrue() or isRagdolled2() or saeApi.AntiGuard.Busy then
 						return
 					end
@@ -5415,7 +5456,8 @@ do
 					if teleportRoot2 then
 						applyMove(teleportRoot2, teleportTarget, 400, deltaTime, moveState)
 					end
-				end))
+				end
+				connection2 = RunService.PreSimulation:Connect(teleportPresim)
 			end
 		end
 
@@ -5834,7 +5876,8 @@ do
 					stepRoot.AssemblyAngularVelocity = Vector3.zero
 				end
 
-				local connection = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
+				--!mv:vm skid
+				local function stepBeat(deltaTime)
 					if flag3 ~= nil or allowMove() or saeApi.AntiGuard.Busy then
 						return
 					end
@@ -5874,9 +5917,11 @@ do
 					if flag4 then
 						flag3 = true
 					end
-				end))
+				end
+				local connection = RunService.Heartbeat:Connect(stepBeat)
 
-				local connection2 = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
+				--!mv:vm skid
+				local function stepPresim(deltaTime)
 					if flag3 ~= nil or not allowMove() or saeApi.AntiGuard.Busy then
 						return
 					end
@@ -5905,7 +5950,8 @@ do
 
 					position2 = presimRoot.Position
 					position = presimRoot.Position
-				end))
+				end
+				local connection2 = RunService.PreSimulation:Connect(stepPresim)
 
 				while flag3 == nil do
 					RunService.Heartbeat:Wait()
@@ -6466,7 +6512,8 @@ do
 						targetPosition = nil
 						vector = Vector3.zero
 
-						connection = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
+						--!mv:vm skid
+						local function followPresim(deltaTime)
 							local followRoot = saeApi.Root()
 							if not followRoot or not targetPosition or saeApi.Steal.Carrying or shouldCancelSteal(chaseEgg) then
 								return
@@ -6491,7 +6538,8 @@ do
 							local assemblyLinearVelocity = desiredVelocity + Vector3.new(0, workspace.Gravity * chaseDelta * 0.5, 0)
 
 							pcall(drivePartVelocity, followRoot, assemblyLinearVelocity)
-						end))
+						end
+						connection = RunService.PreSimulation:Connect(followPresim)
 
 						chaseElapsed = 0
 						staleCount = 0
@@ -7179,7 +7227,11 @@ do
 				portalNode = portalNode and portalNode:FindFirstChild("Build")
 				portalNode = portalNode and portalNode:FindFirstChild("FuseBiomeLanePortals")
 				local startRoot = saeApi.Root()
-				if str3 == "field" and (safeCarry.GoMethod or "Semi TP") == "Semi TP" and not portalNode then
+				local goActive = saeApi.GoMethod.Active()
+				if safeCarry.GoMethod == "Smart Semi TP" and goActive == "Run" then
+					runHeight = 0
+				end
+				if str3 == "field" and goActive == "Semi TP" and not portalNode then
 					str2 = "Semi TP: portal not there, flying"
 				end
 				local function slog(msg)
@@ -7195,10 +7247,10 @@ do
 					end
 				end
 				if str3 == "field" then
-					slog(string.format("RunTo go=%s portalFolder=%s", tostring(safeCarry.GoMethod or "Semi TP"), tostring(portalNode ~= nil)))
+					slog(string.format("RunTo go=%s portalFolder=%s", tostring(goActive), tostring(portalNode ~= nil)))
 				end
 				local nearDecoy = false
-				if str3 == "field" and startRoot and portalNode and (safeCarry.GoMethod or "Semi TP") == "Semi TP" then
+				if str3 == "field" and startRoot and portalNode and goActive == "Semi TP" then
 					local okNear, flatNear = pcall(function()
 						return Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z).Magnitude
 					end)
@@ -7235,7 +7287,7 @@ do
 					list[#list + 1] = string.format("%.1f Instant Steal: decoy at home %.0f,%.0f,%.0f frozen=%s", os.clock() % 1000, spotAt.X, spotAt.Y, spotAt.Z, tostring(saeApi.SemiFrozen))
 				end
 
-				if str3 == "field" and (safeCarry.GoMethod or "Semi TP") == "Semi TP" and portalNode and startRoot
+				if str3 == "field" and goActive == "Semi TP" and portalNode and startRoot
 					and Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z).Magnitude > 60 then
 					local startCF = startRoot.CFrame
 					local function boxOf(node)
@@ -8214,13 +8266,15 @@ do
 					holdRoot.AssemblyLinearVelocity = Vector3.new(0, math.min(holdRoot.AssemblyLinearVelocity.Y, 0), 0)
 				end
 
-				local connection = RunService.Heartbeat:Connect(MV_OMIT(function()
+				--!mv:vm skid
+				local function holdBeat()
 					local waitRoot = saeApi.Root()
 					if not waitRoot or not vector or saeApi.Steal.Carrying or saeApi.AntiGuard.Busy then
 						return
 					end
 					pcall(applyHoldPose, waitRoot, vector.X, vector.Z)
-				end))
+				end
+				local connection = RunService.Heartbeat:Connect(holdBeat)
 
 				local function finishRun(result)
 					connection:Disconnect()
@@ -10115,6 +10169,8 @@ local function instantTP(uid)
 	local x = r.Position.X
 	local retries = 0
 	local shrinks = 0
+	local firstStep = hopStep
+	local hopFailed = false
 	local releaseCamera = semiFrozen and function() end or frozenCamera()
 	state.ReleaseCamera = releaseCamera
 	if not semiFrozen then
@@ -10125,53 +10181,59 @@ local function instantTP(uid)
 	while x - hopStep > landing.X and not state.Cancel do
 		if not state.Carrying then
 			if not regrab(uid) then
+				hopFailed = true
 				break
 			end
 			local current = root()
 			if current then
 				x = math.min(x, current.Position.X)
 			end
-			continue
-		end
-
-		local nextX = x - hopStep
-		status(string.format("Instant TP: hopping home, X %d", math.floor(nextX)))
-		local pulledBefore = state.PulledAt
-		local held = 0
-		while held < CFG.HopGap do
-			place(Vector3.new(nextX, hopY, hopZ))
-			held += RunService.Heartbeat:Wait()
-		end
-
-		local check = root()
-		local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position.X - nextX > 10 or check.AssemblyLinearVelocity.Magnitude > 150))
-		if pulled and state.Carrying and not state.Cancel then
-			retries += 1
-			CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
-			if retries > CFG.HopRetries then
-				if shrinks >= 2 then
-					break
-				end
-				shrinks += 1
-				retries = 0
-				hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.5)
-				CFG.HopGap = CFG.HopGapMax
-				status(string.format("Instant TP: pulled back too often, shorter hops (%d/2)", shrinks))
-			end
-			status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
-			local settle = 0
-			while settle < 0.12 and not state.Cancel do
-				place(Vector3.new(x, hopY, hopZ))
-				settle += RunService.Heartbeat:Wait()
-			end
 		else
-			x = nextX
-			CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
+			local nextX = x - hopStep
+			status(string.format("Instant TP: hopping home, X %d", math.floor(nextX)))
+			local pulledBefore = state.PulledAt
+			local held = 0
+			while held < CFG.HopGap do
+				place(Vector3.new(nextX, hopY, hopZ))
+				held += RunService.Heartbeat:Wait()
+			end
+
+			local check = root()
+			local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position.X - nextX > 10 or check.AssemblyLinearVelocity.Magnitude > 150))
+			if pulled and state.Carrying and not state.Cancel then
+				retries += 1
+				CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
+				hopStep = math.max(hopStep * 0.8, CFG.HopMin * 0.4)
+				if retries > CFG.HopRetries then
+					if shrinks >= 3 then
+						hopFailed = true
+						break
+					end
+					shrinks += 1
+					retries = 0
+					hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.4)
+					CFG.HopGap = CFG.HopGapMax
+					status(string.format("Instant TP: pulled back too often, shorter hops (%d/3)", shrinks))
+				end
+				status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
+				local settle = 0
+				while settle < 0.12 and not state.Cancel do
+					place(Vector3.new(x, hopY, hopZ))
+					settle += RunService.Heartbeat:Wait()
+				end
+			else
+				x = nextX
+				retries = math.max(0, retries - 1)
+				hopStep = math.min(firstStep, hopStep * 1.08)
+				CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
+			end
 		end
 	end
 
-	status("Instant TP: landing next to the line")
-	landing = Vector3.new(landing.X, groundY(landing, landing.Y), landing.Z)
+	if not hopFailed then
+		status("Instant TP: landing next to the line")
+		landing = Vector3.new(landing.X, groundY(landing, landing.Y), landing.Z)
+	end
 	local function land()
 		local current = root()
 		if current and current.Position.X <= landing.X + 1 and current.Position.Y > landing.Y - 25 then
@@ -10182,23 +10244,27 @@ local function instantTP(uid)
 		end
 		place(landing)
 	end
-	land()
-	for attempt = 1, 3 do
-		local settle = 0
-		while settle < CFG.LandSettle and not state.Cancel do
-			settle += RunService.Heartbeat:Wait()
+	if not hopFailed then
+		land()
+		for attempt = 1, 3 do
+			local settle = 0
+			while settle < CFG.LandSettle and not state.Cancel do
+				settle += RunService.Heartbeat:Wait()
+			end
+			local landed = root()
+			if state.Carrying and landed and (landed.Position.X - landing.X > 12 or landed.Position.Y < landing.Y - 25) then
+				status("Instant TP: landing retry " .. attempt)
+				land()
+			else
+				break
+			end
 		end
-		local landed = root()
-		if state.Carrying and landed and (landed.Position.X - landing.X > 12 or landed.Position.Y < landing.Y - 25) then
-			status("Instant TP: landing retry " .. attempt)
-			land()
-		else
-			break
-		end
+	else
+		status("Instant TP: hops refused, carrying the rest on foot")
 	end
 	dropClone()
 
-	if state.Carrying and not state.Cancel then
+	if state.Carrying and not state.Cancel and not hopFailed then
 		local delay = 0
 		while delay < CFG.DropDelay do
 			delay += RunService.Heartbeat:Wait()
@@ -10242,12 +10308,12 @@ local function instantTP(uid)
 		dropClone()
 		status("Instant TP: taking the egg back")
 		local tookBack = grab(uid, 3) or regrab(uid)
-		for _ = 1, 3 do
+		for round = 1, 4 do
 			if tookBack or state.Cancel then
 				break
 			end
 			status("Instant TP: the egg is not in the hands yet, trying again")
-			tookBack = regrab(uid) or grab(uid, 2)
+			tookBack = regrab(uid) or grab(uid, 2 + round * 0.5)
 		end
 		if not tookBack then
 			fpsOff()
@@ -10430,13 +10496,15 @@ local function spawnDecoy()
 		model:PivotTo(cf)
 	end
 
-	decoy.Connection = RunService.RenderStepped:Connect(MV_OMIT(function()
+	--!mv:vm skid
+	local function decoyPivotFrame()
 		local clone = decoy.Clone
 		if clone and clone.Parent then
 			pcall(pivotDecoy, clone, decoy.FixedCFrame)
 		end
 		hideCharacterVisuals()
-	end))
+	end
+	decoy.Connection = RunService.RenderStepped:Connect(decoyPivotFrame)
 end
 
 local function restoreAfterDecoy()
@@ -11101,6 +11169,29 @@ end
 				return ok
 			end
 
+			saeApi.SafeCarry.DeliverCarried = function(cancelFn)
+				if saeApi.ExternalCancel or saeApi.Steal.Active then
+					return false
+				end
+				if not saeApi.ClaimMovement("steal") then
+					return false
+				end
+				local token = {}
+				saeApi.ExternalCancel = { Token = token, Cancel = cancelFn }
+				saeApi.Steal.Active = true
+				if saeApi.Treadmill.Riding or saeApi.OnBelt() then
+					saeApi.ExitBelt()
+				end
+				saeApi.HoldBelt()
+				local ok, delivered = pcall(deliverAttempt, token)
+				pcall(stopTeleport)
+				saeApi.Steal.Active = false
+				saeApi.Steal.LastFinishedAt = os.clock()
+				saeApi.ExternalCancel = nil
+				saeApi.ReleaseMovement("steal")
+				return ok and delivered == true
+			end
+
 			--!mv:vm skid
 			local function formatCompactNumber(numValue)
 				local scaledNumber = tonumber(numValue) or 0
@@ -11215,7 +11306,9 @@ end
 					end)
 				end
 
-				if (saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal) and not (saeApi.SafeCarry.GoMethod == "Semi TP" and not saeApi.SafeCarry.InstantSteal) then
+				saeApi.GoMethod.Pick(targetEgg)
+
+				if (saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal) and not (saeApi.GoMethod.Active() == "Semi TP" and not saeApi.SafeCarry.InstantSteal) then
 					local isInstantSteal = saeApi.SafeCarry.InstantSteal == true
 					local instantOk, instantDelivered = pcall(function()
 						if isInstantSteal then
@@ -11299,7 +11392,7 @@ end
 					local flag5 = localPlayer:GetAttribute("AreaId") == areaId
 					local semiRoute = false
 					pcall(function()
-						if saeApi.SafeCarry.GoMethod == "Semi TP" and saeApi.SafeCarry.Enabled and saeApi.SafeCarry.Approach == "Run" then
+						if saeApi.GoMethod.Active() == "Semi TP" and saeApi.SafeCarry.Enabled and saeApi.SafeCarry.Approach == "Run" then
 							local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
 							local portal = world and world:FindFirstChild("Build") and world.Build:FindFirstChild("FuseBiomeLanePortals")
 							semiRoute = portal ~= nil
@@ -11325,7 +11418,7 @@ end
 					local flag4, runFailReason
 
 					if runToResult then
-						saeApi.SemiSlowRun = semiTrip and saeApi.SafeCarry.GoMethod == "Semi TP"
+						saeApi.SemiSlowRun = semiTrip and saeApi.GoMethod.Active() == "Semi TP"
 						if waitForCorrectEgg(targetEgg.Uid, stealGen) then
 							flag4 = deliverAttempt(stealGen)
 							saeApi.SemiSlowRun = nil
@@ -12670,7 +12763,8 @@ end
 				local flag4 = nil
 				local flyElapsed = 0
 
-				local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
+				--!mv:vm skid
+				local function flyBeat(deltaTime)
 					if flag4 ~= nil or saeApi.AntiGuard.Busy then
 						return
 					end
@@ -12701,7 +12795,8 @@ end
 					if flag5 then
 						flag4 = true
 					end
-				end))
+				end
+				local connection2 = RunService.Heartbeat:Connect(flyBeat)
 
 				while flag4 == nil do
 					RunService.Heartbeat:Wait()
@@ -12784,6 +12879,118 @@ end
 
 			saeApi.FlyDirect = function(flyDest, flyCancel, flyOwner)
 				return flyToPoint(flyDest, flyCancel, flyOwner or "rally", true)
+			end
+
+			saeApi.FlyTrack = function(trackPoints, trackCancel, trackOwner, speedScale, onProgress)
+				local count = #trackPoints
+				local startRoot = saeApi.Root()
+				if not startRoot or count == 0 then
+					return false
+				end
+
+				local path = {}
+				for i = 1, count do
+					local p0 = trackPoints[math.max(i - 1, 1)]
+					local p1 = trackPoints[i]
+					local p2 = trackPoints[math.min(i + 1, count)]
+					local p3 = trackPoints[math.min(i + 2, count)]
+					local pieces = math.max(1, math.ceil((p2 - p1).Magnitude / 5))
+					for k = 0, pieces - 1 do
+						local t = k / pieces
+						path[#path + 1] = (p1 * 2 + (p2 - p0) * t + (p0 * 2 - p1 * 5 + p2 * 4 - p3) * (t * t) + (p1 * 3 - p0 - p2 * 3 + p3) * (t * t * t)) * 0.5
+					end
+				end
+				path[#path + 1] = trackPoints[count]
+
+				local pathCount = #path
+				local index, bestDistance = 1, math.huge
+				local early = math.max(2, math.floor(pathCount * 0.15))
+				for i = 1, early do
+					local d = (path[i] - startRoot.Position).Magnitude
+					if d < bestDistance then
+						index, bestDistance = i, d
+					end
+				end
+				if bestDistance > 200 then
+					for i = early + 1, pathCount do
+						local d = (path[i] - startRoot.Position).Magnitude
+						if d < bestDistance then
+							index, bestDistance = i, d
+						end
+					end
+				end
+
+				local speed = maxRunSpeed * math.clamp(tonumber(speedScale) or 1, 0.5, 2)
+				saeApi.Shield(trackOwner or "rally", true)
+				saeApi.Driving = saeApi.Driving + 1
+
+				local ok, finished = pcall(function()
+					local pos = startRoot.Position
+					local rotation = startRoot.CFrame.Rotation
+					local bestIndex, lastAdvance, skips = index, os.clock(), 0
+					local startedAt = os.clock()
+					local lastReport = 0
+
+					while os.clock() - startedAt < 240 do
+						local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
+						local trackRoot = saeApi.Root()
+						if not trackRoot or trackCancel() then
+							return false
+						end
+						if (trackRoot.Position - pos).Magnitude > 40 then
+							pos = trackRoot.Position
+						end
+
+						local reach = math.max(speed * dt * 1.5, 4)
+						while index < pathCount and (path[index] - pos).Magnitude <= reach do
+							index += 1
+						end
+						if index >= pathCount and (path[pathCount] - pos).Magnitude <= reach then
+							return true
+						end
+
+						local aim = path[math.min(index + 2, pathCount)]
+						local delta = aim - pos
+						if delta.Magnitude > 0.01 then
+							pos = pos + delta.Unit * math.min(speed * dt, delta.Magnitude)
+						end
+						local flat = Vector3.new(delta.X, 0, delta.Z)
+						if flat.Magnitude > 0.5 then
+							rotation = CFrame.lookAt(Vector3.zero, flat.Unit).Rotation
+						end
+						trackRoot.CFrame = CFrame.new(pos) * rotation
+						trackRoot.AssemblyLinearVelocity = Vector3.zero
+						trackRoot.AssemblyAngularVelocity = Vector3.zero
+
+						if index > bestIndex then
+							bestIndex, lastAdvance = index, os.clock()
+						elseif os.clock() - lastAdvance > 0.6 then
+							skips += 1
+							if skips > 14 then
+								return false
+							end
+							index = math.min(index + 3, pathCount)
+							bestIndex, lastAdvance = index, os.clock()
+							pos = path[index] + Vector3.new(0, 2, 0)
+						end
+
+						if onProgress and os.clock() - lastReport > 0.4 then
+							lastReport = os.clock()
+							pcall(onProgress, math.floor(index / pathCount * count + 0.5), count)
+						end
+					end
+					return false
+				end)
+
+				local endRoot = saeApi.Root()
+				if endRoot then
+					pcall(function()
+						endRoot.AssemblyLinearVelocity = Vector3.zero
+					end)
+				end
+				saeApi.Driving = math.max(0, saeApi.Driving - 1)
+				saeApi.Shield(trackOwner or "rally", false)
+				return ok and finished == true
 			end
 
 			--!mv:vm skid
@@ -13062,7 +13269,8 @@ end
 		do
 			local hbAccum = 0
 
-			local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
+			--!mv:vm skid
+			local function schedulerHeartbeat(deltaTime)
 				hbAccum += deltaTime
 				if hbAccum < 0.2 then
 					return
@@ -13096,7 +13304,8 @@ end
 					steal.LastFinishedAt = os.clock()
 					scheduler.Wake()
 				end
-			end))
+			end
+			local connection2 = RunService.Heartbeat:Connect(schedulerHeartbeat)
 
 			addCleanup(function()
 				pcall(function()
@@ -15847,7 +16056,8 @@ end
 			end
 			saeApi.Shield("speed", true)
 
-			connection = RunService.Heartbeat:Connect(MV_OMIT(function()
+			--!mv:vm skid
+			local function speedBoostBeat()
 				if saeApi.Steal.Active or saeApi.Flying or saeApi.Driving > 0 or saeApi.Treadmill.Riding then
 					flag4 = false
 					return
@@ -15883,7 +16093,8 @@ end
 				end)
 
 				flag4 = true
-			end))
+			end
+			connection = RunService.Heartbeat:Connect(speedBoostBeat)
 		end
 
 		saeApi.SpeedForced = false
@@ -15926,7 +16137,8 @@ end
 		createToggle = movementSection.CreateToggle
 		createToggle = createToggle(movementSection, speedToggleConfig)
 
-		local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
+		--!mv:vm skid
+		local function toggleBeat()
 			if flag7 then
 				flag7 = false
 
@@ -15970,7 +16182,8 @@ end
 				break
 			end
 		end
-		end))
+		end
+		local connection2 = RunService.Heartbeat:Connect(toggleBeat)
 
 		addCleanup(function()
 			connection2:Disconnect()
@@ -16371,7 +16584,8 @@ end
 			end
 		end)
 
-		local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
+		--!mv:vm skid
+		local function invisBeat()
 			local character = localPlayer.Character
 			if not character or not isInvisApplied(character) then
 				return
@@ -16399,13 +16613,15 @@ end
 				handle.AssemblyLinearVelocity = Vector3.zero
 				handle.AssemblyAngularVelocity = Vector3.zero
 			end)
-		end))
+		end
+		local connection2 = RunService.Heartbeat:Connect(invisBeat)
 
 		addCleanup(function()
 			connection2:Disconnect()
 		end)
 
-		local connection3 = RunService.Heartbeat:Connect(MV_OMIT(function()
+		--!mv:vm skid
+		local function invisHandBeat()
 			local character = localPlayer.Character
 			local handHumanoid = getHumanoid(character)
 			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
@@ -16449,7 +16665,8 @@ end
 					humanoidRootPart.CFrame = CFrame.lookAt(humanoidRootPart.Position, humanoidRootPart.Position + vector.Unit)
 				end)
 			end
-		end))
+		end
+		local connection3 = RunService.Heartbeat:Connect(invisHandBeat)
 
 		saeApi.InvisibilityHandle = characterSection:CreateToggle({
 			Name = "Invisibility",
@@ -16977,9 +17194,11 @@ end
 				healHumanoid(humanoid)
 			end))
 
-			table.insert(healConnections, RunService.Heartbeat:Connect(MV_OMIT(function()
+			--!mv:vm skid
+			local function healLoopBeat()
 				healHumanoid(humanoid)
-			end)))
+			end
+			table.insert(healConnections, RunService.Heartbeat:Connect(healLoopBeat))
 
 			healHumanoid(humanoid)
 		end
@@ -18328,7 +18547,8 @@ end
 			return nil
 		end
 
-		local connection = RunService.PreSimulation:Connect(MV_OMIT(function(deltaTime)
+		--!mv:vm skid
+		local function combatSteerBeat(deltaTime)
 			local plan = combatUi.Plan
 			if not plan or not combatUi.Moving then
 				return
@@ -18338,13 +18558,15 @@ end
 			if simRootPart then
 				combat.Steer(simRootPart, plan, combatUi.Speed, math.max(combatUi.Speed, combatUi.MaxSpeed), deltaTime)
 			end
-		end))
+		end
+		local connection = RunService.PreSimulation:Connect(combatSteerBeat)
 
 		local uiUpdateInterval = 0.05
 		local nextUiUpdate = 0
 
 		local combatIdleUntil = 0
-		local connection2 = RunService.Heartbeat:Connect(MV_OMIT(function()
+		--!mv:vm skid
+		local function combatAuraBeat()
 			local now = os.clock()
 			if now < combatIdleUntil then
 				return
@@ -18388,7 +18610,8 @@ end
 				combatUi.LabelToName = labelLookup
 				pcall(picker.SetOptions, picker, playerLabels, combatUi.Picked and labelForPlayer(combatUi.Picked) or playerLabels[1], false)
 			end
-		end))
+		end
+		local connection2 = RunService.Heartbeat:Connect(combatAuraBeat)
 
 		local connection3 = Players.PlayerAdded:Connect(function()
 			combatUi.NamesDirty = true
@@ -20003,11 +20226,13 @@ do
 			watchDescendantAdded(workspace)
 			watchDescendantAdded(Lighting)
 
-			connection = RunService.Heartbeat:Connect(MV_OMIT(function()
+			--!mv:vm skid
+			local function optimizerDrainBeat()
 				if flag5 and optimizerGeneration == generationSnapshot then
 					drainPendingDescendants()
 				end
-			end))
+			end
+			connection = RunService.Heartbeat:Connect(optimizerDrainBeat)
 
 			thread = task.spawn(function()
 				if stripDescendants(workspace, generationSnapshot) then
@@ -21837,7 +22062,8 @@ do
 		return guardOptionsCache
 	end
 
-	guardConnections[#guardConnections + 1] = RunService.Heartbeat:Connect(MV_OMIT(function(deltaTime)
+	--!mv:vm skid
+	local function guardBeat(deltaTime)
 		local busy = antiGuard.Busy or carryState.Active
 		local flag5
 
@@ -21872,7 +22098,8 @@ do
 			carryState.WeldCarrying = weldCarrying
 			evaluateCarry()
 		end
-	end))
+	end
+	guardConnections[#guardConnections + 1] = RunService.Heartbeat:Connect(guardBeat)
 
 	addCleanup(function()
 		flag4 = false
@@ -24071,9 +24298,13 @@ do
 					carrying = function() return saeApi.Steal ~= nil and saeApi.Steal.Carrying == true end,
 					deliver = function(cancel)
 						local uid = saeApi.Steal.CarryUid
+						local sc = saeApi.SafeCarry
 						local engine = saeApi.InstantEngine
-						if type(uid) == "string" and engine and type(engine.deliver) == "function" and not saeApi.AntiGuard.Enabled then
+						if (sc.Teleport or sc.InstantSteal) and type(uid) == "string" and engine and type(engine.deliver) == "function" and not saeApi.AntiGuard.Enabled then
 							return engine.deliver(uid, cancel)
+						end
+						if type(sc.DeliverCarried) == "function" then
+							return sc.DeliverCarried(cancel)
 						end
 						return false
 					end,
@@ -24510,22 +24741,38 @@ do
 					end
 
 					local lapFailed = false
-					for idx, cp in ipairs(checkpoints) do
-						if isCancelled() then break end
-						rallyStatus:Set(string.format("Racing (%d/%d)", idx, #checkpoints))
+					local trackPoints = {}
+					for _, cp in ipairs(checkpoints) do
 						local cpPos = cp.pos or (cp.inst and (cp.inst:IsA("Attachment") and cp.inst.WorldPosition or (cp.inst:IsA("BasePart") and cp.inst.Position)))
 						if cpPos then
-							local target = cpPos + Vector3.new(0, 1.5, 0)
-							local reached = true
-							if saeApi.FlyDirect then
-								reached = saeApi.FlyDirect(target, isCancelled, "rally")
-							elseif saeApi.FlyTo then
-								reached = saeApi.FlyTo(target, isCancelled, "rally")
+							trackPoints[#trackPoints + 1] = cpPos + Vector3.new(0, 1.5, 0)
+						end
+					end
+
+					if #trackPoints > 0 and not isCancelled() then
+						local reached = true
+						local char = localPlayer.Character
+						local hrp = char and char:FindFirstChild("HumanoidRootPart")
+						if hrp and (hrp.Position - trackPoints[1]).Magnitude > 120 and saeApi.FlyDirect then
+							rallyStatus:Set("Racing - heading to the start")
+							reached = saeApi.FlyDirect(trackPoints[1], isCancelled, "rally")
+						end
+						if reached and not isCancelled() then
+							if saeApi.FlyTrack then
+								reached = saeApi.FlyTrack(trackPoints, isCancelled, "rally", raceSpeedScale, function(done, total)
+									rallyStatus:Set(string.format("Racing (%d/%d)", done, total))
+								end)
+							else
+								for idx, target in ipairs(trackPoints) do
+									if isCancelled() then break end
+									rallyStatus:Set(string.format("Racing (%d/%d)", idx, #trackPoints))
+									reached = saeApi.FlyDirect(target, isCancelled, "rally")
+									if not reached then break end
+								end
 							end
-							if not reached and not isCancelled() then
-								lapFailed = true
-								break
-							end
+						end
+						if not reached and not isCancelled() then
+							lapFailed = true
 						end
 					end
 

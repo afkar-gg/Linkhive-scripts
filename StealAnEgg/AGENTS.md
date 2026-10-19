@@ -81,6 +81,15 @@ Rules:
    line anchors afterwards (inserting lines shifts them).
 4. The six `ui/*.luau` modules stay on `--!mv:omit` (plaintext) on purpose — they are
    UI/hot-loop code. Preserve those directives.
+5. `LinkHive.lua` has no `MV_OMIT` closures. Per-frame `Heartbeat` / `PreSimulation` /
+   `RenderStepped` callbacks are named `--!mv:vm skid` local functions (`healBeat`,
+   `stepBeat`, `guardBeat`, ...). A plaintext closure that calls a virtualized local hits the
+   MoonVeil upvalue-patch miss (`attempt to index nil with number` on every frame), so do not
+   re-add `MV_OMIT(function ...)` around callbacks that touch hub locals.
+6. `LinkHive_Centurion.lua` is generated from `LinkHive.lua`: the MoonVeil shim becomes the
+   `CTN_` shim and every `--!mv:vm skid` local function becomes `local f = CTN_JIT(function ... end)`
+   (`local f; f = CTN_JIT(...)` when recursive, plain when nested in another wrapped function).
+   Edit `LinkHive.lua` first, then regenerate; never hand-edit the Centurion copy.
 
 ---
 
