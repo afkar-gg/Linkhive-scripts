@@ -257,6 +257,7 @@ do
 			src = src:gsub('local n=c%("ImageLabel",{AnchorPoint=Vector2.new%(%.5,%.5%),Position=UDim2.fromScale%(%.5,%.5%),Size=UDim2.fromScale%(%.5,%.5%),Rotation=-14,BackgroundTransparency=1,ImageColor3=a.Accent', 'local n=c("ImageLabel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(.5,.5),Rotation=-14,BackgroundTransparency=1,ImageColor3=Color3.fromRGB(255,255,255)')
 			src = src:gsub("z%(d,UDim2%.fromOffset%(320,140%),UDim2%.new%(1,%-20,0,%-20%),%.85,90%)", "")
 			src = src:gsub("z%(d,UDim2%.fromOffset%(240,100%),UDim2%.new%(0,10,1,10%),%.9,270%)", "")
+			src = src:gsub("b%(q,{ImageTransparency=%.6},%.4%)", "b(q,{ImageTransparency=1},.4)")
 			local ok, res = pcall(function() return ls(src)() end)
 			if ok and type(res) == "table" then Airflow = res end
 		end
