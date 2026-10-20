@@ -22336,6 +22336,7 @@ do
 					S.TargetRarities = {}
 					S.TargetCategories = {}
 					S.GoMethod = "Hop"
+					S.CarryMethod = "Walk"
 					S.Monster = "Nearest"
 					S.PortalFallback = true
 					S.FlyHeight = 30
@@ -22614,10 +22615,17 @@ do
 					end
 					local function crossPortal(part, wantIn, cancel)
 						local function live() return K.alive and not (cancel and cancel()) end
+						local function fail(why)
+							K.CrossWhy = why
+							warn("[Linkhive] Halloween portal: " .. why)
+							return false
+						end
 						local r = root()
-						if not r or not part then return false end
+						if not r or not part then return fail(r and "portal part missing" or "no character root") end
 						if inDim() == wantIn then return true end
-						if (r.Position - part.Position).Magnitude > 1500 then return false end
+						local reachLimit = (S.GoMethod == "Hop" and inDim() and type(env.hop) == "function") and 8000 or 1500
+						local away = (r.Position - part.Position).Magnitude
+						if away > reachLimit then return fail(string.format("portal is %d studs away (limit %d for this Go Method)", away, reachLimit)) end
 						waitShield(5)
 						local size = part.Size
 						local axis = Vector3.new(1, 0, 0)
@@ -22626,9 +22634,13 @@ do
 						axis = part.CFrame:VectorToWorldSpace(axis)
 						local side = (r.Position - part.Position):Dot(axis) >= 0 and 1 or -1
 						local ok = false
-						for _ = 1, 3 do
+						for attempt = 1, 3 do
 							local c = part.Position
-							if not flyPath(c + axis * side * 9, 3, function() return live() and inDim() ~= wantIn end) then break end
+							if not flyPath(c + axis * side * 9, 3, function() return live() and inDim() ~= wantIn end) then
+								K.CrossWhy = not live() and "cancelled" or K.backingOff() and "server rewound us 3 times, holding still" or "could not reach the portal side"
+								warn(string.format("[Linkhive] Halloween portal: %s (%d studs left, attempt %d, carrying=%s)", K.CrossWhy, (part.Position - (root() or r).Position).Magnitude, attempt, tostring(lp:GetAttribute("HalloweenCarrying") == true)))
+								break
+							end
 							flyTo(c - axis * side * 9, 2, function() return live() and inDim() ~= wantIn end, 8)
 							local t0 = os.clock()
 							while live() and os.clock() - t0 < 3 and inDim() ~= wantIn do RunService.Heartbeat:Wait() end
@@ -22662,6 +22674,9 @@ do
 							if not ok and start and root() then root().CFrame = start end
 							restoreControl()
 						end
+						if not ok and live() then
+							fail((K.CrossWhy or "the server did not take us through") .. string.format(" | carrying=%s seized=%s", tostring(lp:GetAttribute("HalloweenCarrying") == true), tostring(lp:GetAttribute("HalloweenSeized"))))
+						end
 						return ok
 					end
 					function K.enter(cancel)
@@ -22669,8 +22684,9 @@ do
 						local p = entryPortal()
 						if not p then say("Portal not found (World.HalloweenDimensionPortal)", true) return false end
 						say("Flying into the portal...")
+						K.CrossWhy = nil
 						local ok = crossPortal(p, true, cancel)
-						say(ok and "In the Corrupted Realm" or "The portal did not take", true)
+						say(ok and "In the Corrupted Realm" or ("The portal did not take: " .. tostring(K.CrossWhy)), true)
 						return ok
 					end
 					function K.leave(cancel)
@@ -22678,8 +22694,9 @@ do
 						local p = homePortal()
 						if not p then say("Home portal not found", true) return false end
 						say("Flying to the home portal...")
+						K.CrossWhy = nil
 						local ok = crossPortal(p, false, cancel)
-						say(ok and "Back in the world" or "Leaving failed", true)
+						say(ok and "Back in the world" or ("Leaving failed: " .. tostring(K.CrossWhy)), true)
 						return ok
 					end
 
@@ -23190,6 +23207,66 @@ do
 							restoreControl()
 						end)
 					end
+					local function safePoint()
+						local zone = chain(workspace, "HalloweenDimension", "Zones", "SafeZone")
+						local entry = posOf(chain(workspace, "HalloweenDimension", "Spawns", "EntryCircle"))
+						if not entry or not zone or not zone:IsA("BasePart") then return entry end
+						local r = root()
+						local halfX = zone.Size.X / 2 - 20
+						local x = r and math.clamp(r.Position.X, zone.Position.X - halfX, zone.Position.X + halfX) or entry.X
+						return Vector3.new(x, entry.Y, zone.Position.Z + zone.Size.Z / 2 - 14)
+					end
+					function K.deliverInDim(cancel)
+						local function counts() return { lp:GetAttribute("HalloweenDelivered") or 0, lp:GetAttribute("HalloweenLost") or 0, lp:GetAttribute("HalloweenSeized") or 0, lp:GetAttribute("HalloweenDropped") or 0, lp:GetAttribute("HalloweenKnocked") or 0 } end
+						local before = counts()
+						local spot = safePoint()
+						local function why(text)
+							say("Delivery failed: " .. text, true)
+							warn("[Linkhive] Halloween delivery failed: " .. text)
+							return false
+						end
+						if not spot then return why("safe zone position not found") end
+						say(K.Chased and "Chased with an egg: straight to the safe zone" or "Carrying an egg: heading to the safe zone")
+						local t0 = os.clock()
+						local function alive() return K.alive and not cancel() and inDim() and carrying() end
+						local ranPath, reached
+						if S.CarryMethod == "Hop" then
+							ranPath, reached = pcall(flyPath, spot, 6, alive)
+						else
+							ranPath, reached = pcall(function()
+								local lastAt, lastPos = os.clock(), root() and root().Position
+								while alive() do
+									local r, h = root(), hum()
+									if not r or not h then return false end
+									local flat = Vector3.new(spot.X - r.Position.X, 0, spot.Z - r.Position.Z).Magnitude
+									if flat <= 6 then return true end
+									if os.clock() - t0 > 60 then return false end
+									h:MoveTo(spot)
+									if os.clock() - lastAt > 1 then
+										if lastPos and (r.Position - lastPos).Magnitude < 3 then h.Jump = true end
+										lastAt, lastPos = os.clock(), r.Position
+									end
+									RunService.Heartbeat:Wait()
+								end
+								return false
+							end)
+						end
+						if not ranPath then return why("movement error: " .. tostring(reached)) end
+						local wait0 = os.clock()
+						while not cancel() and carrying() and os.clock() - wait0 < 3 do RunService.Heartbeat:Wait() end
+						local now = counts()
+						if now[1] > before[1] then
+							say(string.format("Delivered the egg (%.1fs)", os.clock() - t0), true)
+							return true
+						end
+						if cancel() then return false end
+						local names = { "delivered", "lost", "taken back by a ghost", "dropped by a ghost", "knocked away" }
+						for i = 2, 5 do
+							if now[i] > before[i] then return why("the egg was " .. names[i] .. " on the way") end
+						end
+						if not carrying() then return why("the egg is gone and the game did not say why") end
+						return why(reached and "reached the spot but the game did not credit the delivery" or ("could not reach the safe zone" .. (K.backingOff() and " (server rewound us, holding still)" or "")))
+					end
 					function K.setSteal(on)
 						gen.steal += 1
 						K.stealOn = on == true
@@ -23200,13 +23277,13 @@ do
 							local function cancel() return g ~= gen.steal or not K.alive end
 							local function bringHome()
 								K.Fleeing = false
-								say(K.Chased and "Chased with an egg: straight to the exit, the egg is kept" or "Carrying an egg: leaving the dimension")
-								if inDim() and not K.leave(cancel) then task.wait(2) end
-								if not inDim() and carrying() then
-									say("Delivering the egg")
-									deliver(cancel)
-									if not carrying() then K.Delivered += 1 end
+								if inDim() then
+									if K.deliverInDim(cancel) then K.Delivered += 1 end
+									return
 								end
+								say("Delivering the egg")
+								deliver(cancel)
+								if not carrying() then K.Delivered += 1 end
 							end
 							while K.alive and g == gen.steal do
 								task.wait(0.1 + math.random() * 0.1)
@@ -24677,7 +24754,7 @@ do
 				end
 				local function refilter() K.listDirty = true end
 				sec:CreateToggle({ Name = "Auto Steal Halloween Egg", Default = false, NoRestore = true,
-					Note = "steals the eggs of the Corrupted Realm in your priority order, leaves the dimension and delivers with your delivery method",
+					Note = "steals the eggs of the Corrupted Realm in your priority order and carries each one into the safe zone, where the game delivers it (leaving the dimension with an egg loses it)",
 					Callback = function(on) K.setSteal(on == true) end })
 				sec:CreateDropdown({ Name = "Halloween Steal Priority", Options = stealPriorityOptions, Default = S.Priority,
 					Callback = function(v)
@@ -24707,6 +24784,9 @@ do
 							S.TargetCategories = cats; refilter()
 						end }))
 				end
+				sec:CreateDropdown({ Name = "Halloween Carry Method", Options = { "Walk", "Hop" }, Default = S.CarryMethod,
+					Note = "How a stolen egg gets to the safe zone, where the game delivers it. Walk runs at your normal speed (the game accepts it). Hop teleports in jumps: faster, but the game often counts the egg as lost",
+					Callback = function(v) if v == "Walk" or v == "Hop" then S.CarryMethod = v end end })
 				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Hop", "Fly", "Run" }, Default = S.GoMethod,
 					Note = "How every Halloween feature moves you (steal, hit mobs, quest, star, pumpkins): Hop (inside the dimension: the Instant TP hops, fast and never stuck on walls; in the world it walks, since the server rewinds hops there), Fly (slow, above the ground) or Run (on the ground)",
 					Callback = function(v) if v == "Hop" or v == "Fly" or v == "Run" then S.GoMethod = v end end })
