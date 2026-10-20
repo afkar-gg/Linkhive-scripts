@@ -80,7 +80,33 @@ Rules:
    `CTN_` shim, `--!mv:vm skid` local functions become `local f = CTN_JIT(function ... end)`, `--!mv:omit` and
    `MV_OMIT(function ... end)` become `CTN_NO_VIRTUALIZE(function ... end)` (`local f; f = ...` when recursive).
    Centurion forbids macros inside a `CTN_NO_VIRTUALIZE` body, so anything nested in a wrapped function stays unwrapped.
-   Edit `LinkHive.lua` first, then regenerate.
+
+### Agent protocol for `LinkHive.lua` (read first, update after)
+
+Every AI agent that touches `LinkHive.lua` or `LinkHive_Centurion.lua` must follow this, in this order:
+
+1. **Read** this whole section before editing. Do not read the 25k-line file whole; locate code by symbol.
+2. **Place every new or moved function deliberately.** Anything that runs per frame, in a frame-wait loop, or is called
+   by such code is plaintext (`--!mv:omit` / `MV_OMIT`). Cold one-shot helpers are `--!mv:vm skid`. Never leave a hot
+   function undirected: the default tier is the full VM and is what made Auto Steal stutter.
+3. **Check the invariant** (rule 2) after every edit that adds, renames, moves or re-tiers a function:
+   ```bash
+   python 1linkhive/StealAnEgg/tools/lh_tiers.py check
+   ```
+   It must print `OK`. Fix every listed line by marking the callee plaintext too, never by un-marking the caller
+   unless the caller is genuinely cold.
+4. **Regenerate Centurion in the same commit** as any `LinkHive.lua` change, even a one-line string edit:
+   ```bash
+   python 1linkhive/StealAnEgg/tools/lh_tiers.py centurion
+   ```
+   Commit `LinkHive.lua` and `LinkHive_Centurion.lua` together; a commit that changes only one of them is a bug
+   (`c993c6f` shipped a source edit without the resync).
+5. **Verify**: `luau-compile --binary` on both files and `node tests/run_test.js` on both; output must match.
+6. **Update the docs you changed the truth of.** If you change the tiering policy, the rules above, the tools, or move
+   a whole subsystem between tiers, edit this section in the same commit. Keep it short and factual; no changelog.
+7. Graphify cannot map this file: its Lua grammar rejects Luau (`+=`, `continue`, type annotations) and extracts about
+   10% of the functions. Use `tools/lh_tiers.py` (backed by `luau-ast`) for call-graph questions. If you want a graphify
+   view, export the `luau-ast` call graph to a graphify extraction JSON instead of pointing graphify at the `.lua`.
 
 ---
 
