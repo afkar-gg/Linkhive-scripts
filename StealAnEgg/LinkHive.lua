@@ -10556,6 +10556,66 @@ end
 					return result == true
 				end
 
+				function E.hop(target, reach, cancelFn)
+					local r = root()
+					if not r then
+						return false
+					end
+					local landing = target + Vector3.new(0, 3, 0)
+					local hopY = math.max(r.Position.Y, landing.Y) + CFG.HopLift
+					local firstStep = math.max(walkSpeed() * CFG.HopRatio, CFG.HopMin)
+					local hopStep, hopGap, retries = firstStep, CFG.HopGap, 0
+					local started, reached = os.clock(), false
+					fpsOn()
+					while os.clock() - started < 20 and not (cancelFn and cancelFn()) do
+						r = root()
+						if not r then
+							break
+						end
+						if (landing - r.Position).Magnitude <= reach then
+							reached = true
+							break
+						end
+						local flat = Vector3.new(landing.X - r.Position.X, 0, landing.Z - r.Position.Z)
+						local nextPos = landing
+						if flat.Magnitude > hopStep then
+							local at = r.Position + flat.Unit * hopStep
+							nextPos = Vector3.new(at.X, hopY, at.Z)
+						end
+						local pulledBefore = state.PulledAt
+						local held = 0
+						while held < hopGap do
+							place(nextPos)
+							held += RunService.Heartbeat:Wait()
+						end
+						local check = root()
+						if state.PulledAt > pulledBefore or (check ~= nil and (check.Position - nextPos).Magnitude > 10) then
+							retries += 1
+							if retries > CFG.HopRetries then
+								break
+							end
+							hopGap = math.min(CFG.HopGapMax, hopGap + 0.02)
+							hopStep = math.max(hopStep * 0.8, CFG.HopMin * 0.4)
+							local settle = 0
+							while settle < 0.12 do
+								settle += RunService.Heartbeat:Wait()
+							end
+						else
+							retries = math.max(0, retries - 1)
+							hopStep = math.min(firstStep, hopStep * 1.08)
+							hopGap = math.max(CFG.HopGapMin, hopGap - 0.01)
+						end
+					end
+					fpsOff()
+					r = root()
+					if r then
+						pcall(function()
+							r.AssemblyLinearVelocity = Vector3.zero
+						end)
+					end
+					return reached
+				end
+
 				local worldResetTime = 0
 				local lastResetCheck = 0
 
@@ -22275,7 +22335,7 @@ do
 					S.MinRarity = 0
 					S.TargetRarities = {}
 					S.TargetCategories = {}
-					S.GoMethod = "Fly"
+					S.GoMethod = "Hop"
 					S.Monster = "Nearest"
 					S.PortalFallback = true
 					S.FlyHeight = 30
@@ -22490,6 +22550,23 @@ do
 					end
 					local function flyPath(pos, reach, alive, timeout)
 						alive = alive or function() return true end
+						if S.GoMethod == "Hop" and not forceFly and type(env.hop) == "function" then
+							local t0 = os.clock()
+							while K.alive and alive() and os.clock() - t0 < (timeout or 90) do
+								if K.backingOff() then
+									RunService.Heartbeat:Wait()
+								else
+									local ok, res = pcall(env.hop, pos, reach, function() return not (K.alive and alive()) or K.backingOff() end)
+									if ok and res then return true end
+									if not ok or not K.backingOff() then break end
+								end
+							end
+							if not (K.alive and alive()) then return false end
+							forceFly = true
+							local ran, res = pcall(flyPathRaw, pos, reach, alive, timeout)
+							forceFly = false
+							return ran and res
+						end
 						if not walking() then return flyPathRaw(pos, reach, alive, timeout) end
 						local t0 = os.clock()
 						while alive() and os.clock() - t0 < (timeout or 90) do
@@ -22754,10 +22831,10 @@ do
 							if ok then return promptCache end
 						end
 						local out = {}
-						local folder = chain(workspace, "HalloweenDimension", "WorldEggs")
-						if folder then
-							for _, d in ipairs(folder:GetDescendants()) do
-								if d:IsA("ProximityPrompt") and d.Name == "StealPrompt" and d.Enabled then out[#out + 1] = d end
+						for _, part in ipairs(workspace:GetChildren()) do
+							if part.Name == "SmartPromptPart" then
+								local pr = part:FindFirstChild("CarryHalloweenEgg")
+								if pr and pr.Enabled then out[#out + 1] = pr end
 							end
 						end
 						promptCache, promptAt = out, os.clock()
@@ -22767,30 +22844,22 @@ do
 					function K.eggList(force)
 						if not force and not K.listDirty and os.clock() - listAt < 0.6 then return K.Eggs end
 						listAt, K.listDirty = os.clock(), false
-						local records = {}
-						if type(data.EggState) == "table" and type(data.EggState.ReadFieldEggs) == "function" then
-							local ok, res = pcall(data.EggState.ReadFieldEggs)
-							if ok and type(res) == "table" and type(res.Records) == "table" then
-								for _, rec in pairs(res.Records) do
-									if type(rec) == "table" and rec.State ~= "Claimed" and rec.BottomCFrame then records[#records + 1] = rec end
-								end
-							end
-						end
+						local models = game:GetService("CollectionService"):GetTagged("HalloweenWorldEgg")
 						local r = root()
 						local list = {}
 						for _, pr in ipairs(stealPrompts()) do
 							local pos = posOf(pr.Parent)
 							if pos then
 								local entry = { prompt = pr, pos = pos, name = "Halloween Egg", dist = r and (pos - r.Position).Magnitude or 0 }
-								local best, bd
-								for _, rec in ipairs(records) do
-									local d = (rec.BottomCFrame.Position - pos).Magnitude
-									if d < 14 and (not bd or d < bd) then best, bd = rec, d end
+								local model, md
+								for _, m in ipairs(models) do
+									local d = (m:GetPivot().Position - pos).Magnitude
+									if d < 8 and (not md or d < md) then model, md = m, d end
 								end
-								local info = best and eggInfo(best)
+								local source = model and model:GetAttribute("PreparedSourceName")
+								local info = type(source) == "string" and eggInfo({ AssetCategory = source }) or nil
 								if info then
 									for k, v in pairs(info) do entry[k] = v end
-									entry.uid = best.Uid
 								end
 								if eggWanted(entry) then list[#list + 1] = entry end
 							end
@@ -23157,7 +23226,7 @@ do
 									end
 									K.TargetRare = target ~= nil and S.RareChase == true and target.value ~= nil and target.value >= (tonumber(S.RareMin) or 0)
 									if not target then
-										say("Auto Steal: no egg with a StealPrompt right now")
+										say("Auto Steal: no pickable egg right now")
 										task.wait(1)
 									else
 										say("Going for " .. target.name .. (target.value and (" (" .. fmt(target.value) .. ")") or ""))
@@ -23697,6 +23766,8 @@ do
 							local function alive() return not stopped() and inDim() and pr.Parent ~= nil and pr.Enabled and not K.Fleeing and not pumpkinCarried() end
 							local reach = math.max(3, math.min(tonumber(pr.MaxActivationDistance) or 10, 12) - 2)
 							local t0, fireAt = os.clock(), nil
+							local start = S.GoMethod == "Hop" and posOf(pr.Parent)
+							if start then flyPath(start + Vector3.new(0, 1.5, 0), reach, alive, 10) end
 							while alive() and os.clock() - t0 < 25 do
 								local r, pos = root(), posOf(pr.Parent)
 								if not r or not pos then break end
@@ -24576,6 +24647,10 @@ do
 					onCleanup = function(fn) addCleanup(fn) end,
 					data = { EggState = tbl.EggState, Assets = tbl.Assets, Mutations = tbl.Mutations, EggRecords = tbl.EggRecords },
 					walkTo = function(pos, reach, timeout, cancel) return saeApi.WalkTo(pos, reach, timeout, cancel) end,
+					hop = function(pos, reach, cancel)
+						local engine = saeApi.InstantEngine
+						return engine ~= nil and type(engine.hop) == "function" and engine.hop(pos, reach, cancel)
+					end,
 				})
 				local S = K.S
 				local sec = halloweenTab:CreateSection({ Name = "Halloween", Expanded = true })
@@ -24626,9 +24701,9 @@ do
 							S.TargetCategories = cats; refilter()
 						end }))
 				end
-				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Fly", "Run" }, Default = S.GoMethod,
-					Note = "How every Halloween feature moves you (steal, hit mobs, quest, star, pumpkins): Fly (above the ground) or Run (on the ground)",
-					Callback = function(v) if v == "Fly" or v == "Run" then S.GoMethod = v end end })
+				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Hop", "Fly", "Run" }, Default = S.GoMethod,
+					Note = "How every Halloween feature moves you (steal, hit mobs, quest, star, pumpkins): Hop (the Instant TP hops, fast and never stuck on walls), Fly (slow, above the ground) or Run (on the ground)",
+					Callback = function(v) if v == "Hop" or v == "Fly" or v == "Run" then S.GoMethod = v end end })
 				if saeApi.Method then
 					local deliveryHandle
 					deliveryHandle = sec:CreateDropdown({ Name = "Halloween Delivery Method", Options = saeApi.Method.Names, Default = saeApi.Method.Current(),

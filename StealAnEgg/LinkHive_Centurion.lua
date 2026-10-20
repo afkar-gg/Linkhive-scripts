@@ -3351,6 +3351,7 @@ do
 				rarityNumberByName[rarityNames[sortedRarityNum]] = sortedRarityNum
 			end
 
+			saeApi.MinRarityOptions, saeApi.RarityNumberByName = minRarityOptions, rarityNumberByName
 			stealPriorityOptions = { "Best Rarity", "Biggest Weight", "Best Mutation", "Highest Value", "Lowest Value" }
 			enabledAreas = {}
 			n = 0
@@ -3505,6 +3506,8 @@ do
 				optionCategory[str] = eggRecordItem.Category
 			end
 
+			saeApi.EggOptions, saeApi.EggOptionCategory = eggOptions, optionCategory
+
 			fixNoneLabel(autoStealSection:CreateMultiDropdown({
 				Name = "Target Specific Eggs",
 				Note = "Only steal these eggs (empty = all)",
@@ -3534,137 +3537,6 @@ do
 					targetCategories = selectedCategories
 				end,
 			}))
-		end
-
-		do
-			local riftCooldown = 30
-			local riftToggle = nil
-			local flag2 = false
-			local nextRiftAt = 0
-
-			local getOwnedCategories = CTN_JIT(function()
-				local ownedCategories = {}
-				local save2 = tbl.Save
-
-				if type(save2) == "table" and type(save2.Get) == "function" then
-					local ok, result = pcall(save2.Get)
-
-					if ok and type(result) == "table" then
-						local pairs = pairs
-						local inventory = result.Inventory or {}
-
-						for _, invItem in pairs(inventory) do
-							if type(invItem) == "table" and invItem.Category ~= nil then
-								ownedCategories[tostring(invItem.Category)] = true
-							end
-						end
-
-						local invPairs = pairs
-						local eggInventory = result.EggInventory or {}
-
-						for _, eggInvItem in invPairs(eggInventory) do
-							if type(eggInvItem) == "table" and eggInvItem.AssetCategory ~= nil then
-								ownedCategories[tostring(eggInvItem.AssetCategory)] = true
-							end
-						end
-					end
-				end
-
-				return ownedCategories
-			end)
-
-			local refreshRiftNeeds = CTN_JIT(function()
-				local rfScrambleTradeInAskState = networking:FindFirstChild("RF/ScrambleTradeIn/AskState")
-				if not rfScrambleTradeInAskState or not rfScrambleTradeInAskState:IsA("RemoteFunction") then
-					return
-				end
-				local ok, result = pcall(rfScrambleTradeInAskState.InvokeServer, rfScrambleTradeInAskState)
-				if not ok or type(result) ~= "table" or type(result.Requirements) ~= "table" then
-					return
-				end
-				local ownedSet = getOwnedCategories()
-				local riftNeeds = {}
-
-				for _, requirement in pairs(result.Requirements) do
-					if not ownedSet[tostring(requirement)] then
-						riftNeeds[tostring(requirement)] = true
-					end
-				end
-
-				saeApi.Steal.RiftNeeds = riftNeeds
-			end)
-
-			scheduler.Add(function()
-				if not saeApi.Steal.RiftPriority or flag2 or os.clock() < nextRiftAt then
-					return false
-				end
-				flag2 = true
-				nextRiftAt = os.clock() + riftCooldown
-
-				task.spawn(function()
-					pcall(refreshRiftNeeds)
-					flag2 = false
-				end)
-
-				return false
-			end)
-
-			local function consumeRiftNeeds()
-				local riftNeeds = saeApi.Steal.RiftNeeds
-				if not saeApi.Steal.RiftPriority or next(riftNeeds) == nil then
-					return
-				end
-				local ownedSet2 = getOwnedCategories()
-				local flag3 = false
-
-				for k in pairs(riftNeeds) do
-					if ownedSet2[k] then
-						riftNeeds[k] = nil
-						flag3 = true
-					end
-				end
-
-				if flag3 then
-					scheduler.Wake()
-				end
-			end
-
-			local save2 = tbl.Save
-
-			if type(save2) == "table" and type(save2.FieldSignal) == "function" then
-				for _, saveFieldName in ipairs({ "EggInventory", "Inventory" }) do
-					local ok, result = pcall(save2.FieldSignal, saveFieldName)
-
-					if ok and type(result) == "table" and type(result.Connect) == "function" then
-						local ok2, result2 = pcall(result.Connect, result, function()
-							task.defer(consumeRiftNeeds)
-						end)
-
-						if ok2 and result2 then
-							addCleanup(function()
-								pcall(function()
-									result2:Disconnect()
-								end)
-							end)
-						end
-					end
-				end
-			end
-
-			riftToggle = autoStealSection:CreateToggle({
-				Name = "Steal Missing Lab Eggs",
-				Default = false,
-				Callback = function()
-					saeApi.Steal.RiftPriority = saeApi.Toggle(riftToggle, false) == true
-					nextRiftAt = 0
-
-					if not saeApi.Steal.RiftPriority then
-						saeApi.Steal.RiftNeeds = {}
-					end
-
-					scheduler.Wake()
-				end,
-			})
 		end
 
 		do
@@ -10540,6 +10412,66 @@ end)
 					return result == true
 				end
 
+				function E.hop(target, reach, cancelFn)
+					local r = root()
+					if not r then
+						return false
+					end
+					local landing = target + Vector3.new(0, 3, 0)
+					local hopY = math.max(r.Position.Y, landing.Y) + CFG.HopLift
+					local firstStep = math.max(walkSpeed() * CFG.HopRatio, CFG.HopMin)
+					local hopStep, hopGap, retries = firstStep, CFG.HopGap, 0
+					local started, reached = os.clock(), false
+					fpsOn()
+					while os.clock() - started < 20 and not (cancelFn and cancelFn()) do
+						r = root()
+						if not r then
+							break
+						end
+						if (landing - r.Position).Magnitude <= reach then
+							reached = true
+							break
+						end
+						local flat = Vector3.new(landing.X - r.Position.X, 0, landing.Z - r.Position.Z)
+						local nextPos = landing
+						if flat.Magnitude > hopStep then
+							local at = r.Position + flat.Unit * hopStep
+							nextPos = Vector3.new(at.X, hopY, at.Z)
+						end
+						local pulledBefore = state.PulledAt
+						local held = 0
+						while held < hopGap do
+							place(nextPos)
+							held += RunService.Heartbeat:Wait()
+						end
+						local check = root()
+						if state.PulledAt > pulledBefore or (check ~= nil and (check.Position - nextPos).Magnitude > 10) then
+							retries += 1
+							if retries > CFG.HopRetries then
+								break
+							end
+							hopGap = math.min(CFG.HopGapMax, hopGap + 0.02)
+							hopStep = math.max(hopStep * 0.8, CFG.HopMin * 0.4)
+							local settle = 0
+							while settle < 0.12 do
+								settle += RunService.Heartbeat:Wait()
+							end
+						else
+							retries = math.max(0, retries - 1)
+							hopStep = math.min(firstStep, hopStep * 1.08)
+							hopGap = math.max(CFG.HopGapMin, hopGap - 0.01)
+						end
+					end
+					fpsOff()
+					r = root()
+					if r then
+						pcall(function()
+							r.AssemblyLinearVelocity = Vector3.zero
+						end)
+					end
+					return reached
+				end
+
 				local worldResetTime = 0
 				local lastResetCheck = 0
 
@@ -16709,8 +16641,12 @@ end)
 			restoreCameraSubject()
 		end
 
+		local function inGhostChase()
+			return localPlayer:GetAttribute("GhostDogChase") ~= nil or workspace:FindFirstChild("GhostDogChaseScene") ~= nil
+		end
+
 		local function markRagdollPending()
-			if not flag4 or isAntiGuardActive() then
+			if not flag4 or isAntiGuardActive() or inGhostChase() then
 				return
 			end
 			ragdollSuppressUntil = os.clock() + antiRagdollGrace
@@ -16743,6 +16679,10 @@ end)
 
 		local function ragdollHeartbeat()
 			if not flag4 then
+				return
+			end
+			if inGhostChase() then
+				ragdollSuppressUntil = 0
 				return
 			end
 			syncRagdollCharacter()
@@ -22032,12 +21972,19 @@ do
 						amp = amp or base * 0.15
 						return math.max(0, base + (math.random() - 0.5) * 2 * amp)
 					end)
-					local task = setmetatable({ wait = function(t) return realTask.wait((env.jitter or jit)(t, t * 0.15)) end }, { __index = realTask })
+					local task = setmetatable({ wait = function(t)
+						if type(t) ~= "number" then return realTask.wait() end
+						return realTask.wait((env.jitter or jit)(t, t * 0.15))
+					end }, { __index = realTask })
 					S.SpeedPct = 110
 					S.Hitbox = 3
 					S.Standoff = 6
-					S.Sort = "Price"
+					S.Priority = "Highest Value"
 					S.MinPrice = 0
+					S.MinRarity = 0
+					S.TargetRarities = {}
+					S.TargetCategories = {}
+					S.GoMethod = "Hop"
 					S.Monster = "Nearest"
 					S.PortalFallback = true
 					S.FlyHeight = 30
@@ -22170,7 +22117,18 @@ do
 							end)
 						end
 					end)
-					local steerTo = CTN_JIT(function(r, pos, gain, scale)
+					--!mv:vm skid
+					local forceFly = false
+					local function walking()
+						return S.GoMethod == "Run" and not forceFly and type(env.walkTo) == "function"
+					end
+					local function steerTo(r, pos, gain, scale)
+						if walking() then
+							local flat = Vector3.new(pos.X - r.Position.X, 0, pos.Z - r.Position.Z).Magnitude
+							local h = hum()
+							if h then pcall(h.MoveTo, h, K.backingOff() and r.Position or pos) end
+							return flat
+						end
 						local d = pos - r.Position
 						local dist = d.Magnitude
 						if dist < 0.4 or K.backingOff() then
@@ -22180,10 +22138,19 @@ do
 						local sp = math.min(flySpeed() * (scale or 1), dist * (gain or 8)) * (1 - math.random() * 0.05)
 						r.AssemblyLinearVelocity = d.Unit * sp
 						return dist
-					end)
+					end
 					local flyTo = CTN_JIT(function(pos, reach, alive, timeout)
 						local t0 = os.clock()
 						local ok = false
+						if walking() then
+							while K.alive and alive() and os.clock() - t0 < (timeout or 60) do
+								local r = root()
+								if not r then break end
+								if steerTo(r, pos) <= reach then ok = true break end
+								RunService.Heartbeat:Wait()
+							end
+							return ok
+						end
 						while K.alive and alive() and os.clock() - t0 < (timeout or 60) do
 							local r = root()
 							if not r then break end
@@ -22200,7 +22167,7 @@ do
 						if r then r.AssemblyLinearVelocity = Vector3.zero end
 						return ok
 					end)
-					local flyPath = CTN_JIT(function(pos, reach, alive, timeout)
+					local flyPathRaw = CTN_JIT(function(pos, reach, alive, timeout)
 						alive = alive or function() return true end
 						local r = root()
 						if not r then return false end
@@ -22217,7 +22184,44 @@ do
 						restoreControl()
 						return ok
 					end)
+					local function flyPath(pos, reach, alive, timeout)
+						alive = alive or function() return true end
+						if S.GoMethod == "Hop" and not forceFly and type(env.hop) == "function" then
+							local t0 = os.clock()
+							while K.alive and alive() and os.clock() - t0 < (timeout or 90) do
+								if K.backingOff() then
+									RunService.Heartbeat:Wait()
+								else
+									local ok, res = pcall(env.hop, pos, reach, function() return not (K.alive and alive()) or K.backingOff() end)
+									if ok and res then return true end
+									if not ok or not K.backingOff() then break end
+								end
+							end
+							if not (K.alive and alive()) then return false end
+							forceFly = true
+							local ran, res = pcall(flyPathRaw, pos, reach, alive, timeout)
+							forceFly = false
+							return ran and res
+						end
+						if not walking() then return flyPathRaw(pos, reach, alive, timeout) end
+						local t0 = os.clock()
+						while alive() and os.clock() - t0 < (timeout or 90) do
+							local r = root()
+							if not r then return false end
+							local before = (pos - r.Position).Magnitude
+							if env.walkTo(pos, reach + 3, 10, function() return not alive() end) then return true end
+							r = root()
+							if not r then return false end
+							if (pos - r.Position).Magnitude > before - 8 then break end
+						end
+						if not alive() then return false end
+						forceFly = true
+						local ran, res = pcall(flyPathRaw, pos, reach, alive, timeout)
+						forceFly = false
+						return ran and res
+					end
 					K.flyPath = flyPath
+					local function approach(pos, reach, alive) return flyPath(pos, reach, alive) end
 
 					local portalPart = CTN_JIT(function(model)
 						if not model then return nil end
@@ -22408,20 +22412,43 @@ do
 						end
 						return carryFlag
 					end
-					local eggValue = CTN_JIT(function(record)
+					local eggInfo = CTN_JIT(function(record)
 						local dir = type(data.Assets) == "table" and data.Assets.Directory
 						local info = type(dir) == "table" and dir[tostring(record.AssetCategory)] or nil
 						local rate = type(info) == "table" and tonumber(info.EarningRate) or nil
-						if not rate then return nil, tostring(record.AssetCategory) end
+						if not rate then return nil end
+						local rarity = type(info.Rarity) == "table" and info.Rarity or {}
 						local scale = tonumber(record.AssetScale) or 1
 						local factor = scale > 5 and (scale / 5) ^ 1.2 * 19.637875755794113 or scale ^ 1.85
-						local mut = 1
+						local mut, weight = 1, 0
 						if type(data.Mutations) == "table" and type(data.Mutations.EarningsFor) == "function" then
 							local ok, v = pcall(data.Mutations.EarningsFor, type(record.Mutations) == "table" and record.Mutations or {})
 							if ok and type(v) == "number" then mut = v end
 						end
-						return rate * factor * mut, tostring(info.DisplayName or record.AssetCategory)
+						if type(data.EggRecords) == "table" and type(data.EggRecords.WeightKgForScale) == "function" then
+							local ok, v = pcall(data.EggRecords.WeightKgForScale, record.AssetCategory, scale)
+							if ok and type(v) == "number" then weight = v end
+						end
+						return {
+							value = rate * factor * mut,
+							name = tostring(info.DisplayName or record.AssetCategory),
+							category = tostring(record.AssetCategory),
+							rarity = tonumber(rarity.RarityNumber or rarity.Rank) or 0,
+							rarityName = tostring(rarity.DisplayName or rarity._id or rarity.Name or "Unknown"),
+							mutation = mut,
+							weight = weight,
+						}
 					end)
+					local function eggWanted(entry)
+						local picky = next(S.TargetRarities) ~= nil or next(S.TargetCategories) ~= nil or (tonumber(S.MinRarity) or 0) > 0
+						if entry.value == nil then return not picky end
+						if entry.value < (tonumber(S.MinPrice) or 0) then return false end
+						if entry.rarity < (tonumber(S.MinRarity) or 0) then return false end
+						if next(S.TargetRarities) ~= nil and not S.TargetRarities[entry.rarityName] then return false end
+						if next(S.TargetCategories) ~= nil and not S.TargetCategories[entry.category] then return false end
+						return true
+					end
+					local PRIORITY_KEY = { ["Best Rarity"] = "rarity", ["Biggest Weight"] = "weight", ["Best Mutation"] = "mutation", ["Highest Value"] = "value" }
 					local promptCache, promptAt = {}, -10
 					local function stealPrompts()
 						if os.clock() - promptAt < 2 then
@@ -22432,52 +22459,49 @@ do
 							if ok then return promptCache end
 						end
 						local out = {}
-						local folder = chain(workspace, "HalloweenDimension", "WorldEggs")
-						if folder then
-							for _, d in ipairs(folder:GetDescendants()) do
-								if d:IsA("ProximityPrompt") and d.Name == "StealPrompt" and d.Enabled then out[#out + 1] = d end
+						for _, part in ipairs(workspace:GetChildren()) do
+							if part.Name == "SmartPromptPart" then
+								local pr = part:FindFirstChild("CarryHalloweenEgg")
+								if pr and pr.Enabled then out[#out + 1] = pr end
 							end
 						end
 						promptCache, promptAt = out, os.clock()
 						return out
 					end
-					local listAt, listKey = -10, nil
+					local listAt = -10
 					function K.eggList(force)
-						local key = tostring(S.Sort) .. tostring(S.MinPrice)
-						if not force and key == listKey and os.clock() - listAt < 0.6 then return K.Eggs end
-						listAt, listKey = os.clock(), key
-						local records = {}
-						if type(data.EggState) == "table" and type(data.EggState.ReadFieldEggs) == "function" then
-							local ok, res = pcall(data.EggState.ReadFieldEggs)
-							if ok and type(res) == "table" and type(res.Records) == "table" then
-								for _, rec in pairs(res.Records) do
-									if type(rec) == "table" and rec.State ~= "Claimed" and rec.BottomCFrame then records[#records + 1] = rec end
-								end
-							end
-						end
+						if not force and not K.listDirty and os.clock() - listAt < 0.6 then return K.Eggs end
+						listAt, K.listDirty = os.clock(), false
+						local models = game:GetService("CollectionService"):GetTagged("HalloweenWorldEgg")
 						local r = root()
 						local list = {}
 						for _, pr in ipairs(stealPrompts()) do
 							local pos = posOf(pr.Parent)
 							if pos then
 								local entry = { prompt = pr, pos = pos, name = "Halloween Egg", dist = r and (pos - r.Position).Magnitude or 0 }
-								local best, bd
-								for _, rec in ipairs(records) do
-									local d = (rec.BottomCFrame.Position - pos).Magnitude
-									if d < 14 and (not bd or d < bd) then best, bd = rec, d end
+								local model, md
+								for _, m in ipairs(models) do
+									local d = (m:GetPivot().Position - pos).Magnitude
+									if d < 8 and (not md or d < md) then model, md = m, d end
 								end
-								if best then
-									local v, nm = eggValue(best)
-									entry.value, entry.name, entry.uid = v, nm or entry.name, best.Uid
+								local source = model and model:GetAttribute("PreparedSourceName")
+								local info = type(source) == "string" and eggInfo({ AssetCategory = source }) or nil
+								if info then
+									for k, v in pairs(info) do entry[k] = v end
 								end
-								if entry.value == nil or entry.value >= (tonumber(S.MinPrice) or 0) then list[#list + 1] = entry end
+								if eggWanted(entry) then list[#list + 1] = entry end
 							end
 						end
+						local key = PRIORITY_KEY[S.Priority]
 						table.sort(list, function(a, b)
-							if S.Sort == "Price" then
-								local av, bv = a.value or -1, b.value or -1
+							if S.Priority == "Lowest Value" then
+								local av, bv = a.value or math.huge, b.value or math.huge
+								if av ~= bv then return av < bv end
+							elseif key then
+								local av, bv = a[key] or -1, b[key] or -1
 								if av ~= bv then return av > bv end
 							end
+							if (a.rarity or -1) ~= (b.rarity or -1) then return (a.rarity or -1) > (b.rarity or -1) end
 							return a.dist < b.dist
 						end)
 						K.Eggs = list
@@ -22692,7 +22716,7 @@ do
 					end
 					function K.openShop(cancel) return K.goPrompt(function() return chain(workspace, "HalloweenDimension", "EggShop", "Plinth", "EggShopPrompt") end, "the event shop", true, nil, cancel) end
 					function K.openHalloweenEgg(cancel) return K.goPrompt(function() return chain(workspace, "HalloweenEggHolders", "PromptPoint", "HalloweenEggPrompt") end, "the Halloween egg", false, nil, cancel) end
-					function K.talkEcho(cancel) return K.goPrompt(function() return chain(workspace, "GhostDog", "RootPart", "PromptPoint", "ProximityPrompt") end, "Echo", false, nil, cancel) end
+					function K.talkEcho(cancel, maxDist) return K.goPrompt(function() return chain(workspace, "GhostDog", "RootPart", "PromptPoint", "ProximityPrompt") end, "Echo", false, maxDist, cancel) end
 					function K.talkStarHandler(cancel) return K.goPrompt(function() return chain(workspace, "World", "Build", "StarHandler", "RootPart", "InteractionPoint", "StarHandlerPrompt") end, "the Star Handler", false, nil, cancel) end
 					function K.goSpawn()
 						local pos = posOf(chain(workspace, "HalloweenDimension", "Spawns", "Spawn"))
@@ -22708,7 +22732,7 @@ do
 						return flyPath(pos + Vector3.new(0, 2, 0), 8, function() return K.alive end)
 					end
 
-					local gen = { kill = 0, steal = 0, pilot = 0, echo = 0, clicks = 0, star = 0, pumpkin = 0, round = 0, openEgg = 0, board = 0, boardP = 0, ticket = 0, full = 0 }
+					local gen = { kill = 0, steal = 0, pilot = 0, echo = 0, fish = 0, clicks = 0, star = 0, pumpkin = 0, round = 0, openEgg = 0, board = 0, boardP = 0, ticket = 0, full = 0, pumpkinReturn = 0 }
 					local actQ = {}
 					function K.inFishScene()
 						return lp:GetAttribute("InGhostFishScene") == true or shownDeep(chain(PG, "GhostDogQuestUI", "Chase"))
@@ -22741,7 +22765,7 @@ do
 								if not inDim() or K.Fleeing then
 									if not inDim() then say("Auto Kill: enter the dimension first") end
 									task.wait(0.8)
-								else
+								else K.act(function() return not (K.alive and g == gen.kill) end, function()
 									local m = nearest(monsterList(S.Monster))
 									local bat = findBat()
 									if not bat then
@@ -22776,7 +22800,7 @@ do
 										say("Auto Kill: no monster found")
 										task.wait(1)
 									end
-								end
+								end) end
 							end
 							restoreHitboxes()
 							restoreControl()
@@ -22819,13 +22843,13 @@ do
 									end
 									K.TargetRare = target ~= nil and S.RareChase == true and target.value ~= nil and target.value >= (tonumber(S.RareMin) or 0)
 									if not target then
-										say("Auto Steal: no egg with a StealPrompt right now")
+										say("Auto Steal: no pickable egg right now")
 										task.wait(1)
 									else
 										say("Going for " .. target.name .. (target.value and (" (" .. fmt(target.value) .. ")") or ""))
 										local pr = target.prompt
 										local reach = math.max(3, math.min(pr.MaxActivationDistance or 10, 10) - 2)
-										if flyPath(target.pos, reach, function() return not cancel() and inDim() and pr.Parent ~= nil and not K.Fleeing end) then
+										if approach(target.pos, reach, function() return not cancel() and inDim() and pr.Parent ~= nil and not K.Fleeing end) then
 											for _ = 1, 3 do
 												if cancel() or carrying() then break end
 												if typeof(fireproximityprompt) == "function" then pcall(fireproximityprompt, pr) end
@@ -23090,27 +23114,21 @@ do
 					end
 					function K.setTicket(on) K.setEcho(on); clickLoop("ticket", TICKET_BUTTONS, on) end
 					local QUEST_FARMS = {
-						["Phantom Ticket (Echo)"] = function(on) K.setTicket(on) end,
 						["Phantom Board"] = function(on) K.setBoard(on) end,
 						["Shooting Star"] = function(on) K.setStar(on) end,
 						["Quest Helpers"] = function(on) K.setHelpers(on) end,
 					}
-					K.QUEST_FARMS = { "Phantom Ticket (Echo)", "Phantom Board", "Shooting Star", "Quest Helpers" }
+					K.QUEST_FARMS = { "Phantom Board", "Shooting Star", "Quest Helpers" }
 					function K.setQuest(on, picked)
-						local any = false
-						if type(picked) == "table" then
-							for name in pairs(QUEST_FARMS) do if picked[name] == true then any = true end end
-						end
+						on = on == true
+						K.setTicket(on)
+						local names = { "Echo quest" }
 						for name, farm in pairs(QUEST_FARMS) do
-							farm(on == true and (not any or picked[name] == true))
+							local run = on and type(picked) == "table" and picked[name] == true
+							farm(run)
+							if run then names[#names + 1] = name end
 						end
-						if on == true then
-							local names = {}
-							for _, name in ipairs(K.QUEST_FARMS) do
-								if not any or picked[name] == true then names[#names + 1] = name end
-							end
-							say("Auto Quest: " .. table.concat(names, ", "))
-						end
+						if on then say("Auto Echo Quest: " .. table.concat(names, ", ")) end
 					end
 					function K.setFull(on)
 						gen.full += 1
@@ -23331,6 +23349,93 @@ do
 						end)
 					end
 
+					local function pumpkinEventOn()
+						if workspace:GetAttribute("HalloweenWorldEvent") ~= "PumpkinMoon" then return false end
+						local ends = tonumber(workspace:GetAttribute("HalloweenWorldEventEndsAt"))
+						return ends == nil or ends > workspace:GetServerTimeNow()
+					end
+					local function pumpkinCarried() return lp:GetAttribute("HalloweenPumpkinCarrying") == true end
+					local function nearestRunaway()
+						local folder = chain(workspace, "HalloweenDimension", "RunawayPumpkins")
+						local r = root()
+						if not folder or not r then return nil end
+						local best, bestDist
+						for _, d in ipairs(folder:GetDescendants()) do
+							if d:IsA("ProximityPrompt") and d.Enabled then
+								local pos = posOf(d.Parent)
+								local dist = pos and (pos - r.Position).Magnitude
+								if dist and (not bestDist or dist < bestDist) then best, bestDist = d, dist end
+							end
+						end
+						return best
+					end
+					function K.setPumpkinReturn(on)
+						gen.pumpkinReturn += 1
+						if on ~= true then return end
+						local g = gen.pumpkinReturn
+						local function stopped() return not (K.alive and g == gen.pumpkinReturn) end
+						local function chase(pr)
+							local function alive() return not stopped() and inDim() and pr.Parent ~= nil and pr.Enabled and not K.Fleeing and not pumpkinCarried() end
+							local reach = math.max(3, math.min(tonumber(pr.MaxActivationDistance) or 10, 12) - 2)
+							local t0, fireAt = os.clock(), nil
+							local start = S.GoMethod == "Hop" and posOf(pr.Parent)
+							if start then flyPath(start + Vector3.new(0, 1.5, 0), reach, alive, 10) end
+							while alive() and os.clock() - t0 < 25 do
+								local r, pos = root(), posOf(pr.Parent)
+								if not r or not pos then break end
+								if steerTo(r, pos + Vector3.new(0, 1.5, 0), 10) <= reach then
+									fireAt = fireAt or os.clock() + math.clamp(tonumber(pr.HoldDuration) or 0, 0, 3) * (1.05 + math.random() * 0.1) + 0.15 + math.random() * 0.3
+									if os.clock() >= fireAt then
+										pcall(fireproximityprompt, pr)
+										task.wait(0.6)
+										if pumpkinCarried() then break end
+										fireAt = nil
+									end
+								else
+									fireAt = nil
+								end
+								RunService.Heartbeat:Wait()
+							end
+							restoreControl()
+							return pumpkinCarried()
+						end
+						task.spawn(function()
+							while not stopped() do
+								task.wait(0.4)
+								if K.Fleeing or not pumpkinEventOn() or typeof(fireproximityprompt) ~= "function" then
+									task.wait(1)
+								elseif not inDim() then
+									if not carrying() then
+										say("Auto Return Pumpkin: the event is on, entering the dimension")
+										K.act(stopped, function() K.enter(stopped) end)
+									end
+									task.wait(2)
+								else K.act(stopped, function()
+									if pumpkinCarried() then
+										local dep = chain(workspace, "HalloweenDimension", "Altar", "PumpkinDeposit")
+										if not dep or not dep:IsA("BasePart") then say("Auto Return Pumpkin: deposit area not found") task.wait(2) return end
+										say("Auto Return Pumpkin: carrying a pumpkin to the deposit area")
+										flyPath(dep.Position, 4, function() return not stopped() and inDim() and pumpkinCarried() and not K.Fleeing end)
+										local t0 = os.clock()
+										while not stopped() and pumpkinCarried() and os.clock() - t0 < 6 do task.wait(0.2) end
+										if pumpkinCarried() then
+											say("Auto Return Pumpkin: the deposit did not register")
+										else
+											K.Returned = (K.Returned or 0) + 1
+											say("Auto Return Pumpkin: returned " .. K.Returned)
+										end
+										restoreControl()
+										return
+									end
+									local pr = nearestRunaway()
+									if not pr then say("Auto Return Pumpkin: waiting for a walking pumpkin") task.wait(0.8) return end
+									say("Auto Return Pumpkin: chasing a pumpkin")
+									chase(pr)
+								end) end
+							end
+						end)
+					end
+
 					function K.setRound(on)
 						gen.round += 1
 						if on ~= true then return end
@@ -23457,6 +23562,218 @@ do
 					end
 					K.echoArtifacts = echoArtifacts
 
+					local function echoStage()
+						local ok, stage = pcall(function()
+							local data = require(ReplicatedStorage.Shared.Save).Peek()
+							return data and data.GhostDogQuest and data.GhostDogQuest.Stage
+						end)
+						return ok and tonumber(stage) or nil
+					end
+
+					local function chasing()
+						return lp:GetAttribute("GhostDogChase") ~= nil or workspace:FindFirstChild("GhostDogChaseScene") ~= nil
+					end
+
+					function K.dodgeChase(live)
+						local vim = game:GetService("VirtualInputManager")
+						local okData, data = pcall(function() return require(ReplicatedStorage.Data.GhostDogQuest) end)
+						local cfg = okData and type(data) == "table" and data.Chase
+						if not cfg then say("Echo: chase data is not readable, dodge it by hand (A / D)", true) return end
+						local held
+						local function hold(key)
+							if key == held then return end
+							if held then pcall(vim.SendKeyEvent, vim, false, held, false, game) end
+							held = key
+							if key then pcall(vim.SendKeyEvent, vim, true, key, false, game) end
+						end
+						local function along(p)
+							local th = math.atan2(p.Z - cfg.Center.Z, p.X - cfg.Center.X)
+							return ((th - cfg.StartAngle + math.pi) % (2 * math.pi) - math.pi) * cfg.Radius
+						end
+						local function lateral(p, d) return data.ChaseFrame(0, d):PointToObjectSpace(p).X end
+						say("Echo: chase started, dodging the sea mines")
+						local ok, err = pcall(function()
+							local mines, scanAt, gone = {}, 0, 0
+							local px, pt, vel, aim = nil, os.clock(), 0, 0
+							while live() do
+								local scene = workspace:FindFirstChild("GhostDogChaseScene")
+								local r = root()
+								if not scene and lp:GetAttribute("GhostDogChase") == nil then
+									gone += 1
+									if gone > 40 then break end
+								else
+									gone = 0
+								end
+								if scene and r then
+									local now = os.clock()
+									if now - scanAt > 0.15 then
+										scanAt, mines = now, {}
+										for _, m in ipairs(scene:GetDescendants()) do
+											if m.Name == "SeaMine" and m:IsA("Model") then mines[#mines + 1] = m end
+										end
+									end
+									local dp = along(r.Position)
+									local x = lateral(r.Position, dp)
+									local dt = now - pt
+									if px and dt > 0 then vel += ((x - px) / dt - vel) * math.min(dt * 20, 1) end
+									px, pt = x, now
+									local threats = {}
+									for _, m in ipairs(mines) do
+										if m.Parent then
+											local p = m:GetPivot().Position
+											local dm = along(p)
+											local gap = dm - dp
+											if gap > -3 and gap < 40 then threats[#threats + 1] = lateral(p, dm) end
+										end
+									end
+									local function clearance(c)
+										local best = 9
+										for _, t in ipairs(threats) do best = math.min(best, math.abs(t - c)) end
+										return best
+									end
+									if clearance(aim) < 6.5 then
+										local pick, top
+										for c = -11, 11 do
+											local cl = clearance(c)
+											local score = (cl >= 6.5 and 100 or cl) - math.abs(c - x) * 0.05
+											if not top or score > top then pick, top = c, score end
+										end
+										aim = pick
+									end
+									local rest = x + vel / 16
+									hold(rest < aim - 1 and Enum.KeyCode.D or rest > aim + 1 and Enum.KeyCode.A or nil)
+								end
+								RunService.Heartbeat:Wait()
+							end
+						end)
+						hold(nil)
+						if not ok then say("Echo: chase steering failed - " .. tostring(err), true) end
+					end
+
+					function K.castAtSpot(live, shift, perfect)
+						local UIS = game:GetService("UserInputService")
+						local okMods, Fishing, Flags = pcall(function()
+							return require(ReplicatedStorage.Shared.Util.Fishing), require(ReplicatedStorage.Shared.Flags.FishingFlags)
+						end)
+						local r, cam = root(), workspace.CurrentCamera
+						local target = okMods and Fishing.QuestPoint("CastTarget")
+						local rod = okMods and Fishing.EquippedRod(lp.Character)
+						if not (target and r and cam and rod) then return false end
+						local flat = Vector3.new(target.X - r.Position.X, 0, target.Z - r.Position.Z).Magnitude
+						local minD, maxD = Flags.MinCastDistance:Get(), Flags.MaxCastDistance:Get()
+						local charge
+						if perfect then
+							charge = (Flags.PerfectMin:Get() + Flags.PerfectMax:Get()) / 2
+						else
+							charge = math.clamp((flat + (shift or 0) - minD) / math.max(maxD - minD, 1), 0, 1)
+						end
+						local want = minD + (maxD - minD) * charge
+						if math.abs(want - flat) > Flags.QuestRadius:Get() - 2 then
+							say("Cast: the ripples are " .. math.floor(flat) .. " studs away, too far or too close for this cast")
+							return false
+						end
+						local holdFor = Flags.ChargeSeconds:Get() * charge ^ (1 / 1.4)
+						local mouse = UIS:GetMouseLocation()
+						local dcam = cam.CFrame:VectorToObjectSpace(cam:ViewportPointToRay(mouse.X, mouse.Y).Direction)
+						local eye = r.Position + Vector3.new(0, 7, 0)
+						local rot = CFrame.lookAt(Vector3.zero, (target - eye).Unit) * CFrame.lookAt(Vector3.zero, dcam):Inverse()
+						local savedType = cam.CameraType
+						r.CFrame = CFrame.lookAt(r.Position, Vector3.new(target.X, r.Position.Y, target.Z))
+						cam.CameraType = Enum.CameraType.Scriptable
+						RunService:BindToRenderStep("LHEchoCast", Enum.RenderPriority.Camera.Value + 2, function()
+							cam.CFrame = CFrame.new(eye) * rot
+						end)
+						say(string.format("Cast: %.0f studs, hold %.2fs%s", want, holdFor, perfect and " (perfect)" or ""))
+						local started = false
+						pcall(function()
+							pcall(rod.Activate, rod)
+							realTask.wait(0.2)
+							started = shownDeep(chain(PG, "FishingUI", "Charge")) == true
+							realTask.wait(math.max(holdFor - 0.2, 0))
+							pcall(rod.Deactivate, rod)
+							realTask.wait(0.4)
+						end)
+						RunService:UnbindFromRenderStep("LHEchoCast")
+						cam.CameraType = savedType
+						return started
+					end
+
+					function K.setFish(on)
+						gen.fish += 1
+						if on ~= true then return end
+						local g = gen.fish
+						task.spawn(function()
+							local function live() return K.alive and g == gen.fish end
+							local okMods, Fishing = pcall(function() return require(ReplicatedStorage.Shared.Util.Fishing) end)
+							local lastEnter, lastWarn = -100, -100
+							local function reeling() return shownDeep(chain(PG, "FishingUI", "Reel")) end
+							local function cycle()
+								local rod = okMods and Fishing.EquippedRod(lp.Character)
+								if not rod then
+									local h = hum()
+									for _, t in ipairs(lp.Backpack:GetChildren()) do
+										if okMods and Fishing.IsRod(t) then rod = t break end
+									end
+									if not rod then
+										if os.clock() - lastWarn > 30 then
+											lastWarn = os.clock()
+											say("Auto Fish: no Haunted Rod in the backpack - finish Echo's quest first (Auto Echo Quest)", true)
+										end
+										sleepFor(3, live)
+										return
+									end
+									if h then pcall(h.EquipTool, h, rod) end
+									sleepFor(0.6, live)
+									return
+								end
+								local spot = Fishing.QuestPoint("CastSpot")
+								local r = root()
+								if not (spot and r) then say("Auto Fish: the fishing spot is not loaded yet") sleepFor(2, live) return end
+								if Vector3.new(spot.X - r.Position.X, 0, spot.Z - r.Position.Z).Magnitude > 6 then
+									say("Auto Fish: going to the fishing spot")
+									flyPath(spot + Vector3.new(0, 3, 0), 3, live)
+									sleepFor(0.5, live)
+									return
+								end
+								if not K.castAtSpot(live, 0, true) then sleepFor(2.5, live) return end
+								local t0 = os.clock()
+								while live() and os.clock() - t0 < 30 do
+									if chasing() then K.dodgeChase(live) return end
+									if reeling() then
+										say("Auto Fish: reeling")
+										while live() and reeling() do
+											pcall(rod.Activate, rod)
+											realTask.wait(0.07 + math.random() * 0.05)
+										end
+										sleepFor(1.5, live)
+										return
+									end
+									task.wait(0.15)
+								end
+							end
+							while live() do
+								task.wait(0.6)
+								if K.Fleeing then
+									task.wait(1)
+								elseif chasing() then
+									K.dodgeChase(live)
+								elseif K.inFishScene() then
+									task.wait(1)
+								elseif not inDim() then
+									if os.clock() - lastEnter > 25 then
+										lastEnter = os.clock()
+										say("Auto Fish: fishing only works inside the Corrupted Realm - entering")
+										K.act(function() return not live() end, function() K.enter(function() return not live() end) end)
+									end
+									task.wait(1)
+								else
+									K.act(function() return not live() end, cycle)
+									sleepFor(0.8 + math.random() * 1.6, live)
+								end
+							end
+						end)
+					end
+
 					function K.setEcho(on)
 						gen.echo += 1
 						if on ~= true then return end
@@ -23486,11 +23803,13 @@ do
 								if okE and type(en) == "boolean" then return en end
 								return true
 							end
-							local lastEnter, lastCastTip, lastRod = -100, -100, -100
+							local lastEnter, lastCastTip, lastRod, castTry = -100, -100, -100, 0
 							while live() do
 								task.wait(0.6)
 								if K.Fleeing then
 									task.wait(1)
+								elseif chasing() then
+									K.dodgeChase(live)
 								elseif K.inFishScene() then
 									say("Echo: chase in progress, hands off")
 									task.wait(1)
@@ -23503,7 +23822,8 @@ do
 									task.wait(1)
 								else K.act(function() return not live() end, function()
 									local objective = questState()
-									local active = objective ~= nil
+									local stage = echoStage()
+									local active = objective ~= nil or stage == 3
 									if closeEchoDialog() then sleepFor(0.5, live) end
 									local count = textOf({ "GhostDogQuestUI", "Memories", "Header", "Count" })
 									local objLow = objective and string.lower(objective) or ""
@@ -23601,7 +23921,12 @@ do
 										say("Echo: not in the world here yet: " .. table.concat(miss, "; ") .. " - they appear on the GhostDogPillar once Echo has given the quest (talk to him)")
 									end
 									local lowObj = objLow
-									if not did and active and (allFound or string.find(lowObj, "fish", 1, true) or string.find(lowObj, "cast", 1, true) or string.find(lowObj, "ripple", 1, true)) then
+									if not did and stage == 2 and os.clock() - lastTalk > 15 then
+										lastTalk = os.clock()
+										K.goPrompt(function() return chain(workspace, "GhostFisherman", "HumanoidRootPart", "PromptPoint", "ProximityPrompt") end, "the Ghost Fisherman", false, 4000, function() return not live() end)
+										did = true
+									end
+									if not did and active and stage ~= 2 and (allFound or stage == 3 or string.find(lowObj, "fish", 1, true) or string.find(lowObj, "cast", 1, true) or string.find(lowObj, "ripple", 1, true)) then
 										local spot = workspace:FindFirstChild("GhostDogCastSpot")
 										local fh = spot and spot:FindFirstChild("FishHere", true)
 										local spos = fh and posOf(fh)
@@ -23625,15 +23950,25 @@ do
 													say("Echo: no fishing rod in the backpack - asking the Ghost Fisherman")
 													K.goPrompt(function() return chain(workspace, "GhostFisherman", "HumanoidRootPart", "PromptPoint", "ProximityPrompt") end, "the Ghost Fisherman", false, 900, live)
 												end
-												if os.clock() - lastCastTip > 60 then
+												sleepFor(0.5, live)
+												local casts = { 0, 3, -3, 6, -6 }
+												castTry += 1
+												if K.castAtSpot(live, casts[(castTry - 1) % #casts + 1]) then
+													local t0 = os.clock()
+													while live() and not chasing() and os.clock() - t0 < 30 do task.wait(0.2) end
+													if chasing() then K.dodgeChase(live) end
+												elseif os.clock() - lastCastTip > 60 then
 													lastCastTip = os.clock()
-													say("Echo: at FISH HERE - cast by hand now: hold the mouse on the glowing ripples, release when the bar is full", true)
-												else
-													say("Echo: at FISH HERE - cast by hand (hold, release when the bar is full)")
+													say("Echo: cannot cast here - is the Haunted Rod equipped and the ripples in range?", true)
 												end
 											end
 											did = true
 										end
+									end
+									if not did and active and string.find(objLow, "bring", 1, true) and os.clock() - lastTalk > 15 then
+										lastTalk = os.clock()
+										K.talkEcho(function() return not live() end, 4000)
+										did = true
 									end
 									if not did and active and objective and string.find(string.lower(objective), "follow", 1, true) then
 										local echo = chain(workspace, "GhostDog", "RootPart") or chain(workspace, "GhostDog")
@@ -23848,7 +24183,7 @@ do
 					end)
 
 					K.Active = {}
-					for _, name in ipairs({ "setKill", "setSteal", "setClicks", "setBoard", "setTicket", "setStar", "setPumpkin", "setRound", "setOpenEgg", "setPilot", "setEcho", "setFull" }) do
+					for _, name in ipairs({ "setKill", "setSteal", "setClicks", "setBoard", "setTicket", "setStar", "setPumpkin", "setPumpkinReturn", "setRound", "setOpenEgg", "setPilot", "setEcho", "setFull" }) do
 						local fn = K[name]
 						if fn then
 							K[name] = function(on, ...)
@@ -23888,7 +24223,7 @@ do
 						if not K.alive then return end
 						K.alive = false
 						pcall(function() if getgenv().YslemHubReport == hubReport then getgenv().YslemHubReport = nil end end)
-						gen.kill += 1; gen.steal += 1; gen.pilot += 1; gen.echo += 1; gen.clicks += 1; gen.star += 1; gen.pumpkin += 1; gen.round += 1; gen.openEgg += 1; gen.board += 1; gen.ticket += 1; gen.full += 1
+						gen.kill += 1; gen.steal += 1; gen.pilot += 1; gen.echo += 1; gen.fish += 1; gen.clicks += 1; gen.star += 1; gen.pumpkin += 1; gen.round += 1; gen.openEgg += 1; gen.board += 1; gen.ticket += 1; gen.full += 1; gen.pumpkinReturn += 1
 						restoreHitboxes()
 						restoreControl()
 						for _, c in ipairs(listen.Conns) do pcall(c.Disconnect, c) end
@@ -23919,7 +24254,12 @@ do
 					notify = function(title, t) LinkhiveLib.Banner(title .. ": " .. t, 6) end,
 					copy = function(t) local fn = setclipboard or toclipboard if fn then fn(t) return true end return false end,
 					onCleanup = function(fn) addCleanup(fn) end,
-					data = { EggState = tbl.EggState, Assets = tbl.Assets, Mutations = tbl.Mutations },
+					data = { EggState = tbl.EggState, Assets = tbl.Assets, Mutations = tbl.Mutations, EggRecords = tbl.EggRecords },
+					walkTo = function(pos, reach, timeout, cancel) return saeApi.WalkTo(pos, reach, timeout, cancel) end,
+					hop = function(pos, reach, cancel)
+						local engine = saeApi.InstantEngine
+						return engine ~= nil and type(engine.hop) == "function" and engine.hop(pos, reach, cancel)
+					end,
 				})
 				local S = K.S
 				local sec = halloweenTab:CreateSection({ Name = "Halloween", Expanded = true })
@@ -23928,17 +24268,86 @@ do
 					statusRow:Set(K.StatusLine .. "\n" .. (K.Status or ""))
 				end
 
-				sec:CreateToggle({ Name = "Auto Collect Halloween Egg", Default = false, NoRestore = true,
-					Note = "steals the eggs of the Corrupted Realm (most expensive first), leaves the dimension and delivers with your delivery method",
+				local function nameSet(selected)
+					local out = {}
+					if type(selected) == "table" then
+						for k, v in pairs(selected) do
+							if v == true and type(k) == "string" then out[k] = true
+							elseif type(v) == "string" then out[v] = true end
+						end
+					end
+					return out
+				end
+				local function refilter() K.listDirty = true end
+				sec:CreateToggle({ Name = "Auto Steal Halloween Egg", Default = false, NoRestore = true,
+					Note = "steals the eggs of the Corrupted Realm in your priority order, leaves the dimension and delivers with your delivery method",
 					Callback = function(on) K.setSteal(on == true) end })
+				sec:CreateDropdown({ Name = "Halloween Steal Priority", Options = stealPriorityOptions, Default = S.Priority,
+					Callback = function(v)
+						if table.find(stealPriorityOptions, v) then S.Priority = v; refilter() end
+					end })
+				local minRarityOptions, rarityNumberByName = saeApi.MinRarityOptions or { "Any" }, saeApi.RarityNumberByName or { Any = 0 }
+				local rarityPick = {}
+				for i = 2, #minRarityOptions do rarityPick[#rarityPick + 1] = minRarityOptions[i] end
+				fixNoneLabel(sec:CreateMultiDropdown({ Name = "Halloween Target Rarity", Default = {}, Options = rarityPick,
+					Note = "Only steal eggs of the chosen rarities (empty = all)",
+					Callback = function(v) S.TargetRarities = nameSet(v); refilter() end }))
+				sec:CreateDropdown({ Name = "Halloween Min Rarity", Options = minRarityOptions, Default = minRarityOptions[1],
+					Note = "Steal eggs of the chosen rarity and every rarity above it",
+					Callback = function(v) S.MinRarity = rarityNumberByName[v] or 0; refilter() end })
+				createValueSlider(sec, { Name = "Halloween Min Steal Value",
+					Note = "Skip eggs worth less than this. Drag or type 250k, 50m, 1.5b",
+					OnRaw = function(raw) S.MinPrice = tonumber(raw) or 0; refilter() end })
+				if saeApi.EggOptions then
+					fixNoneLabel(sec:CreateMultiDropdown({ Name = "Halloween Target Eggs", Default = {}, Options = saeApi.EggOptions,
+						Note = "Only steal these eggs (empty = all)",
+						Callback = function(v)
+							local cats = {}
+							for label in pairs(nameSet(v)) do
+								local cat = saeApi.EggOptionCategory[label]
+								if cat then cats[cat] = true end
+							end
+							S.TargetCategories = cats; refilter()
+						end }))
+				end
+				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Hop", "Fly", "Run" }, Default = S.GoMethod,
+					Note = "How every Halloween feature moves you (steal, hit mobs, quest, star, pumpkins): Hop (the Instant TP hops, fast and never stuck on walls), Fly (slow, above the ground) or Run (on the ground)",
+					Callback = function(v) if v == "Hop" or v == "Fly" or v == "Run" then S.GoMethod = v end end })
+				if saeApi.Method then
+					local deliveryHandle
+					deliveryHandle = sec:CreateDropdown({ Name = "Halloween Delivery Method", Options = saeApi.Method.Names, Default = saeApi.Method.Current(),
+						Note = "Same setting as the Delivery Method of the Farm tab: how the stolen egg gets home once you are out of the dimension",
+						Callback = function(v)
+							if saeApi.MethodReady and table.find(saeApi.Method.Names, v) and saeApi.Method.Current() ~= v then saeApi.Method.Apply(v) end
+						end })
+					local baseApply = saeApi.Method.Apply
+					saeApi.Method.Apply = function(name)
+						baseApply(name)
+						if type(deliveryHandle) == "table" and type(deliveryHandle.Set) == "function" then
+							pcall(deliveryHandle.Set, deliveryHandle, saeApi.Method.Current(), false)
+						end
+					end
+					addCleanup(function() saeApi.Method.Apply = baseApply end)
+				end
+				sec:CreateToggle({ Name = "Auto Hit Mobs", Default = false, NoRestore = true,
+					Note = "flies to the monsters of the dimension and swings the best bat of your backpack at them",
+					Callback = function(on) K.setKill(on == true) end })
+				sec:CreateDropdown({ Name = "Mob To Hit", Options = K.MONSTERS, Default = S.Monster,
+					Callback = function(v) if table.find(K.MONSTERS, v) then S.Monster = v end end })
+				sec:CreateToggle({ Name = "Auto Return Pumpkin Event", Default = false, NoRestore = true,
+					Note = "Pumpkin Moon only: catches the walking pumpkins and carries them to the pumpkin deposit area, enters the dimension when the event starts",
+					Callback = function(on) K.setPumpkinReturn(on == true) end })
 				sec:CreateToggle({ Name = "Auto Farm Halloween Egg", Default = false, NoRestore = true,
-					Note = "opens the Halloween egg at your base every few seconds; can run together with Collect",
+					Note = "opens the Halloween egg at your base every few seconds; can run together with Auto Steal Halloween Egg",
 					Callback = function(on) K.setOpenEgg(on == true) end })
+				sec:CreateToggle({ Name = "Auto Fish", Default = false, NoRestore = true,
+					Note = "needs the Haunted Rod (finish Auto Echo Quest first): casts with a perfect charge at the Ghost Fisherman's ripples, clicks through the reel and dodges the ghost fish chase",
+					Callback = function(on) K.setFish(on == true) end })
 				local questOn, questPick = false, {}
-				sec:CreateToggle({ Name = "Auto Quest", Default = false, NoRestore = true,
-					Note = "runs the sub-categories selected below (none selected = all of them); off = all of them stop",
+				sec:CreateToggle({ Name = "Auto Echo Quest", Default = false, NoRestore = true,
+					Note = "plays through Echo the ghostly dog's quest (talk, memories, fishing spot, Phantom Express ticket); the extras selected below run along with it",
 					Callback = function(on) questOn = on == true; K.setQuest(questOn, questPick) end })
-				sec:CreateMultiDropdown({ Name = "Quest Sub-category", Default = {}, Options = K.QUEST_FARMS,
+				sec:CreateMultiDropdown({ Name = "Echo Quest Extras", Default = {}, Options = K.QUEST_FARMS,
 					Callback = function(picked) questPick = picked; if questOn then K.setQuest(true, picked) end end })
 				sec:CreateToggle({ Name = "Auto Pumpkin Boom", Default = false, NoRestore = true,
 					Note = "pumpkin boss: flies over the drops the server announces, then hands them in at the altar",
