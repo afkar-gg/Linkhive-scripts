@@ -22336,7 +22336,8 @@ do
 					S.TargetRarities = {}
 					S.TargetCategories = {}
 					S.GoMethod = "Hop"
-					S.CarryMethod = "Walk"
+					S.CarryMethod = "Fast"
+					S.MaxCarry = 2500
 					S.Monster = "Nearest"
 					S.PortalFallback = true
 					S.FlyHeight = 30
@@ -22865,6 +22866,8 @@ do
 						local models = game:GetService("CollectionService"):GetTagged("HalloweenWorldEgg")
 						local r = root()
 						local list = {}
+						local carryLimit = tonumber(S.MaxCarry) or 0
+						local home = carryLimit > 0 and K.safePoint and K.safePoint() or nil
 						for _, pr in ipairs(stealPrompts()) do
 							local pos = posOf(pr.Parent)
 							if pos then
@@ -22879,7 +22882,8 @@ do
 								if info then
 									for k, v in pairs(info) do entry[k] = v end
 								end
-								if eggWanted(entry) then list[#list + 1] = entry end
+								local close = not home or Vector3.new(pos.X - home.X, 0, pos.Z - home.Z).Magnitude <= carryLimit
+								if close and eggWanted(entry) then list[#list + 1] = entry end
 							end
 						end
 						local key = PRIORITY_KEY[S.Priority]
@@ -23216,6 +23220,7 @@ do
 						local x = r and math.clamp(r.Position.X, zone.Position.X - halfX, zone.Position.X + halfX) or entry.X
 						return Vector3.new(x, entry.Y, zone.Position.Z + zone.Size.Z / 2 - 14)
 					end
+					K.safePoint = safePoint
 					function K.deliverInDim(cancel)
 						local function counts() return { lp:GetAttribute("HalloweenDelivered") or 0, lp:GetAttribute("HalloweenLost") or 0, lp:GetAttribute("HalloweenSeized") or 0, lp:GetAttribute("HalloweenDropped") or 0, lp:GetAttribute("HalloweenKnocked") or 0 } end
 						local before = counts()
@@ -23230,8 +23235,55 @@ do
 						local t0 = os.clock()
 						local function alive() return K.alive and not cancel() and inDim() and carrying() end
 						local ranPath, reached
-						if S.CarryMethod == "Hop" then
-							ranPath, reached = pcall(flyPath, spot, 6, alive)
+						if S.CarryMethod ~= "Walk" then
+							local ghosts = chain(workspace, "HalloweenDimension", "Ghosts")
+							local mul = tonumber(S.CarryMul) or 2.8
+							local full, hold = tonumber(S.GhostGapFull) or 350, tonumber(S.GhostGapHold) or 480
+							ranPath, reached = pcall(function()
+								local lastAt, lastPos = os.clock(), root() and root().Position
+								local cruiseY = (lastPos and lastPos.Y or spot.Y) + 10
+								local solid = {}
+								K.CarrySolid = solid
+								local function noclip()
+									local c = lp.Character
+									if not c then return end
+									for _, d in ipairs(c:GetDescendants()) do
+										if d:IsA("BasePart") and d.CanCollide then solid[d] = true; d.CanCollide = false end
+									end
+								end
+								noclip()
+								while alive() do
+									local r, h = root(), hum()
+									if not r then return false end
+									local flat = Vector3.new(spot.X - r.Position.X, 0, spot.Z - r.Position.Z)
+									if flat.Magnitude <= 6 then return true end
+									if os.clock() - t0 > 90 then return false end
+									local gap
+									if ghosts then
+										for _, g in ipairs(ghosts:GetChildren()) do
+											if g:GetAttribute("GhostTarget") == lp.UserId then
+												local p = g:GetPivot().Position
+												gap = Vector3.new(p.X - r.Position.X, 0, p.Z - r.Position.Z).Magnitude
+												break
+											end
+										end
+									end
+									local scale = gap and math.clamp((hold - gap) / (hold - full), 0.1, 1) or 1
+									local speed = math.min(walkSpeed() * mul * scale, flat.Magnitude * 8)
+									local v = flat.Unit * speed
+									r.AssemblyLinearVelocity = Vector3.new(v.X, math.clamp((cruiseY - r.Position.Y) * 8, -80, 80), v.Z)
+									noclip()
+									if os.clock() - lastAt > 0.5 then
+										if lastPos and h and (r.Position - lastPos).Magnitude < 8 then h.Jump = true end
+										lastAt, lastPos = os.clock(), r.Position
+									end
+									RunService.Heartbeat:Wait()
+								end
+								return false
+							end)
+							for part in pairs(K.CarrySolid or {}) do pcall(function() part.CanCollide = true end) end
+							K.CarrySolid = nil
+							restoreControl()
 						else
 							ranPath, reached = pcall(function()
 								local lastAt, lastPos = os.clock(), root() and root().Position
@@ -24784,9 +24836,12 @@ do
 							S.TargetCategories = cats; refilter()
 						end }))
 				end
-				sec:CreateDropdown({ Name = "Halloween Carry Method", Options = { "Walk", "Hop" }, Default = S.CarryMethod,
-					Note = "How a stolen egg gets to the safe zone, where the game delivers it. Walk runs at your normal speed (the game accepts it). Hop teleports in jumps: faster, but the game often counts the egg as lost",
-					Callback = function(v) if v == "Walk" or v == "Hop" then S.CarryMethod = v end end })
+				sec:CreateSlider({ Name = "Halloween Max Carry Distance", Min = 300, Max = 2500, Default = S.MaxCarry, Increment = 50, AllowDecimals = false,
+					Note = "Only steal eggs at most this many studs from the safe zone (2500 = any). Short carries get delivered more often than long ones",
+					Callback = function(v) S.MaxCarry = tonumber(v) or 2500; refilter() end })
+				sec:CreateDropdown({ Name = "Halloween Carry Method", Options = { "Fast", "Walk" }, Default = S.CarryMethod,
+					Note = "How a stolen egg gets to the safe zone, where the game delivers it. Fast flies smoothly at about 2.8x your walk speed (the game loses the egg above roughly 1000 studs/s or on any teleport hop). Walk runs at your normal speed",
+					Callback = function(v) if v == "Fast" or v == "Walk" then S.CarryMethod = v end end })
 				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Hop", "Fly", "Run" }, Default = S.GoMethod,
 					Note = "How every Halloween feature moves you (steal, hit mobs, quest, star, pumpkins): Hop (inside the dimension: the Instant TP hops, fast and never stuck on walls; in the world it walks, since the server rewinds hops there), Fly (slow, above the ground) or Run (on the ground)",
 					Callback = function(v) if v == "Hop" or v == "Fly" or v == "Run" then S.GoMethod = v end end })
