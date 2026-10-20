@@ -16713,7 +16713,7 @@ end
 		local flag4 = false
 		local connection = nil
 		local ragdollSuppressUntil = 0
-		local setRagdollCharacter = nil
+		local ragdollHooks = {}
 		local ragdollCharacterConnections = {}
 		local ragdollHumanoidConnections = {}
 		local ragdollGeneration = 0
@@ -16953,7 +16953,7 @@ end
 
 			if character ~= ragdollCharacter then
 				if character then
-					setRagdollCharacter(character)
+					ragdollHooks.setCharacter(character)
 				else
 					ragdollGeneration += 1
 					disconnectAll(ragdollHumanoidConnections)
@@ -16969,7 +16969,7 @@ end
 			end
 
 			if ragdollCharacter:FindFirstChildOfClass("Humanoid") ~= humanoid then
-				setRagdollCharacter(ragdollCharacter)
+				ragdollHooks.setCharacter(ragdollCharacter)
 			end
 		end
 
@@ -17008,7 +17008,7 @@ end
 			end
 		end
 
-		setRagdollCharacter = MV_OMIT(function(character5)
+		ragdollHooks.setCharacter = MV_OMIT(function(character5)
 			ragdollGeneration += 1
 			local generation = ragdollGeneration
 			disconnectAll(ragdollHumanoidConnections)
@@ -17082,7 +17082,7 @@ end
 				if flag4 then
 					task.defer(function()
 						if flag4 and character == localPlayer.Character then
-							setRagdollCharacter(character)
+							ragdollHooks.setCharacter(character)
 						end
 					end)
 				end
@@ -17117,12 +17117,12 @@ end
 
 			trackCharacterConnection(saeApi.OnHumanoidChanged(function()
 				if flag4 and localPlayer.Character then
-					setRagdollCharacter(localPlayer.Character)
+					ragdollHooks.setCharacter(localPlayer.Character)
 				end
 			end))
 
 			if localPlayer.Character then
-				setRagdollCharacter(localPlayer.Character)
+				ragdollHooks.setCharacter(localPlayer.Character)
 			end
 		end
 
@@ -21140,7 +21140,7 @@ findCarriedModel = MV_OMIT(function()
 	return nil
 end)
 
-local releaseDisguise
+local disguiseHooks = {}
 
 do
 	--!mv:omit
@@ -21195,8 +21195,6 @@ do
 		return result
 	end
 
-	local semiHidePrompts
-
 	--!mv:omit
 	local function applyDisguise(disguiseCharacter, disguiseOffset, force, cameraCFrame)
 		local currentCamera = workspace.CurrentCamera
@@ -21208,7 +21206,7 @@ do
 		carryState.Disguise = disguise
 		task.delay(force and 120 or 14, function()
 			if carryState.Disguise == disguise then
-				releaseDisguise()
+				disguiseHooks.release()
 			end
 		end)
 		local disguiseModels = { disguiseCharacter }
@@ -21255,7 +21253,7 @@ do
 			if os.clock() - lastScan > 0.25 then
 				lastScan = os.clock()
 				if disguise.Semi then
-					semiHidePrompts(true)
+					disguiseHooks.semiHide(true)
 				end
 				pcall(function()
 					for _, descendant in ipairs(disguiseCharacter:GetDescendants()) do
@@ -21331,7 +21329,7 @@ do
 	end
 
 	local semiPromptSaved = nil
-	semiHidePrompts = MV_OMIT(function(hide)
+	disguiseHooks.semiHide = MV_OMIT(function(hide)
 		pcall(function()
 			local service = game:GetService("ProximityPromptService")
 			if hide then
@@ -21414,7 +21412,7 @@ do
 
 	--!mv:omit
 	local function semiControls(on)
-		semiHidePrompts(not on)
+		disguiseHooks.semiHide(not on)
 		semiSink(not on)
 		pcall(function()
 			local scripts = localPlayer:FindFirstChild("PlayerScripts")
@@ -21431,7 +21429,7 @@ do
 	end
 
 	LinkhiveLib.ReleaseCamera = function()
-		releaseDisguise()
+		disguiseHooks.release()
 	end
 
 	LinkhiveLib.ReleaseBackHome = function(home)
@@ -21440,7 +21438,7 @@ do
 			return
 		end
 		if typeof(home) ~= "Vector3" then
-			releaseDisguise()
+			disguiseHooks.release()
 			return
 		end
 		task.spawn(MV_OMIT(function()
@@ -21467,7 +21465,7 @@ do
 				RunService.Heartbeat:Wait()
 			end
 			if carryState.Disguise == frozen then
-				releaseDisguise()
+				disguiseHooks.release()
 			end
 		end))
 	end
@@ -21486,7 +21484,7 @@ do
 		return carryState.Disguise ~= nil and carryState.Disguise.Semi == true
 	end
 
-	releaseDisguise = MV_OMIT(function()
+	disguiseHooks.release = MV_OMIT(function()
 		local disguise = carryState.Disguise
 		if not disguise then
 			return
@@ -21940,7 +21938,7 @@ do
 			humanoid.PlatformStand = platformStand
 		end)
 
-		releaseDisguise()
+		disguiseHooks.release()
 		clearBusy()
 
 		if isCarryValid() and carryState.Carrying then
@@ -21962,7 +21960,7 @@ do
 				end
 			end)
 
-			releaseDisguise()
+			disguiseHooks.release()
 			clearBusy()
 			setFlashRequest(colorPalette.Bad, 1.6)
 		end
@@ -22076,7 +22074,7 @@ do
 		end
 
 		if flag5 then
-			releaseDisguise()
+			disguiseHooks.release()
 			local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
 
 			if humanoid and humanoid.PlatformStand then
@@ -22111,7 +22109,7 @@ do
 		end
 
 		table.clear(guardConnections)
-		releaseDisguise()
+		disguiseHooks.release()
 		clearBusy()
 		antiGuard.Render = nil
 		antiGuard.ShowPanel = nil

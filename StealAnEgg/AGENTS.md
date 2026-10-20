@@ -75,6 +75,9 @@ Rules:
    no directive of its own.
 3. Do not add `MV_OMIT` / `--!mv:vm` to anything new without checking rule 2. The AST check used for this pass
    (`luau-ast` -> function table -> reference closure) found 0 violations; redo it after large edits.
+   A plaintext function must also never call a local that is forward-declared (`local f` / `local f = nil`) and assigned later;
+   the upvalue is patched when the closure is created and stays nil. Hold such late-bound functions in a table slot
+   (`hooks.f = MV_OMIT(function ... end)`, called as `hooks.f()`).
 4. The six `ui/*.luau` modules stay on `--!mv:omit` (plaintext) on purpose.
 5. `LinkHive_Centurion.lua` is generated from `LinkHive.lua` and must never be hand-edited: the MoonVeil shim becomes the
    `CTN_` shim, `--!mv:vm skid` local functions become `local f = CTN_JIT(function ... end)`, `--!mv:omit` and
