@@ -2187,9 +2187,9 @@ do
 				BeatGuard = false,
 				SlowUntil = 0,
 				SlowFactor = 0.3,
-				InstantSteal = false,
-				Teleport = true,
-				GoMethod = "Semi TP",
+				InstantSteal = true,
+				Teleport = false,
+				GoMethod = "Run",
 				StopMode = false,
 				LineDrop = true,
 				Stops = 3,
@@ -2214,7 +2214,7 @@ do
 				HopStep = 350,
 				HopGap = 0.1,
 				HopLift = 42,
-				HopStop = 14,
+				HopStop = 48,
 				GetUp = true,
 				ShakeInside = 1,
 				CarryScale = 1,
@@ -2229,7 +2229,7 @@ do
 				RunSpeed = 1,
 				RunWait = 0,
 				RunAnimate = true,
-				RunHeight = 50,
+				RunHeight = 0,
 				SnapLimit = 90,
 				StraightRun = true,
 				RunStyle = "Velocity",
@@ -4102,7 +4102,7 @@ do
 			Name = "Go Method",
 			Note = "How you reach the egg: Run (on the ground), Fly (above the ground), Semi TP (the yslem clown goes through the Light Dark portal while you stay frozen; with Instant Steal as Delivery Method the Instant Steal way is used) or Smart Semi TP (only takes the Light Dark portal when the egg is much closer to it than to you, otherwise runs)",
 			Options = saeApi.GoMethod.Names,
-			Default = "Semi TP",
+			Default = "Run",
 			Callback = function(goMethodName)
 				if table.find(saeApi.GoMethod.Names, goMethodName) and saeApi.GoMethod.Current() ~= goMethodName then
 					saeApi.GoMethod.Apply(goMethodName)
@@ -4114,13 +4114,15 @@ do
 			Name = "Delivery Method",
 			Note = "Normal (walk) / Instant TP (standalone: run to the egg, take it, hop home with instantTP) / Delivery Stop (hops with stops) / Instant Steal (standalone: decoy, run to the egg, instantTP home, then the treadmill)",
 			Options = saeApi.Method.Names,
-			Default = "Instant TP",
+			Default = "Instant Steal",
 			Callback = function(deliveryMethodName)
 				if saeApi.MethodReady and table.find(saeApi.Method.Names, deliveryMethodName) and saeApi.Method.Current() ~= deliveryMethodName then
 					saeApi.Method.Apply(deliveryMethodName)
 				end
 			end,
 		})
+
+		saeApi.MethodReady = true
 
 		saeApi.PostClone = function()
 			saeApi.DropClone()
