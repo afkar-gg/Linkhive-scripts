@@ -10558,7 +10558,7 @@ end
 					return result == true
 				end
 
-				function E.hop(target, reach, cancelFn)
+				function E.hop(target, reach, cancelFn, stepCap)
 					local r = root()
 					if not r then
 						return false
@@ -10566,6 +10566,9 @@ end
 					local landing = target + Vector3.new(0, 3, 0)
 					local hopY = math.max(r.Position.Y, landing.Y) + CFG.HopLift
 					local firstStep = math.max(walkSpeed() * CFG.HopRatio, CFG.HopMin)
+					if stepCap then
+						firstStep = math.min(firstStep, stepCap)
+					end
 					local hopStep, hopGap, retries = firstStep, CFG.HopGap, 0
 					local started, reached = os.clock(), false
 					fpsOn()
@@ -22338,8 +22341,8 @@ do
 					S.TargetRarities = {}
 					S.TargetCategories = {}
 					S.GoMethod = "Hop"
-					S.CarryMethod = "Fast"
-					S.MaxCarry = 1400
+					S.CarryMethod = "Drop"
+					S.MaxCarry = 2500
 					S.Monster = "Nearest"
 					S.PortalFallback = true
 					S.FlyHeight = 30
@@ -22351,6 +22354,7 @@ do
 
 					local Players = game:GetService("Players")
 					local RunService = game:GetService("RunService")
+					local TweenService = game:GetService("TweenService")
 					local ReplicatedStorage = game:GetService("ReplicatedStorage")
 					local lp = Players.LocalPlayer
 					local PG = lp:WaitForChild("PlayerGui")
@@ -22485,6 +22489,42 @@ do
 					end
 					--!mv:vm skid
 					local forceFly = false
+					local tweenSolid = {}
+					local function tweenNoclip(on)
+						if on then
+							local c = lp.Character
+							if not c then return end
+							for _, d in ipairs(c:GetDescendants()) do
+								if d:IsA("BasePart") and d.CanCollide then tweenSolid[d] = true; d.CanCollide = false end
+							end
+						else
+							for part in pairs(tweenSolid) do
+								pcall(function() part.CanCollide = true end)
+								tweenSolid[part] = nil
+							end
+						end
+					end
+					local function tweenTo(pos, speed, alive)
+						local r = root()
+						if not r then return false end
+						local dist = (pos - r.Position).Magnitude
+						if dist < 1 then return true end
+						local tw = TweenService:Create(r, TweenInfo.new(dist / speed, Enum.EasingStyle.Linear), { CFrame = CFrame.new(pos) })
+						local done = false
+						local conn = tw.Completed:Connect(function() done = true end)
+						tweenNoclip(true)
+						tw:Play()
+						while not done and K.alive and alive() do
+							tweenNoclip(true)
+							RunService.Heartbeat:Wait()
+						end
+						if not done then tw:Cancel() end
+						conn:Disconnect()
+						tweenNoclip(false)
+						restoreControl()
+						return done
+					end
+					K.tweenTo = tweenTo
 					local function walking()
 						return (S.GoMethod == "Run" or (S.GoMethod == "Hop" and not inDim())) and not forceFly and type(env.walkTo) == "function"
 					end
@@ -22616,7 +22656,7 @@ do
 						if plane and plane:IsA("BasePart") then return plane end
 						return portalPart(home) or portalPart(chain(d, "BossPortal"))
 					end
-					local function crossPortal(part, wantIn, cancel)
+					local function crossPortal(part, wantIn, cancel, how)
 						local function live() return K.alive and not (cancel and cancel()) end
 						local function fail(why)
 							K.CrossWhy = why
@@ -22626,7 +22666,7 @@ do
 						local r = root()
 						if not r or not part then return fail(r and "portal part missing" or "no character root") end
 						if inDim() == wantIn then return true end
-						local reachLimit = (S.GoMethod == "Hop" and inDim() and type(env.hop) == "function") and 8000 or 1500
+						local reachLimit = (how == "tween" or (S.GoMethod == "Hop" and inDim() and type(env.hop) == "function")) and 8000 or 1500
 						local away = (r.Position - part.Position).Magnitude
 						if away > reachLimit then return fail(string.format("portal is %d studs away (limit %d for this Go Method)", away, reachLimit)) end
 						waitShield(5)
@@ -22639,12 +22679,23 @@ do
 						local ok = false
 						for attempt = 1, 3 do
 							local c = part.Position
-							if not flyPath(c + axis * side * 9, 3, function() return live() and inDim() ~= wantIn end) then
+							local sideAlive = function() return live() and inDim() ~= wantIn end
+							local reachedSide
+							if how == "tween" then
+								reachedSide = tweenTo(c + axis * side * 9, walkSpeed() * (inDim() and 2.8 or 1.15), sideAlive)
+							else
+								reachedSide = flyPath(c + axis * side * 9, 3, sideAlive)
+							end
+							if not reachedSide then
 								K.CrossWhy = not live() and "cancelled" or K.backingOff() and "server rewound us 3 times, holding still" or "could not reach the portal side"
 								warn(string.format("[Linkhive] Halloween portal: %s (%d studs left, attempt %d, carrying=%s)", K.CrossWhy, (part.Position - (root() or r).Position).Magnitude, attempt, tostring(lp:GetAttribute("HalloweenCarrying") == true)))
 								break
 							end
-							flyTo(c - axis * side * 9, 2, function() return live() and inDim() ~= wantIn end, 8)
+							if how == "tween" then
+								tweenTo(c - axis * side * 9, 70, sideAlive)
+							else
+								flyTo(c - axis * side * 9, 2, sideAlive, 8)
+							end
 							local t0 = os.clock()
 							while live() and os.clock() - t0 < 3 and inDim() ~= wantIn do RunService.Heartbeat:Wait() end
 							restoreControl()
@@ -22653,7 +22704,7 @@ do
 							side = -side
 						end
 						ok = inDim() == wantIn
-						if not ok and S.PortalFallback then
+						if not ok and S.PortalFallback and how ~= "tween" then
 							local start = root() and root().CFrame
 							local offsets = { 0, -2.5, 2.5, 0 }
 							local t0 = os.clock()
@@ -22682,23 +22733,23 @@ do
 						end
 						return ok
 					end
-					function K.enter(cancel)
+					function K.enter(cancel, how)
 						if inDim() then say("Already in the dimension", true) return true end
 						local p = entryPortal()
 						if not p then say("Portal not found (World.HalloweenDimensionPortal)", true) return false end
 						say("Flying into the portal...")
 						K.CrossWhy = nil
-						local ok = crossPortal(p, true, cancel)
+						local ok = crossPortal(p, true, cancel, how)
 						say(ok and "In the Corrupted Realm" or ("The portal did not take: " .. tostring(K.CrossWhy)), true)
 						return ok
 					end
-					function K.leave(cancel)
+					function K.leave(cancel, how)
 						if not inDim() then say("Not in the dimension", true) return true end
 						local p = homePortal()
 						if not p then say("Home portal not found", true) return false end
 						say("Flying to the home portal...")
 						K.CrossWhy = nil
-						local ok = crossPortal(p, false, cancel)
+						local ok = crossPortal(p, false, cancel, how)
 						say(ok and "Back in the world" or ("Leaving failed: " .. tostring(K.CrossWhy)), true)
 						return ok
 					end
@@ -23238,6 +23289,55 @@ do
 							local ghosts = chain(workspace, "HalloweenDimension", "Ghosts")
 							local mul = tonumber(S.CarryMul) or 2.8
 							local full, hold = tonumber(S.GhostGapFull) or 350, tonumber(S.GhostGapHold) or 480
+							if S.CarryMethod == "Drop" and type(env.hop) == "function" then
+								local zone = chain(workspace, "HalloweenDimension", "Zones", "SafeZone")
+								local door = zone and zone:IsA("BasePart") and Vector3.new(spot.X, spot.Y, zone.Position.Z + zone.Size.Z / 2 + 130) or nil
+								local stepCap = tonumber(S.CarryHopStep) or 110
+								local function nearestPrompt(limit)
+									local rr, best, bd = root(), nil, nil
+									if not rr then return nil end
+									for _, part in ipairs(workspace:GetChildren()) do
+										local pr = part.Name == "SmartPromptPart" and part:FindFirstChild("CarryHalloweenEgg")
+										if pr and pr.Enabled then
+											local d = (part.Position - rr.Position).Magnitude
+											if d < limit and (not bd or d < bd) then best, bd = pr, d end
+										end
+									end
+									return best, bd
+								end
+								local function repick(pr)
+									local since = os.clock()
+									while K.alive and not cancel() and os.clock() - since < 2.5 and lp:GetAttribute("HalloweenCarrying") ~= true do
+										pcall(fireproximityprompt, pr)
+										task.wait(0.12)
+									end
+									return lp:GetAttribute("HalloweenCarrying") == true
+								end
+								local r0 = root()
+								if door and r0 and Vector3.new(door.X - r0.Position.X, 0, door.Z - r0.Position.Z).Magnitude > 160 then
+									local picked = false
+									for attempt = 1, 3 do
+										pcall(env.hop, door, 8, function() return not alive() end, stepCap)
+										local settle = os.clock()
+										while alive() and os.clock() - settle < 0.7 do RunService.Heartbeat:Wait() end
+										if not alive() then break end
+										pcall(function() return require(ReplicatedStorage.Shared.Remotes).HalloweenDimension.AskDropEgg:InvokeServer("PlayerRequest") end)
+										task.wait(0.25)
+										local here = nearestPrompt(25)
+										if here and repick(here) then picked = true break end
+										local behind = nearestPrompt(1200)
+										if not behind then break end
+										warn(string.format("[Linkhive] Halloween delivery: the egg was left behind (%d studs), going back for it (attempt %d)", (behind.Parent.Position - root().Position).Magnitude, attempt))
+										pcall(env.hop, behind.Parent.Position + Vector3.new(0, 3, 0), 6, function() return not (K.alive and not cancel()) end, stepCap)
+										if not repick(behind) then break end
+									end
+									if not picked then
+										if lp:GetAttribute("HalloweenCarrying") ~= true and not cancel() then
+											return why("the egg could not be carried to the safe zone door (it was left behind by the hops)")
+										end
+									end
+								end
+							end
 							ranPath, reached = pcall(function()
 								local lastAt, lastPos = os.clock(), root() and root().Position
 								local cruiseY = (lastPos and lastPos.Y or spot.Y) + 10
@@ -23306,6 +23406,11 @@ do
 						local wait0 = os.clock()
 						while not cancel() and carrying() and os.clock() - wait0 < 3 do RunService.Heartbeat:Wait() end
 						local now = counts()
+						local late = os.clock()
+						while now[1] <= before[1] and not cancel() and os.clock() - late < 1 do
+							task.wait(0.1)
+							now = counts()
+						end
 						if now[1] > before[1] then
 							say(string.format("Delivered the egg (%.1fs)", os.clock() - t0), true)
 							return true
@@ -23345,7 +23450,7 @@ do
 									bringHome()
 								elseif not inDim() then
 									say("Auto Steal: entering the dimension")
-									K.enter(cancel)
+									K.enter(cancel, "tween")
 									task.wait(1.5)
 								else
 									local list = K.eggList()
@@ -23620,7 +23725,7 @@ do
 										if not target then return end
 										if inDimTree(target) and not inDim() then
 											say("Board: the station is in the Halloween dimension, going in")
-											if not K.enter(cancel) then return end
+											if not K.enter(cancel, "tween") then return end
 										end
 										K.goPrompt(function() return boardingPrompt() end, "the Phantom Express", false, 6000, cancel)
 									end)
@@ -24781,9 +24886,9 @@ do
 					onCleanup = function(fn) addCleanup(fn) end,
 					data = { EggState = tbl.EggState, Assets = tbl.Assets, Mutations = tbl.Mutations, EggRecords = tbl.EggRecords },
 					walkTo = function(pos, reach, timeout, cancel) return saeApi.WalkTo(pos, reach, timeout, cancel) end,
-					hop = function(pos, reach, cancel)
+					hop = function(pos, reach, cancel, stepCap)
 						local engine = saeApi.InstantEngine
-						return engine ~= nil and type(engine.hop) == "function" and engine.hop(pos, reach, cancel)
+						return engine ~= nil and type(engine.hop) == "function" and engine.hop(pos, reach, cancel, stepCap)
 					end,
 				})
 				local S = K.S
@@ -24836,11 +24941,11 @@ do
 						end }))
 				end
 				sec:CreateSlider({ Name = "Halloween Max Carry Distance", Min = 300, Max = 2500, Default = S.MaxCarry, Increment = 50, AllowDecimals = false,
-					Note = "Only steal eggs at most this many studs from the safe zone (2500 = any). Eggs about 1900 studs away (zone 3) were lost every time in testing, nearer ones were delivered",
-					Callback = function(v) S.MaxCarry = tonumber(v) or 1400; refilter() end })
-				sec:CreateDropdown({ Name = "Halloween Carry Method", Options = { "Fast", "Walk" }, Default = S.CarryMethod,
-					Note = "How a stolen egg gets to the safe zone, where the game delivers it. Fast flies smoothly at about 2.8x your walk speed (the game loses the egg above roughly 1000 studs/s or on any teleport hop). Walk runs at your normal speed",
-					Callback = function(v) if v == "Fast" or v == "Walk" then S.CarryMethod = v end end })
+					Note = "Only steal eggs at most this many studs from the safe zone (2500 = any). Only needed for the Fast or Walk carry; the Drop carry delivers far eggs too",
+					Callback = function(v) S.MaxCarry = tonumber(v) or 2500; refilter() end })
+				sec:CreateDropdown({ Name = "Halloween Carry Method", Options = { "Drop", "Fast", "Walk" }, Default = S.CarryMethod,
+					Note = "How a stolen egg gets to the safe zone, where the game delivers it. Drop hops to the safe zone door, drops the egg, picks it up again and runs in (the game does not lose it that way). Fast flies smoothly at about 2.8x your walk speed (the game loses the egg above roughly 1000 studs/s or on any teleport hop). Walk runs at your normal speed",
+					Callback = function(v) if v == "Drop" or v == "Fast" or v == "Walk" then S.CarryMethod = v end end })
 				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Hop", "Fly", "Run" }, Default = S.GoMethod,
 					Note = "How every Halloween feature moves you (steal, hit mobs, quest, star, pumpkins): Hop (inside the dimension: the Instant TP hops, fast and never stuck on walls; in the world it walks, since the server rewinds hops there), Fly (slow, above the ground) or Run (on the ground)",
 					Callback = function(v) if v == "Hop" or v == "Fly" or v == "Run" then S.GoMethod = v end end })
@@ -24900,8 +25005,8 @@ do
 					end)
 				end })
 				sec:CreateButton({ Name = "Soul Shop (Spirit Guardian)", ButtonText = "Fly", Callback = function() task.spawn(K.openSoulShop) end })
-				sec:CreateButton({ Name = "Enter Halloween Dimension", ButtonText = "Fly", Callback = function() task.spawn(K.enter) end })
-				sec:CreateButton({ Name = "Back To The World", ButtonText = "Fly", Callback = function() task.spawn(K.leave) end })
+				sec:CreateButton({ Name = "Enter Halloween Dimension", ButtonText = "Tween", Callback = function() task.spawn(K.enter, nil, "tween") end })
+				sec:CreateButton({ Name = "Back To The World", ButtonText = "Tween", Callback = function() task.spawn(K.leave, nil, "tween") end })
 
 				sec:CreateSlider({ Name = "Halloween Fly Speed", Min = 50, Max = 115, Default = S.SpeedPct, Increment = 1, AllowDecimals = false,
 					Note = "% of your walk speed; 115 is the maximum (faster = the server rewinds you)",
