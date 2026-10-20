@@ -48,48 +48,39 @@ Full details, per-module contracts and line anchors live in [`LH.comments.md`](L
 
 ---
 
-## MoonVeil VM policy (`fox` vs `skid`)
+## Obfuscator placement policy (`omit` / `skid` / `fox`)
 
-`LH.lua` is compiled with MoonVeil at the project default, which is the
-heavy **`fox`** VM. Only the code that *is* the product keeps `fox`; everything else
-carries an explicit `--!mv:vm skid` comment directive and is virtualised by the
-lighter `skid` architecture. `skid` is still protected — `fox` is just stronger.
+`LinkHive.lua` is compiled with MoonVeil; `LinkHive_Centurion.lua` is generated from it. Three tiers:
 
-- **`fox` (no directive):** the delivery engine (analyzer, tuning, hop pacing, line
-  drop, carry plan), the Instant-TP engine and steal loop — including the standalone
-  *Instant Steal* route (decoy, `runToEgg`, `goToTreadmill`) that the Delivery Method
-  dropdown adds as a fourth mode — the remote-protocol layer
-  (`invokeRemote` / `onRemote` / `dispatch*`), the Dr Scramble / secret cave /
-  drone-hunt / lab trade-in family, the anticheat bypass (anti-AFK, teleport-upvalue
-  patching, invisibility rig, anti-ragdoll, trap disabling, prompt watcher,
-  guard-wall navigation, aura combat), and the Anti-Guard carry profiles + disguise.
-- **`skid`:** the Airflow adapter, config / persistence, formatting helpers,
-  save-data accessors, place / hatch / equip / sell / fuse / favorite automation,
-  treadmill, auto-buy workers, server hop, optimizer, overlay, and card rendering.
+- **Plaintext (`--!mv:omit` or `MV_OMIT(function ... end)`; Centurion `CTN_NO_VIRTUALIZE`)** - everything that runs
+  per frame or in a frame-wait loop, plus everything those call: every `Heartbeat` / `PreSimulation` /
+  `RenderStepped` / `BindToRenderStep` callback, the steal / chase / grab / carry / instant-TP / delivery engine,
+  anti-ragdoll, invisibility, heal / shield / speed-boost, combat, the optimizer, the Halloween movement helpers, the
+  steal scheduler task and the whole Airflow adapter (`lib:CreateWindow`, `Section:Create*`, `Tab:CreateSection`,
+  `makeMainWindow`, the config / dock builders). VM dispatch on these made Auto Steal and the toggles stutter.
+- **`skid` (`--!mv:vm skid`; Centurion `CTN_JIT`)** - cold helpers: place / hatch / sell / fuse / favorite workers,
+  treadmill, server hop, webhooks, save-data accessors, formatting.
+- **Default (`fox`)** - the rest of the root chunk and anonymous closures that nothing hot reaches.
 
 Rules:
 
-1. A directive must sit **directly above** a `local function NAME(` / `function NAME(`
-   declaration. It cannot attach to `x = function(...)`, and it must **never** go
-   above a colon method (`function T:M()`) — the plaintext emission loses `self`.
-   Functions declared as anonymous assignments therefore stay on `fox`.
-2. Do not blanket-add `fox` back, and do not delete the `skid` directives: the
-   split is deliberate.
-3. The pass is reproducible — `python random/mv_skid_pass.py apply` (dry-run first)
-   re-derives the directives from the `FOX` line set at the top of that script;
-   `python random/mv_skid_comments.py apply` re-resolves `LH.comments.md`'s
-   line anchors afterwards (inserting lines shifts them).
-4. The six `ui/*.luau` modules stay on `--!mv:omit` (plaintext) on purpose — they are
-   UI/hot-loop code. Preserve those directives.
-5. `LinkHive.lua` has no `MV_OMIT` closures. Per-frame `Heartbeat` / `PreSimulation` /
-   `RenderStepped` callbacks are named `--!mv:vm skid` local functions (`healBeat`,
-   `stepBeat`, `guardBeat`, ...). A plaintext closure that calls a virtualized local hits the
-   MoonVeil upvalue-patch miss (`attempt to index nil with number` on every frame), so do not
-   re-add `MV_OMIT(function ...)` around callbacks that touch hub locals.
-6. `LinkHive_Centurion.lua` is generated from `LinkHive.lua`: the MoonVeil shim becomes the
-   `CTN_` shim and every `--!mv:vm skid` local function becomes `local f = CTN_JIT(function ... end)`
-   (`local f; f = CTN_JIT(...)` when recursive, plain when nested in another wrapped function).
-   Edit `LinkHive.lua` first, then regenerate; never hand-edit the Centurion copy.
+1. A directive must sit **directly above** a `local function NAME(` / `function NAME(` declaration. Anything else
+   (`x = function`, `local x = function`, anonymous callbacks) uses the call form `MV_OMIT(function ... end)`. Colon and
+   dot methods (`function T:M()`, `function T.M()`) are rewritten as `T.M = MV_OMIT(function(self, ...) ... end)`;
+   a directive above a method loses `self`.
+2. **The plaintext set must be closed under calls.** A plaintext function that calls a still-virtualized *local*
+   function hits the MoonVeil upvalue-patch miss (`attempt to index nil with number` / `attempt to call a nil value`
+   every frame). When you mark a function plaintext, mark every local function it references (directly or through
+   nested closures) too. Virtualized code calling plaintext is fine. A function nested in a plaintext function carries
+   no directive of its own.
+3. Do not add `MV_OMIT` / `--!mv:vm` to anything new without checking rule 2. The AST check used for this pass
+   (`luau-ast` -> function table -> reference closure) found 0 violations; redo it after large edits.
+4. The six `ui/*.luau` modules stay on `--!mv:omit` (plaintext) on purpose.
+5. `LinkHive_Centurion.lua` is generated from `LinkHive.lua` and must never be hand-edited: the MoonVeil shim becomes the
+   `CTN_` shim, `--!mv:vm skid` local functions become `local f = CTN_JIT(function ... end)`, `--!mv:omit` and
+   `MV_OMIT(function ... end)` become `CTN_NO_VIRTUALIZE(function ... end)` (`local f; f = ...` when recursive).
+   Centurion forbids macros inside a `CTN_NO_VIRTUALIZE` body, so anything nested in a wrapped function stays unwrapped.
+   Edit `LinkHive.lua` first, then regenerate.
 
 ---
 
