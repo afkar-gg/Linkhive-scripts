@@ -21986,7 +21986,7 @@ do
 					S.TargetCategories = {}
 					S.GoMethod = "Hop"
 					S.CarryMethod = "Fast"
-					S.MaxCarry = 2500
+					S.MaxCarry = 1400
 					S.Monster = "Nearest"
 					S.PortalFallback = true
 					S.FlyHeight = 30
@@ -22832,10 +22832,7 @@ do
 						local zone = chain(workspace, "HalloweenDimension", "Zones", "SafeZone")
 						local entry = posOf(chain(workspace, "HalloweenDimension", "Spawns", "EntryCircle"))
 						if not entry or not zone or not zone:IsA("BasePart") then return entry end
-						local r = root()
-						local halfX = zone.Size.X / 2 - 20
-						local x = r and math.clamp(r.Position.X, zone.Position.X - halfX, zone.Position.X + halfX) or entry.X
-						return Vector3.new(x, entry.Y, zone.Position.Z + zone.Size.Z / 2 - 14)
+						return Vector3.new(entry.X, entry.Y, zone.Position.Z + zone.Size.Z / 2 - 14)
 					end
 					K.safePoint = safePoint
 					function K.deliverInDim(cancel)
@@ -24446,8 +24443,8 @@ do
 						end }))
 				end
 				sec:CreateSlider({ Name = "Halloween Max Carry Distance", Min = 300, Max = 2500, Default = S.MaxCarry, Increment = 50, AllowDecimals = false,
-					Note = "Only steal eggs at most this many studs from the safe zone (2500 = any). Short carries get delivered more often than long ones",
-					Callback = function(v) S.MaxCarry = tonumber(v) or 2500; refilter() end })
+					Note = "Only steal eggs at most this many studs from the safe zone (2500 = any). Eggs about 1900 studs away (zone 3) were lost every time in testing, nearer ones were delivered",
+					Callback = function(v) S.MaxCarry = tonumber(v) or 1400; refilter() end })
 				sec:CreateDropdown({ Name = "Halloween Carry Method", Options = { "Fast", "Walk" }, Default = S.CarryMethod,
 					Note = "How a stolen egg gets to the safe zone, where the game delivers it. Fast flies smoothly at about 2.8x your walk speed (the game loses the egg above roughly 1000 studs/s or on any teleport hop). Walk runs at your normal speed",
 					Callback = function(v) if v == "Fast" or v == "Walk" then S.CarryMethod = v end end })
