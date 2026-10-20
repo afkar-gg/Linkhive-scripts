@@ -22120,7 +22120,7 @@ do
 					--!mv:vm skid
 					local forceFly = false
 					local function walking()
-						return S.GoMethod == "Run" and not forceFly and type(env.walkTo) == "function"
+						return (S.GoMethod == "Run" or (S.GoMethod == "Hop" and not inDim())) and not forceFly and type(env.walkTo) == "function"
 					end
 					local function steerTo(r, pos, gain, scale)
 						if walking() then
@@ -22186,7 +22186,7 @@ do
 					end)
 					local function flyPath(pos, reach, alive, timeout)
 						alive = alive or function() return true end
-						if S.GoMethod == "Hop" and not forceFly and type(env.hop) == "function" then
+						if S.GoMethod == "Hop" and not forceFly and inDim() and type(env.hop) == "function" then
 							local t0 = os.clock()
 							while K.alive and alive() and os.clock() - t0 < (timeout or 90) do
 								if K.backingOff() then
@@ -22406,6 +22406,7 @@ do
 						end)
 					end
 					local function carrying()
+						if lp:GetAttribute("HalloweenCarrying") == true then return true end
 						if env.carrying then
 							local ok, v = pcall(env.carrying)
 							if ok then return v == true end
@@ -22814,20 +22815,23 @@ do
 						local g = gen.steal
 						task.spawn(function()
 							local function cancel() return g ~= gen.steal or not K.alive end
+							local function bringHome()
+								K.Fleeing = false
+								say(K.Chased and "Chased with an egg: straight to the exit, the egg is kept" or "Carrying an egg: leaving the dimension")
+								if inDim() and not K.leave(cancel) then task.wait(2) end
+								if not inDim() and carrying() then
+									say("Delivering the egg")
+									deliver(cancel)
+									if not carrying() then K.Delivered += 1 end
+								end
+							end
 							while K.alive and g == gen.steal do
 								task.wait(0.1 + math.random() * 0.1)
 								if K.Fleeing then
 									task.wait(0.8)
 								else K.act(cancel, function()
 								if carrying() then
-									K.Fleeing = false
-									say(K.Chased and "Chased with an egg: straight to the exit, the egg is kept" or "Carrying an egg: leaving the dimension")
-									if inDim() and not K.leave(cancel) then task.wait(2) end
-									if not inDim() and carrying() then
-										say("Delivering the egg")
-										deliver(cancel)
-										if not carrying() then K.Delivered += 1 end
-									end
+									bringHome()
 								elseif not inDim() then
 									say("Auto Steal: entering the dimension")
 									K.enter(cancel)
@@ -22853,8 +22857,10 @@ do
 											for _ = 1, 3 do
 												if cancel() or carrying() then break end
 												if typeof(fireproximityprompt) == "function" then pcall(fireproximityprompt, pr) end
-												task.wait(0.7)
+												local t0 = os.clock()
+												while not carrying() and not cancel() and os.clock() - t0 < 0.8 do RunService.Heartbeat:Wait() end
 											end
+											if carrying() and not cancel() then bringHome() end
 										end
 									end
 								end
@@ -24311,7 +24317,7 @@ do
 						end }))
 				end
 				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Hop", "Fly", "Run" }, Default = S.GoMethod,
-					Note = "How every Halloween feature moves you (steal, hit mobs, quest, star, pumpkins): Hop (the Instant TP hops, fast and never stuck on walls), Fly (slow, above the ground) or Run (on the ground)",
+					Note = "How every Halloween feature moves you (steal, hit mobs, quest, star, pumpkins): Hop (inside the dimension: the Instant TP hops, fast and never stuck on walls; in the world it walks, since the server rewinds hops there), Fly (slow, above the ground) or Run (on the ground)",
 					Callback = function(v) if v == "Hop" or v == "Fly" or v == "Run" then S.GoMethod = v end end })
 				if saeApi.Method then
 					local deliveryHandle
