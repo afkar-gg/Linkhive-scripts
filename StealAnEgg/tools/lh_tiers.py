@@ -149,6 +149,45 @@ def tier_of(fn, lines):
     return "omit" if lines[fn.l0][:fn.c0].endswith(b"MV_OMIT(") else "default"
 
 
+def method_statement_upvalues(root_fn):
+    """MoonVeil leaves upvalues unpatched inside nested `function X.Y()` statements of a plaintext function."""
+    rng = (root_fn.l0, root_fn.c0, root_fn.l1, root_fn.c1)
+    found = []
+
+    def walk(node):
+        if isinstance(node, list):
+            for x in node:
+                walk(x)
+            return
+        if not isinstance(node, dict):
+            return
+        if node.get("type") == "AstStatFunction" and node["name"].get("type") in ("AstExprIndexName", "AstExprIndexExpr"):
+            for name, loc in locals_used(node["func"]):
+                a, b = pos(loc)[:2]
+                if not rng[:2] <= (a, b) <= rng[2:]:
+                    found.append(f"nested `function X.Y` at {pos(node['location'])[0] + 1} reads upvalue '{name}' of plaintext function {root_fn.l0 + 1}; assign `X.Y = function` instead")
+            return
+        for v in node.values():
+            if isinstance(v, (dict, list)):
+                walk(v)
+
+    walk(root_fn.node["body"])
+    return sorted(set(found))
+
+
+def locals_used(node):
+    out, stack = set(), [node]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, list):
+            stack.extend(n)
+        elif isinstance(n, dict):
+            if n.get("type") == "AstExprLocal":
+                out.add(local_id(n["local"]))
+            stack.extend(v for v in n.values() if isinstance(v, (dict, list)))
+    return out
+
+
 def check():
     lines = SRC.read_bytes().split(b"\n")
     fns, callbacks = collect(parse(SRC))
@@ -179,8 +218,9 @@ def check():
             problems.append(f"skid function {f.l0 + 1} nested in a plaintext function")
         elif tier[i] == "omit" and "omit" in outer:
             problems.append(f"plaintext function {f.l0 + 1} carries its own directive inside a plaintext function")
-        elif tier[i] == "omit" and "skid" in outer:
-            problems.append(f"plaintext function {f.l0 + 1} nested in a virtualized function")
+    for i, f in enumerate(fns):
+        if tier[i] == "omit" and not any(tier[a] == "omit" for a in ancestors(i)):
+            problems += method_statement_upvalues(f)
     by_line = collections.defaultdict(list)
     for i, f in enumerate(fns):
         by_line[f.l0 + 1].append(i)

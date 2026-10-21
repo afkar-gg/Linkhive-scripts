@@ -83,10 +83,12 @@ Rules:
    `CTN_` shim, `--!mv:vm skid` local functions become `local f = CTN_JIT(function ... end)`, `--!mv:omit` and
    `MV_OMIT(function ... end)` become `CTN_NO_VIRTUALIZE(function ... end)` (`local f; f = ...` when recursive).
    Centurion forbids macros inside a `CTN_NO_VIRTUALIZE` body, so anything nested in a wrapped function stays unwrapped.
-6. Never nest a plaintext function inside a `--!mv:vm skid` function. The plaintext closure is built by the VM, its
-   captured upvalues come out nil and it throws `attempt to call a nil value`. If a skid function owns a per-frame
-   closure (`Heartbeat` beat, `*Beat`, overlay updater), make the owner and everything it calls plaintext instead.
-   `lh_tiers.py check` reports this, plus skid or explicit-omit directives nested inside a plaintext function.
+6. Inside a plaintext function never define a method with a `function X.Y()` statement if its body reads an upvalue of
+   that plaintext function. MoonVeil patches upvalues in function expressions and `local function`, but leaves them
+   unpatched inside nested `function X.Y` statements, so they resolve to a nil global (`Tab` in `makeMainWindow`
+   built metatable-less tabs and `defaultTab:CreateSection` threw `attempt to call a nil value`; `setStored` in the
+   `Set` methods of Input, MultiDropdown and State had the same miss). Write `X.Y = function(...) ... end` instead.
+   `lh_tiers.py check` reports it, plus skid or explicit-omit directives nested inside a plaintext function.
 
 ### Agent protocol for `LinkHive.lua` (read first, update after)
 

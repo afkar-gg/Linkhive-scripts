@@ -828,7 +828,7 @@ do
 		function h.Get() return copy() end
 		function h.GetValue() return copy() end
 		function h.Subscribe(_, fn) return subs.Connect(fn) end
-		function h.Set(_, v, fire)
+		h.Set = function(_, v, fire)
 			selected = {}
 			if type(v) == "table" then
 				for k, x in pairs(v) do
@@ -868,7 +868,7 @@ do
 
 		function h.Get() return value end
 		function h.GetValue() return value end
-		function h.Set(_, v, fire)
+		h.Set = function(_, v, fire)
 			value = tostring(v or "")
 			if h._af then pcall(function() h._af:Set(value, true) end) end
 			setStored(key, value)
@@ -1161,7 +1161,7 @@ do
 		end
 
 		local main = {name = cfg.name or "main", isMain = true, tabs = {}, order = {}, current = nil, af = afWin}
-		function main.AddTab(_, name, hidden, display)
+		main.AddTab = function(_, name, hidden, display)
 			local label_ = tostring(display or name)
 			local afTab
 			if afWin then
@@ -1206,7 +1206,7 @@ do
 		local subs = newSignalList()
 		local st = {Name = cfg.Name}
 		function st.Get() return value end
-		function st.Set(_, v)
+		st.Set = function(_, v)
 			v = v == true
 			if v == value then return end
 			value = v; setStored(key, v); subs.Fire(v)
@@ -1592,7 +1592,7 @@ do
 			local rng = Random.new()
 			local str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
-			generateRandomId = MV_OMIT(function()
+			generateRandomId = function()
 				local idLength = rng:NextInteger(12, 20)
 				local charBuffer = table.create(idLength)
 
@@ -1602,7 +1602,7 @@ do
 				end
 
 				return table.concat(charBuffer)
-			end)
+			end
 		end
 
 		do
@@ -2684,11 +2684,12 @@ do
 				end
 			end
 
-			--!mv:omit
+			--!mv:vm skid
 			local function startShield()
 				shieldTick()
 				n = 0
 
+				--!mv:omit
 				local function shieldBeat(deltaTime)
 					n += deltaTime
 					local character = localPlayer.Character
@@ -10401,7 +10402,6 @@ local function spawnDecoy()
 	decoy.Connection = RunService.RenderStepped:Connect(decoyPivotFrame)
 end
 
---!mv:omit
 local function restoreAfterDecoy()
 	if decoy.Camera then
 		local character = localPlayer.Character
@@ -10681,7 +10681,7 @@ end
 					end
 				end)
 
-				--!mv:omit
+				--!mv:vm skid
 				local function runStandalone(uid, cancelFn, useDecoy, toTreadmill)
 					if state.Busy then
 						return false
@@ -10704,7 +10704,7 @@ end
 					end)
 
 					local delivered = false
-					local ok, err = pcall(function()
+					local ok, err = pcall(MV_OMIT(function()
 						if useDecoy then
 							spawnDecoy()
 						end
@@ -10753,7 +10753,7 @@ end
 						if toTreadmill and delivered and not state.Cancel then
 							goToTreadmill()
 						end
-					end)
+					end))
 
 					running = false
 					if useDecoy then
@@ -17148,7 +17148,6 @@ end
 		local flag4 = false
 		local healConnections = {}
 
-		--!mv:omit
 		local function disconnectHealConnections()
 			for _, healConnection in ipairs(healConnections) do
 				pcall(function()
@@ -17168,7 +17167,7 @@ end
 			end
 		end
 
-		--!mv:omit
+		--!mv:vm skid
 		local function watchHealCharacter(character6)
 			disconnectHealConnections()
 			if not flag4 or not character6 then
@@ -17183,6 +17182,7 @@ end
 				healHumanoid(humanoid)
 			end))
 
+			--!mv:omit
 			local function healLoopBeat()
 				healHumanoid(humanoid)
 			end
@@ -19976,7 +19976,7 @@ do
 		local pendingDescendants = {}
 		local connection = nil
 
-		--!mv:omit
+		--!mv:vm skid
 		local function recordPropertyChange(propertyGetter, propertySetter, propertyTarget)
 			local ok, result = pcall(propertyGetter)
 			if not ok then
@@ -20076,11 +20076,12 @@ do
 			end
 		end
 
-		--!mv:omit
+		--!mv:vm skid
 		local function applyLowQuality()
 			local rendering = settings().Rendering
 			local terrain = workspace.Terrain
 
+			--!mv:vm skid
 			local function applyQualitySetting(qualityObject, qualityProperty, qualityValue)
 				recordPropertyChange(function()
 					return qualityObject[qualityProperty]
@@ -20197,7 +20198,7 @@ do
 			table.clear(revertRecords)
 		end
 
-		--!mv:omit
+		--!mv:vm skid
 		local function enableOptimizer()
 			if flag5 then
 				return
@@ -20207,6 +20208,7 @@ do
 			local generationSnapshot = optimizerGeneration
 			applyLowQuality()
 
+			--!mv:vm skid
 			local function watchDescendantAdded(watchedRoot)
 				optimizerConnections[#optimizerConnections + 1] = watchedRoot.DescendantAdded:Connect(function(descendant)
 					if flag5 and optimizerGeneration == generationSnapshot then
@@ -20218,6 +20220,7 @@ do
 			watchDescendantAdded(workspace)
 			watchDescendantAdded(Lighting)
 
+			--!mv:omit
 			local function optimizerDrainBeat()
 				if flag5 and optimizerGeneration == generationSnapshot then
 					drainPendingDescendants()
@@ -20446,7 +20449,7 @@ do
 		local pingSmoothing = 8
 		local overlayPositionState = linkhiveWindow:CreateState({ Name = "FPS and Ping Position", Default = {} })
 
-		--!mv:omit
+		--!mv:vm skid
 		local function getOverlayPosition()
 			local savedPosition = overlayPositionState:Get()
 			if type(savedPosition) == "table" and type(savedPosition.XOffset) == "number" and type(savedPosition.YOffset) == "number" then
@@ -20455,7 +20458,7 @@ do
 			return UDim2.new(0, 16, 0, 16)
 		end
 
-		--!mv:omit
+		--!mv:vm skid
 		local function saveOverlayPosition(overlayPosition)
 			overlayPositionState:Set({ XScale = overlayPosition.X.Scale, XOffset = overlayPosition.X.Offset, YScale = overlayPosition.Y.Scale, YOffset = overlayPosition.Y.Offset })
 		end
@@ -20506,7 +20509,7 @@ do
 			return color6
 		end
 
-		--!mv:omit
+		--!mv:vm skid
 		local function updateOverlayScale()
 			if not uiScale then
 				return
@@ -20521,7 +20524,7 @@ do
 			uiScale.Scale = math.clamp(viewportSize.X * overlayScaleFactor / overlayBaseWidth, 0.7, 1.4) * userSizeScale
 		end
 
-		--!mv:omit
+		--!mv:vm skid
 		local function destroyOverlay()
 			for _, overlayConnection in ipairs(overlayConnections) do
 				pcall(function()
@@ -20547,7 +20550,7 @@ do
 			smoothedFps = 0
 		end
 
-		--!mv:omit
+		--!mv:vm skid
 		local function createTextLabel(parent, labelXOffset, labelWidth, textColor3)
 			local textLabel = Instance.new("TextLabel")
 			textLabel.Name = generateRandomId()
@@ -20569,7 +20572,7 @@ do
 			return textLabel
 		end
 
-		--!mv:omit
+		--!mv:vm skid
 		local function createOverlay()
 			destroyOverlay()
 			screenGui = Instance.new("ScreenGui")
@@ -20669,7 +20672,7 @@ do
 				end
 			end)
 
-			local updateFpsOverlay = function(deltaTime)
+			local updateFpsOverlay = MV_OMIT(function(deltaTime)
 				if not flag5 or not fpsLabel then
 					return
 				end
@@ -20710,7 +20713,7 @@ do
 					pingLabel.Text = text2
 					pingLabel.TextColor3 = pingColor(displayPing)
 				end
-			end
+			end)
 
 			overlayConnections[#overlayConnections + 1] = RunService.RenderStepped:Connect(updateFpsOverlay)
 		end

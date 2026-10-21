@@ -795,7 +795,7 @@ do
 		function h.Get() return copy() end
 		function h.GetValue() return copy() end
 		function h.Subscribe(_, fn) return subs.Connect(fn) end
-		function h.Set(_, v, fire)
+		h.Set = function(_, v, fire)
 			selected = {}
 			if type(v) == "table" then
 				for k, x in pairs(v) do
@@ -835,7 +835,7 @@ do
 
 		function h.Get() return value end
 		function h.GetValue() return value end
-		function h.Set(_, v, fire)
+		h.Set = function(_, v, fire)
 			value = tostring(v or "")
 			if h._af then pcall(function() h._af:Set(value, true) end) end
 			setStored(key, value)
@@ -1125,7 +1125,7 @@ do
 		end
 
 		local main = {name = cfg.name or "main", isMain = true, tabs = {}, order = {}, current = nil, af = afWin}
-		function main.AddTab(_, name, hidden, display)
+		main.AddTab = function(_, name, hidden, display)
 			local label_ = tostring(display or name)
 			local afTab
 			if afWin then
@@ -1170,7 +1170,7 @@ do
 		local subs = newSignalList()
 		local st = {Name = cfg.Name}
 		function st.Get() return value end
-		function st.Set(_, v)
+		st.Set = function(_, v)
 			v = v == true
 			if v == value then return end
 			value = v; setStored(key, v); subs.Fire(v)
@@ -1542,7 +1542,7 @@ do
 			local rng = Random.new()
 			local str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
-			generateRandomId = CTN_NO_VIRTUALIZE(function()
+			generateRandomId = function()
 				local idLength = rng:NextInteger(12, 20)
 				local charBuffer = table.create(idLength)
 
@@ -1552,7 +1552,7 @@ do
 				end
 
 				return table.concat(charBuffer)
-			end)
+			end
 		end
 
 		do
@@ -2606,7 +2606,7 @@ do
 				end
 			end)
 
-			local startShield = CTN_NO_VIRTUALIZE(function()
+			local startShield = CTN_JIT(function()
 				shieldTick()
 				n = 0
 
@@ -10243,7 +10243,7 @@ local spawnDecoy = CTN_NO_VIRTUALIZE(function()
 	decoy.Connection = RunService.RenderStepped:Connect(decoyPivotFrame)
 end)
 
-local restoreAfterDecoy = CTN_NO_VIRTUALIZE(function()
+local function restoreAfterDecoy()
 	if decoy.Camera then
 		local character = localPlayer.Character
 		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -10256,7 +10256,7 @@ local restoreAfterDecoy = CTN_NO_VIRTUALIZE(function()
 	end
 	restoreCharacterVisuals()
 	dropDecoy()
-end)
+end
 
 local treadmillPoint = CTN_NO_VIRTUALIZE(function()
 	for _, def in ipairs({
@@ -10518,7 +10518,7 @@ end)
 					end
 				end)
 
-				local runStandalone = CTN_NO_VIRTUALIZE(function(uid, cancelFn, useDecoy, toTreadmill)
+				local runStandalone = CTN_JIT(function(uid, cancelFn, useDecoy, toTreadmill)
 					if state.Busy then
 						return false
 					end
@@ -16863,7 +16863,7 @@ end)
 		local flag4 = false
 		local healConnections = {}
 
-		local disconnectHealConnections = CTN_NO_VIRTUALIZE(function()
+		local function disconnectHealConnections()
 			for _, healConnection in ipairs(healConnections) do
 				pcall(function()
 					healConnection:Disconnect()
@@ -16871,7 +16871,7 @@ end)
 			end
 
 			table.clear(healConnections)
-		end)
+		end
 
 		local healHumanoid = CTN_NO_VIRTUALIZE(function(humanoid7)
 			if flag4 and humanoid7.Parent and humanoid7.Health > 0 and humanoid7.Health < humanoid7.MaxHealth then
@@ -16881,7 +16881,7 @@ end)
 			end
 		end)
 
-		local watchHealCharacter = CTN_NO_VIRTUALIZE(function(character6)
+		local watchHealCharacter = CTN_JIT(function(character6)
 			disconnectHealConnections()
 			if not flag4 or not character6 then
 				return
@@ -19639,7 +19639,7 @@ do
 		local pendingDescendants = {}
 		local connection = nil
 
-		local recordPropertyChange = CTN_NO_VIRTUALIZE(function(propertyGetter, propertySetter, propertyTarget)
+		local recordPropertyChange = CTN_JIT(function(propertyGetter, propertySetter, propertyTarget)
 			local ok, result = pcall(propertyGetter)
 			if not ok then
 				return
@@ -19735,7 +19735,7 @@ do
 			end
 		end)
 
-		local applyLowQuality = CTN_NO_VIRTUALIZE(function()
+		local applyLowQuality = CTN_JIT(function()
 			local rendering = settings().Rendering
 			local terrain = workspace.Terrain
 
@@ -19851,7 +19851,7 @@ do
 			table.clear(revertRecords)
 		end)
 
-		local enableOptimizer = CTN_NO_VIRTUALIZE(function()
+		local enableOptimizer = CTN_JIT(function()
 			if flag5 then
 				return
 			end
@@ -20094,7 +20094,7 @@ do
 		local pingSmoothing = 8
 		local overlayPositionState = linkhiveWindow:CreateState({ Name = "FPS and Ping Position", Default = {} })
 
-		local getOverlayPosition = CTN_NO_VIRTUALIZE(function()
+		local getOverlayPosition = CTN_JIT(function()
 			local savedPosition = overlayPositionState:Get()
 			if type(savedPosition) == "table" and type(savedPosition.XOffset) == "number" and type(savedPosition.YOffset) == "number" then
 				return UDim2.new(tonumber(savedPosition.XScale) or 0, savedPosition.XOffset, tonumber(savedPosition.YScale) or 0, savedPosition.YOffset)
@@ -20102,7 +20102,7 @@ do
 			return UDim2.new(0, 16, 0, 16)
 		end)
 
-		local saveOverlayPosition = CTN_NO_VIRTUALIZE(function(overlayPosition)
+		local saveOverlayPosition = CTN_JIT(function(overlayPosition)
 			overlayPositionState:Set({ XScale = overlayPosition.X.Scale, XOffset = overlayPosition.X.Offset, YScale = overlayPosition.Y.Scale, YOffset = overlayPosition.Y.Offset })
 		end)
 
@@ -20150,7 +20150,7 @@ do
 			return color6
 		end)
 
-		local updateOverlayScale = CTN_NO_VIRTUALIZE(function()
+		local updateOverlayScale = CTN_JIT(function()
 			if not uiScale then
 				return
 			end
@@ -20164,7 +20164,7 @@ do
 			uiScale.Scale = math.clamp(viewportSize.X * overlayScaleFactor / overlayBaseWidth, 0.7, 1.4) * userSizeScale
 		end)
 
-		local destroyOverlay = CTN_NO_VIRTUALIZE(function()
+		local destroyOverlay = CTN_JIT(function()
 			for _, overlayConnection in ipairs(overlayConnections) do
 				pcall(function()
 					overlayConnection:Disconnect()
@@ -20189,7 +20189,7 @@ do
 			smoothedFps = 0
 		end)
 
-		local createTextLabel = CTN_NO_VIRTUALIZE(function(parent, labelXOffset, labelWidth, textColor3)
+		local createTextLabel = CTN_JIT(function(parent, labelXOffset, labelWidth, textColor3)
 			local textLabel = Instance.new("TextLabel")
 			textLabel.Name = generateRandomId()
 			textLabel.BackgroundTransparency = 1
@@ -20210,7 +20210,7 @@ do
 			return textLabel
 		end)
 
-		local createOverlay = CTN_NO_VIRTUALIZE(function()
+		local createOverlay = CTN_JIT(function()
 			destroyOverlay()
 			screenGui = Instance.new("ScreenGui")
 			screenGui.Name = generateRandomId()
