@@ -1,0 +1,52 @@
+# Break and Steal an Egg (place 114326934417838) recon
+
+Plain RemoteEvents in `ReplicatedStorage` (no Knit). Client controllers live in
+`PlayerScripts.Client.Controllers`, shared config in `ReplicatedStorage.Shared`.
+Everything below was verified live on 2026-10-22 unless marked *unverified*.
+
+## Core loop
+| Step | How | Notes |
+|---|---|---|
+| Break egg | `require(Controllers.PickaxeController).Swing(egg)` with the Pickaxe equipped | Raw `EggHitRequest:FireServer(egg, id)` was rejected every time; the controller's swing is accepted. Server answers `EggHitConfirmed(egg, id, health)` / `EggHitRejected(egg, id)`. Every zone accepts hits regardless of SpeedPower; damage (`PickaxeConfig.GetDamage(tier)`) is the real limit. |
+| Eggs | `CollectionService:GetTagged("BreakableEgg")`, BaseParts under `Workspace.Build.ZoneBuilds.ZoneN.Eggs.<slot>: <type>.Egg` | Attributes `Health`, `MaxHealth`, `EggType`, `ZoneIndex`, `WeightKg`, `Broken`, `Hatching`, `Despawning`. Hit range 8 studs (surface distance). |
+| Drop | Broken egg spawns a model tagged `AnimalPickup` in `Workspace.AnimalPickups` | Attributes `AnimalName`, `Rarity`, `WeightKg`, `ZoneId`, `DespawnAtServerTime`. Anyone can take anyone's drop. |
+| Grab | `fireproximityprompt` on its `StealPrompt` | `SurfacePrompt.Attach` reparents the prompt to a client `Workspace.PromptAnchor` part that follows the model, so match prompt to pickup by distance. Hold 0.35 s, range 10. Sets player attrs `Carrying`, `CarryingRarity`, `CarryingKg`, `CarryCount`, `BeingChased`. |
+| Guards | Server-run chase while `BeingChased` | Standing still with a carry gets you caught in ~2.3 s: carry dropped and you are flung. Hop home right after the grab. |
+| Carry home | Move at most ~2x walk speed while `Carrying` | The server drops the carry on fast movement: a 313-stud teleport lost it after 1.4 s, 3x walk speed lost it on arrival, 1x and 1.6x banked. Empty-handed teleports/hops are fine. |
+| Bank | Reach own plot `Hitbox` or a `SafeZone` part while carrying (`SafeZoneQuery.IsBankable`) | Server fires `AnimalBankedRemote({{Name, Count}})`. Banked animal becomes an `AnimalTool` (equipped). |
+| Place | `PlaceAnimalRemote:FireServer(tool, floorPoint, seq)` | Point must be inside plot `Hitbox` and within 50 studs. Rejection comes back as `PlaceAnimalRemote(tool, seq)`. Capacity: plot attrs `AnimalsPlaced` / `MaxAnimals`. |
+
+Own plot: `Workspace.Plots.*` with attribute `OwnerUserId == LocalPlayer.UserId`.
+Satchel: `SatchelCapacity` / `SatchelTier` player attrs (how to buy tiers is *unverified*, no station found).
+
+## Treadmill
+- Start: walk onto the plot's `* Treadmill` model `Hitbox` (`Humanoid:MoveTo`). Teleporting onto it does not start a session.
+- In session the HRP is anchored and `SpeedPower` climbs. Leave with `TreadmillSessionRemote:FireServer()` (what the jump handler sends).
+- `UnlockTreadmillRequest` (cost 100), `UpgradeTreadmillRequest` (`TreadmillUpgradeConfig.UpgradeCost(level)`, plot attr `TreadmillLevel`).
+
+## Other remotes (from decompiled callers, *unverified* live)
+- `UpgradePlotRequest:FireServer()` (`PlotUpgradeConfig.UpgradeCost(PlotLevel)`)
+- `PickaxeShopRequest:FireServer("Buy"|"Equip", tier)`, `TrailShopRequest:FireServer("Buy"|"Equip", id)`
+- `PetsInventoryRemote:FireServer("EquipBest", nil)` / `("Unequip", model)`
+- `BackpackSellRemote:InvokeServer({tools})` (RemoteFunction, max 200 per request)
+- `IndexRemote:FireServer("ClaimAll", nil)`, `OfflineRewardRemote:FireServer("Claim")`, `GroupRewardRemote:FireServer("Claim")`
+- `MergeMachineRemote:FireServer("HatchEgg", EggId)` for owned `MergeEggPlaced` models with `Ready == true`
+- `DropCarriedRemote:FireServer()`
+- `AntiAfkRejoinRemote:FireServer()` is sent by the game's own AntiAfkController after 18 min without input and moves you to another server.
+
+## Server movement check
+At 43 walk speed (from `SpeedConfig.SpeedPowerToWalkSpeed(SpeedPower)`): continuous movement at 80 st/s passed,
+150 st/s was pulled back part way, 300 st/s reverted; instant jumps of 60 studs passed, 120 reverted.
+After a burst of long hops the server kept pulling the character back to one spot and refused or ignored egg hits.
+The hub glides at ~1.7x walk speed by default.
+
+## Open issue
+Three times, after the hub had been farming with long hops, `LocalPlayer.PlayerScripts` disappeared (the game's
+client folder ended up parented to nil, `getloadedmodules()` no longer held `PickaxeController`) and egg hits got
+no server reply at all. Not reproduced with the hub idle, nor with manual break/grab/bank. Cause unknown; the hub
+caches the controller table and pauses egg breaking for 5 minutes after three eggs get no hit replies.
+
+## Zones (along -X from the plots)
+Zone1 Common -128, Zone2 Uncommon -245, Zone3 Rare -390, Zone4 Epic -578, Zone5 Legendary -828,
+Zone6 Mythic -1137, Zone7 Divine -1566, Zone8 Cosmic -2085, Zone9 Secret -2607, Zone10 Celestial -3180
+(X of `Workspace.Build.ZoneHitboxes.<n>`). Hops of 150 studs every 0.05 s crossed zones without issue.
