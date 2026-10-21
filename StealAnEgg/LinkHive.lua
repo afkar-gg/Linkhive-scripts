@@ -258,6 +258,13 @@ do
 			src = src:gsub("z%(d,UDim2%.fromOffset%(320,140%),UDim2%.new%(1,%-20,0,%-20%),%.85,90%)", "")
 			src = src:gsub("z%(d,UDim2%.fromOffset%(240,100%),UDim2%.new%(0,10,1,10%),%.9,270%)", "")
 			src = src:gsub("b%(q,{ImageTransparency=%.6},%.4%)", "b(q,{ImageTransparency=1},.4)")
+			local lazyOpen, lazyBuild
+			src, lazyOpen = src:gsub("local function F%(c%)e%.Open=c", "local R local lazyRows=true local function F(c)if c and lazyRows then lazyRows=false if R then R()end end e.Open=c", 1)
+			src, lazyBuild = src:gsub("local function R%(%)local i={}", "R=function()local i={}", 1)
+			if lazyOpen == 1 and lazyBuild == 1 then
+				src = src:gsub("end%)R%(%)E%(%)task%.defer%(O,true%)return q%(self,d,e,p,\"Dropdown\"%)", "end)E()task.defer(O,true)return q(self,d,e,p,\"Dropdown\")", 1)
+				src = src:gsub("if not b then h={}end R%(%)E%(%)if e%.Open then F%(true%)end end", "if not b then h={}end if not lazyRows then R()end E()if e.Open then F(true)end end", 1)
+			end
 			local ok, res = pcall(function() return ls(src)() end)
 			if ok and type(res) == "table" then Airflow = res end
 		end
@@ -19987,28 +19994,32 @@ do
 		end
 
 		--!mv:omit
-		local function setInstanceProperty(targetInstance, propertyName, propertyValue)
-			local instanceProps = obj[targetInstance]
+		local function readProperty(targetInstance, propertyName)
+			return targetInstance[propertyName]
+		end
 
+		--!mv:omit
+		local function writeProperty(targetInstance, propertyName, propertyValue)
+			targetInstance[propertyName] = propertyValue
+		end
+
+		--!mv:omit
+		local function setInstanceProperty(targetInstance, propertyName, propertyValue)
+			local ok, current = pcall(readProperty, targetInstance, propertyName)
+			if not ok or current == propertyValue then
+				return
+			end
+
+			local instanceProps = obj[targetInstance]
 			if not instanceProps then
 				instanceProps = {}
 				obj[targetInstance] = instanceProps
 			end
-
 			if instanceProps[propertyName] == nil then
-				local ok, result = pcall(function()
-					return targetInstance[propertyName]
-				end)
-
-				if not ok then
-					return
-				end
-				instanceProps[propertyName] = { Value = result }
+				instanceProps[propertyName] = { Value = current }
 			end
 
-			pcall(function()
-				targetInstance[propertyName] = propertyValue
-			end)
+			pcall(writeProperty, targetInstance, propertyName, propertyValue)
 		end
 
 		--!mv:omit
@@ -20041,6 +20052,8 @@ do
 				setInstanceProperty(effectInstance, "CastShadow", false)
 				setInstanceProperty(effectInstance, "Reflectance", 0)
 				setInstanceProperty(effectInstance, "Material", Enum.Material.SmoothPlastic)
+			elseif effectInstance:IsA("PartOperation") then
+				return
 			elseif effectInstance:IsA("BasePart") then
 				setInstanceProperty(effectInstance, "CastShadow", false)
 				setInstanceProperty(effectInstance, "Reflectance", 0)
@@ -20158,9 +20171,7 @@ do
 			for k, instancePropMap in pairs(obj) do
 				if k.Parent then
 					for k2, propRecord in pairs(instancePropMap) do
-						pcall(function()
-							k[k2] = propRecord.Value
-						end)
+						pcall(writeProperty, k, k2, propRecord.Value)
 					end
 				end
 

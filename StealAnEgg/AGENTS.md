@@ -44,6 +44,8 @@ Three traps that have each already cost a debugging session:
 - **A module chunk inherits only `workspace`, `game`, `Enum` and `Instance`.** Bare service globals (`RunService`, `ReplicatedStorage`, `TweenService`, …) are `nil` inside `ui/*.luau`, and the failure is usually swallowed by a surrounding `pcall`, leaving a panel that renders but stays empty. Always bind `local X = (ctx.services and ctx.services.X) or game:GetService("X")`.
 - **Airflow's `h:Toggle` is overridden by `fastToggle`.** The stock one tweens the window-wide `UIScale` (0.4 s open / 0.2 s close), which invalidates layout for the whole ~166-control subtree every frame. `fastToggle` only flips `Root.Visible` and fades `Shadow`. Keep Airflow's `_introDone` guard when touching it.
 
+- **Airflow dropdown rows are built lazily.** The loader in `LinkHive.lua` patches Airflow's minified source so option rows are created on first open (a MultiDropdown with 263 options cost ~0.5 s and ~1.5k instances at startup, now none). The patterns match the current minified names and the patch is skipped unless both anchors match; if an Airflow update changes them, startup silently goes back to eager rows.
+
 Full details, per-module contracts and line anchors live in [`LH.comments.md`](LH.comments.md) (see its *Source of truth* and *UI modules* sections).
 
 ---
@@ -113,6 +115,9 @@ Every AI agent that touches `LinkHive.lua` or `LinkHive_Centurion.lua` must foll
 5. **Verify**: `luau-compile --binary` on both files and `node tests/run_test.js` on both; output must match.
 6. **Update the docs you changed the truth of.** If you change the tiering policy, the rules above, the tools, or move
    a whole subsystem between tiers, edit this section in the same commit. Keep it short and factual; no changelog.
+   To name the function behind an obfuscated-only error, run `python 1linkhive/StealAnEgg/tools/lh_tag.py <build> <tagged>`,
+   execute the tagged copy and read the `[LIFT n]` id in the console; `lh_tag.py <build> --show n` prints that function.
+   An unresolved upvalue shows up there as a bare global name in the body (the `Tab`/`setStored` miss).
 7. Graphify cannot map this file: its Lua grammar rejects Luau (`+=`, `continue`, type annotations) and extracts about
    10% of the functions. Use `tools/lh_tiers.py` (backed by `luau-ast`) for call-graph questions. If you want a graphify
    view, export the `luau-ast` call graph to a graphify extraction JSON instead of pointing graphify at the `.lua`.
