@@ -56,6 +56,17 @@ if not MV_OBFUSCATED then
 end
 
 -- ============================================================================
+-- Single instance
+-- Re-injecting used to leave the previous copy running, and two copies fight
+-- over the character: one teleports away while the other is claiming, so both
+-- starve. Any earlier copy is shut down before this one starts.
+-- ============================================================================
+if typeof(getgenv) == "function" then
+	local previous = getgenv().__LH_CFA_INSTANCE
+	if previous and type(previous.stop) == "function" then pcall(previous.stop) end
+end
+
+-- ============================================================================
 -- Constants
 -- ============================================================================
 local HUB_NAME = "Linkhive"
@@ -636,6 +647,7 @@ local function scanEggs()
 							model = egg,
 							prompt = prompt,
 							anchor = anchor,
+							id = tostring(egg:GetAttribute("EggId") or ""),
 							biome = biome.Name,
 							name = tostring(egg:GetAttribute("EggName") or egg.Name),
 							rarity = tostring(egg:GetAttribute("Rarity") or "Common"),
@@ -663,7 +675,7 @@ local function eggIncome(egg)
 end
 
 --!mv:omit
-local function pickEgg(list)
+local function pickEgg(list, lowestOnly, targetY)
 	local mode = store["Dropdown>Farm>Steal>Priority"] or "Rarity"
 	local needRank = minRarityRank()
 	local biomes = selection("Dropdown>Farm>Steal>Biomes")
@@ -682,7 +694,13 @@ local function pickEgg(list)
 			and rarityRank(egg.rarity) >= needRank and egg.weight >= minWeight
 			and (minIncome <= 0 or eggIncome(egg) >= minIncome) then
 			local score
-			if mode == "Nearest" then
+			if targetY then
+				-- Probing for the height ceiling: go to the height we want to test.
+				score = -math.abs(egg.position.Y - targetY)
+			elseif lowestOnly then
+				-- Everything above is being refused: retest the cheapest egg.
+				score = -egg.position.Y
+			elseif mode == "Nearest" then
 				score = -(here and (egg.position - here).Magnitude or 0)
 			elseif mode == "Weight" then
 				score = egg.weight
@@ -706,6 +724,7 @@ local Stats = {
 	equips = 0,
 	hatches = 0,
 	claimsIndex = 0,
+	refusals = 0,
 	lastStealAt = 0,
 	lastError = nil,
 }
@@ -715,14 +734,129 @@ local function logError(where, err)
 	Stats.lastError = where .. ": " .. tostring(err)
 end
 
-local MIN_CARRY_SECONDS = 1.1
-local DESCENT_SPEED = 250
+-- The server refuses a claim that lands before the carry has settled
+-- ("The egg slipped away!"), and once it refuses, that carry is dead: every
+-- later claim on the same egg is refused too. The dwell is measured from the
+-- moment the client sees CarryingEgg, which is already a little after the
+-- server started the carry, so it needs margin on top of the server's own
+-- threshold. Everything below was measured live.
+local CLAIM_DWELL = 1.35
+local CLAIM_ATTEMPTS = 2
+local GRAB_POLL = 0.9
+local GRAB_FIRE_INTERVAL = 0.06
+local DESCENT_SPEED = 600
+local BLACKLIST_SECONDS = 12
+local BADFLOOR_RETRY = 600
 local failStreak = 0
 local claimBusy = false
 local climbScale = 1
+local backoffUntil = 0
+local eggBlacklist = {}
+local badFloor
+local badFloorSetAt = 0
+local goodCeiling = 0
 
 local function climbSpeed()
 	return math.clamp((tonumber(store["Slider>Farm>Steal>Climb speed"]) or 65) * climbScale, 20, 100)
+end
+
+local function claimDwell()
+	-- Floor of 1.2s: below that the claim is refused and the egg is lost, and
+	-- the client's carry timer starts after the server's, so 1.2 is the real
+	-- minimum rather than the raw server threshold.
+	return math.clamp(tonumber(store["Slider>Farm>Steal>Claim dwell"]) or CLAIM_DWELL, 1.2, 2.5)
+end
+
+local function instantMovement()
+	return store["Toggle>Farm>Steal>Instant teleport"] ~= false
+end
+
+local function verbose()
+	return store["Toggle>Farm>Steal>Verbose notifications"] == true
+end
+
+local function stopAtNight()
+	return store["Toggle>Farm>Steal>Stop at night"] ~= false
+end
+
+-- Day/night is owned by the game's own controller.
+--!mv:omit
+local function isNight()
+	local cycle = G.ctrl("DayCycleController")
+	return cycle ~= nil and cycle.IsNight == true
+end
+
+-- ============================================================================
+-- Guard bypass
+-- Capture is decided on the client: GuardController.requestCapture() is what
+-- asks the server to jail the carrier. Never asking means guards never jail,
+-- never drop the egg and never send you back to the lobby.
+-- ============================================================================
+local guardsPatched = false
+
+--!mv:omit
+local function patchGuards()
+	if guardsPatched then return true end
+	local gc = G.ctrl("GuardController")
+	if not gc then return false end
+	local ok = pcall(function()
+		gc.requestCapture = function() return end
+	end)
+	if not ok then return false end
+	guardsPatched = true
+	return true
+end
+
+-- Patch as soon as Knit hands out the controller: a guard that catches you
+-- during startup costs a 15 second jail.
+task.spawn(function()
+	for _ = 1, 40 do
+		if store["Toggle>Farm>Steal>Ignore guards"] == false then return end
+		if patchGuards() then return end
+		task.wait(0.25)
+	end
+end)
+
+-- ============================================================================
+-- Movement
+-- ============================================================================
+-- Standing position in the lobby. The server checks that the player is really
+-- on the lobby floor, so this is floor + 3 studs, not StartCFrame + 3.
+local lobbyStand
+
+--!mv:omit
+local function lobbyPosition()
+	if lobbyStand then return lobbyStand end
+	local start = G.startCFrame
+	local base = start and start.Position or Vector3.new(2212.15, 73.3, -749.58)
+	local floorY = base.Y - 2.5
+	pcall(function()
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local c = character()
+		params.FilterDescendantsInstances = c and { c } or {}
+		local hit = workspace:Raycast(base + Vector3.new(0, 40, 0), Vector3.new(0, -400, 0), params)
+		if hit then floorY = hit.Position.Y end
+	end)
+	lobbyStand = Vector3.new(base.X, floorY + 3, base.Z)
+	return lobbyStand
+end
+
+--!mv:omit
+local function hopTo(dest)
+	local c = character()
+	if not c then return false end
+	local ok = pcall(function() c:PivotTo(CFrame.new(dest)) end)
+	if ok then
+		local rp = c:FindFirstChild("HumanoidRootPart")
+		if rp then
+			pcall(function()
+				rp.AssemblyLinearVelocity = Vector3.zero
+				rp.AssemblyAngularVelocity = Vector3.zero
+			end)
+		end
+	end
+	return ok
 end
 
 --!mv:omit
@@ -746,10 +880,18 @@ local function travel(dest, speed)
 	return true
 end
 
+-- Grab. The prompt is fired straight after the hop instead of after a fixed
+-- pause: the client only re-arms a prompt once it has caught up with the new
+-- position, so a single early fire is silently dropped. Firing again a few
+-- times over ~1s is what makes the grab reliable.
 --!mv:omit
 local function grabEgg(egg)
 	local prompt = egg.prompt
 	if not prompt or not prompt.Parent then return false, "prompt gone" end
+	if not prompt.Enabled then return false, "egg taken" end
+
+	local anchor = egg.anchor
+	if not anchor then return false, "no anchor" end
 
 	local tc = G.ctrl("TreadmillController")
 	if tc and tc.OnTreadmill then
@@ -758,31 +900,38 @@ local function grabEgg(egg)
 	end
 	if tc then tc.DisableActivation = true end
 
-	local grabbed, reason = false, "server did not register the grab"
-	if not travel(egg.anchor.WorldPosition + Vector3.new(0, 1.2, 0.5), climbSpeed()) then
-		reason = "no character"
+	local dest = anchor.WorldPosition + Vector3.new(0, 1.2, 0.5)
+	if instantMovement() then
+		hopTo(dest)
 	else
-		task.wait(0.5)
-		if not prompt.Parent or not prompt.Enabled then
-			reason = "egg taken"
-		else
-			if typeof(fireproximityprompt) == "function" then
-				pcall(fireproximityprompt, prompt)
-			else
-				pcall(function()
-					prompt:InputHoldBegin()
-					task.wait(prompt.HoldDuration + 0.1)
-					prompt:InputHoldEnd()
-				end)
-			end
-			local t0 = now()
-			while now() - t0 < 1.5 and not carrying() do task.wait(0.03) end
-			grabbed = carrying() ~= nil
-		end
+		travel(dest, climbSpeed())
 	end
 
+	-- Keep firing until the server hands the egg over. A single fire is often
+	-- dropped while the client is still catching up with the hop, so the prompt
+	-- is fired again every GRAB_FIRE_INTERVAL for the whole window. A prompt that
+	-- is briefly disabled is retried rather than abandoned; only an egg that
+	-- actually left the world ends the attempt.
+	local grabbed = false
+	local deadline = now() + GRAB_POLL
+	while now() < deadline do
+		if carrying() ~= nil then grabbed = true; break end
+		if not prompt.Parent then break end
+		if typeof(fireproximityprompt) == "function" then
+			pcall(fireproximityprompt, prompt)
+		else
+			pcall(function()
+				prompt:InputHoldBegin()
+				task.wait(prompt.HoldDuration + 0.05)
+				prompt:InputHoldEnd()
+			end)
+		end
+		task.wait(GRAB_FIRE_INTERVAL)
+	end
+	if carrying() ~= nil then grabbed = true end
+
 	if tc then tc.DisableActivation = false end
-	if not grabbed then return false, reason end
+	if not grabbed then return false, "server refused the grab" end
 
 	Stats.steals += 1
 	Stats.lastStealAt = now()
@@ -791,45 +940,105 @@ end
 
 --!mv:omit
 local function goToLobby()
-	local start = G.startCFrame
-	local base = start and start.Position or Vector3.new(2212.15, 73.3, -749.58)
-	return travel(base + Vector3.new(0, 3, 0), DESCENT_SPEED)
+	local dest = lobbyPosition()
+	if instantMovement() then return hopTo(dest) end
+	return travel(dest, DESCENT_SPEED)
 end
 
+-- Number of eggs in the inventory. A claim is only counted as successful once
+-- this goes up; the ClaimEgg reply itself reports a failure even when the egg
+-- did land ("The carry ended before the claim settled").
+--!mv:omit
+local function eggStock()
+	local dc = G.ctrl("DataController")
+	if not dc then return -1 end
+	local ok, inv = pcall(function() return dc:GetValue("Inventory") end)
+	if not ok or type(inv) ~= "table" then return -1 end
+	local n = 0
+	for _, item in pairs(inv) do
+		if type(item) == "table" and item.Handler == "Egg" then n += 1 end
+	end
+	return n
+end
+
+-- Claim. The game's own EggCarryController claims the moment the zone flips to
+-- Lobby and retries once a second, which races our own call and produces
+-- bogus failures, so it is held off while we claim ourselves.
 --!mv:omit
 local function claimCarried()
 	if claimBusy then return false, "busy" end
 	if not carrying() then return false, "not carrying" end
 	claimBusy = true
 
-	-- The game's own controller claims the instant the zone flips to Lobby, which is
-	-- too early for the server; hold it back until the carry has lasted long enough.
 	local controller = G.ctrl("EggCarryController")
 	if controller then controller.Claiming = true end
 
 	local claimed, res = false, nil
 	local ok, err = pcall(function()
+		local before = eggStock()
+		local countable = before >= 0
 		goToLobby()
-		local spare = MIN_CARRY_SECONDS - (now() - carryStartedAt)
+
+		local spare = claimDwell() - (now() - carryStartedAt)
 		if spare > 0 then task.wait(spare) end
 		if not carrying() then
 			res = "egg dropped on the way"
 			return
 		end
 
-		local callOk, value = G.remote("EggSpawnService", "ClaimEgg")
-		if not callOk then callOk, value = G.invoke("EggSpawnService", "ClaimEgg") end
-		if callOk and type(value) == "table" and value.Status then
-			claimed, res = true, value
-		else
+		for attempt = 1, CLAIM_ATTEMPTS do
+			if controller then controller.ClaimRejected = false end
+			local callOk, value = G.remote("EggSpawnService", "ClaimEgg")
+			if not callOk then callOk, value = G.invoke("EggSpawnService", "ClaimEgg") end
+
+			-- The reply is not a reliable verdict: it reports a failure even when
+			-- the egg did land, so the game's own ClaimRejected flag and the
+			-- inventory are used instead.
+			local t0 = now()
+			while now() - t0 < 0.8 do
+				if countable and eggStock() > before then break end
+				if controller and controller.ClaimRejected then break end
+				if not carrying() then break end
+				task.wait(0.03)
+			end
+			task.wait(0.12)
+
+			local rejected = controller and controller.ClaimRejected == true
+			local gained = countable and eggStock() > before
+			local success
+			if countable then
+				success = gained
+			else
+				success = (not carrying() and not rejected)
+			end
+			if success then
+				claimed, res = true, value
+				break
+			end
+
 			res = type(value) == "table" and tostring(value.Reason) or tostring(value)
+			if not carrying() then break end
+			if attempt < CLAIM_ATTEMPTS then task.wait(0.15) end
 		end
 	end)
+
 	if controller then controller.Claiming = false end
 	claimBusy = false
 
 	if not ok then return false, err end
-	if claimed then Stats.claims += 1 end
+	if claimed then
+		Stats.claims += 1
+	elseif carrying() then
+		-- That carry is dead now: every further claim on it is refused, so
+		-- retrying would wedge the loop in the lobby forever. Drop it and let
+		-- the next cycle steal a fresh egg instead.
+		pcall(function()
+			if controller and type(controller.DropEgg) == "function" then
+				controller:DropEgg()
+			end
+		end)
+		task.wait(0.25)
+	end
 	return claimed, res
 end
 
@@ -856,7 +1065,68 @@ local function reportClaim(res)
 end
 
 --!mv:omit
+local function freshEggs(list)
+	local t = now()
+	local out = {}
+	for _, egg in ipairs(list) do
+		local expiry = egg.id and egg.id ~= "" and eggBlacklist[egg.id]
+		if not expiry or expiry <= t then table.insert(out, egg) end
+	end
+	return out
+end
+
+-- Grab refusals are not random: they follow height. The server hands over eggs
+-- up to the biome the account has unlocked and refuses everything above it, so
+-- one refusal is treated as a ceiling for every egg above that point. That
+-- converges in a single attempt instead of re-probing the whole mountain, and
+-- the ceiling is dropped again every few minutes in case the account progressed.
+--!mv:omit
+local function noteRefusal(egg)
+	if egg and egg.id and egg.id ~= "" then
+		eggBlacklist[egg.id] = now() + BLACKLIST_SECONDS
+	end
+	local y = egg and egg.position and egg.position.Y
+	-- A refusal below a height that already worked is a transient burst, not a
+	-- ceiling, so it must not drag the ceiling down and reopen the mountain.
+	if y and y > goodCeiling and (not badFloor or y < badFloor) then
+		badFloor = y
+		badFloorSetAt = now()
+	end
+end
+
+--!mv:omit
+local function noteSuccess(egg)
+	local y = egg and egg.position and egg.position.Y
+	if not y then return end
+	if y > goodCeiling then goodCeiling = y end
+	-- Only a success at or above the refused height proves the ceiling wrong.
+	if badFloor and y >= badFloor then badFloor = nil end
+end
+
+--!mv:omit
+local function usableEggs(list)
+	if badFloor and now() - badFloorSetAt > BADFLOOR_RETRY then badFloor = nil end
+	if not badFloor then return list end
+	local out = {}
+	for _, egg in ipairs(list) do
+		if egg.position.Y < badFloor then table.insert(out, egg) end
+	end
+	return out
+end
+
+-- Between a height that worked and one that was refused, the real ceiling is
+-- unknown. Bisecting that gap costs about four grabs instead of walking the
+-- whole mountain one biome at a time.
+--!mv:omit
+local function probeTarget()
+	if not badFloor then return nil end
+	if badFloor - goodCeiling > 250 then return (goodCeiling + badFloor) / 2 end
+	return nil
+end
+
+--!mv:omit
 local function stealCycle()
+	if now() < backoffUntil then return end
 	if not rootPart() then return end
 
 	if carrying() then
@@ -865,33 +1135,66 @@ local function stealCycle()
 		return
 	end
 
-	local egg = pickEgg(scanEggs())
+	-- Anything already carried is still claimed above; only new grabs stop.
+	if stopAtNight() and isNight() then return end
+
+	local candidates = freshEggs(scanEggs())
+	if #candidates == 0 then return end
+	local usable = usableEggs(candidates)
+	local pool, lowest = usable, false
+	if #pool == 0 then
+		-- Every biome is currently blocked: retest the lowest one, since that is
+		-- the first to unlock as the account progresses.
+		pool, lowest = candidates, true
+	end
+	local probe = (not lowest) and probeTarget() or nil
+	local egg = pickEgg(pool, lowest, probe)
 	if not egg then return end
 
 	local grabbed, reason = grabEgg(egg)
 	if not grabbed then
 		logError("steal", reason)
-		if reason ~= "server did not register the grab" then return end
+		Stats.refusals += 1
 
-		-- The server silently refuses every grab after climbing too fast, until the next respawn.
+		-- The server refuses grabs for a while after a burst of them, so the
+		-- failed egg is skipped, the ceiling is lowered to its height and the
+		-- loop backs off instead of hammering, which only keeps it alive.
+		noteRefusal(egg)
 		failStreak += 1
-		if failStreak >= 3 and store["Toggle>Farm>Steal>Auto recover"] ~= false then
-			climbScale = math.max(climbScale * 0.75, 0.3)
-			notify("Steal", ("Grabs refused, respawning and slowing the climb to %d st/s"):format(climbSpeed()), 4)
-			failStreak = 0
-			respawn()
+		if store["Toggle>Farm>Steal>Auto recover"] ~= false then
+			backoffUntil = now() + math.min(0.35 * 2 ^ (failStreak - 1), 2)
+			-- A respawn is the one thing that reliably clears a long refusal
+			-- streak, so it is kept as a last resort rather than a first move.
+			if failStreak >= 20 then
+				failStreak = 0
+				backoffUntil = now() + 1
+				eggBlacklist = {}
+				if verbose() then notify("Steal", "Grabs refused, respawning", 3) end
+				respawn()
+			end
 		else
-			task.wait(2)
+			backoffUntil = now() + 0.35
+		end
+		if verbose() then
+			notify("Steal", ("%s refused (%d in a row)"):format(egg.name, failStreak), 2)
 		end
 		return
 	end
 	failStreak = 0
+	backoffUntil = 0
+	noteSuccess(egg)
 
-	notify("Egg grabbed", egg.rarity .. " " .. egg.name, 2.5)
-	sendWebhook(("Grabbed **%s %s** (%s)"):format(egg.rarity, egg.name, egg.biome))
+	if verbose() then
+		notify("Egg grabbed", egg.rarity .. " " .. egg.name, 1.5)
+		sendWebhook(("Grabbed **%s %s** (%s)"):format(egg.rarity, egg.name, egg.biome))
+	end
 
 	local ok, res = claimCarried()
-	if ok then reportClaim(res) elseif res ~= "busy" then logError("claim", res) end
+	if ok then
+		if verbose() then reportClaim(res) end
+	elseif res ~= "busy" then
+		logError("claim", res)
+	end
 end
 
 -- ============================================================================
@@ -940,6 +1243,21 @@ end
 --!mv:omit
 local function stopWorker(name)
 	workers[name] = false
+end
+
+--!mv:omit
+local function shutdown()
+	for name in pairs(workers) do workers[name] = false end
+	pcall(function()
+		local hui = (typeof(gethui) == "function" and gethui()) or game:GetService("CoreGui")
+		for _, child in ipairs(hui:GetChildren()) do
+			if child.Name == "LinkhiveGui" or child.Name == "Linkhive" then child:Destroy() end
+		end
+	end)
+end
+
+if typeof(getgenv) == "function" then
+	getgenv().__LH_CFA_INSTANCE = { stop = shutdown }
 end
 
 -- ============================================================================
@@ -1502,8 +1820,15 @@ if win then
 		end
 	end)
 	addDropdown(farm, "Steal", "Priority", "How the next egg is chosen", { "Rarity", "Weight", "Income", "Nearest" }, "Rarity")
-	addToggle(farm, "Steal", "Auto recover", "Respawn and climb slower when the server keeps refusing grabs", true)
-	addSlider(farm, "Steal", "Climb speed", "Studs per second going up to the egg. Long climbs faster than ~80 make the server silently refuse grabs until you respawn", 30, 100, 5, 65, " st/s")
+	addToggle(farm, "Steal", "Stop at night", "Pause grabbing while it is night. An egg already in hand is still claimed", true)
+	addToggle(farm, "Steal", "Instant teleport", "Hop straight to the egg and back instead of climbing. Off = the old studs-per-second crawl", true)
+	addToggle(farm, "Steal", "Ignore guards", "Stop the client from ever asking the server to jail you. Guards still walk around, they just cannot catch you", true, function(on)
+		if on then patchGuards() end
+	end)
+	addToggle(farm, "Steal", "Verbose notifications", "Show a toast for every grab and claim. Off keeps the loop quiet and fast", false)
+	addToggle(farm, "Steal", "Auto recover", "Skip an egg the server refuses and back off instead of hammering it", true)
+	addSlider(farm, "Steal", "Claim dwell", "How long the egg is held before claiming. Under ~1.2s the server refuses the claim and the egg is lost", 1.2, 2.5, 0.05, 1.35, " s")
+	addSlider(farm, "Steal", "Climb speed", "Studs per second, only used when Instant teleport is off", 30, 100, 5, 65, " st/s")
 
 	tSection(farm, "Steal filters")
 	addDropdown(farm, "Steal", "Min rarity", "Ignore eggs below this tier", RARITY_NAMES, "Any")
@@ -1807,6 +2132,7 @@ task.spawn(function()
 
 	-- Restore saved toggles that are meant to run on inject.
 	task.delay(1.5, function()
+		if store["Toggle>Farm>Steal>Ignore guards"] ~= false then patchGuards() end
 		for key, value in pairs(store) do
 			if type(key) == "string" and value == true then
 				local el = handles[key]
@@ -1852,8 +2178,8 @@ task.spawn(function()
 			end
 
 			if statsHomeLabel then
-				setText(statsHomeLabel, string.format("Steals: %d   |   Claims: %d   |   Equips: %d   |   Hatches: %d",
-					Stats.steals, Stats.claims, Stats.equips, Stats.hatches
+				setText(statsHomeLabel, string.format("Steals: %d   |   Claims: %d   |   Refused: %d   |   Equips: %d   |   Hatches: %d",
+					Stats.steals, Stats.claims, Stats.refusals, Stats.equips, Stats.hatches
 				))
 			end
 
