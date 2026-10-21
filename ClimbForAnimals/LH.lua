@@ -400,6 +400,7 @@ do
 	G.eggConfig = requireAt("GameConfiguration", "Gameplay", "eggConfig")
 	G.animalConfig = requireAt("GameConfiguration", "Gameplay", "animalConfig")
 	G.zoneConfig = requireAt("GameConfiguration", "Gameplay", "zoneConfig")
+	G.staminaConfig = requireAt("GameConfiguration", "Economy", "staminaUpgradeConfig")
 	G.sellConfig = requireAt("GameConfiguration", "Economy", "animalSellConfig")
 	G.earning = requireAt("utility", "earningCurve")
 
@@ -842,21 +843,30 @@ local function lobbyPosition()
 	return lobbyStand
 end
 
+-- The server refuses grabs after a single jump of a few hundred studs (the
+-- higher the egg, the longer the jump), so long hops go in short steps.
+local HOP_STEP = 100
+local HOP_GAP = 0.05
+
 --!mv:omit
 local function hopTo(dest)
 	local c = character()
-	if not c then return false end
-	local ok = pcall(function() c:PivotTo(CFrame.new(dest)) end)
-	if ok then
-		local rp = c:FindFirstChild("HumanoidRootPart")
-		if rp then
-			pcall(function()
-				rp.AssemblyLinearVelocity = Vector3.zero
-				rp.AssemblyAngularVelocity = Vector3.zero
-			end)
-		end
+	local rp = c and c:FindFirstChild("HumanoidRootPart")
+	if not rp then return false end
+	while c.Parent do
+		local delta = dest - rp.Position
+		local last = delta.Magnitude <= HOP_STEP
+		local point = last and dest or rp.Position + delta.Unit * HOP_STEP
+		local ok = pcall(function()
+			c:PivotTo(CFrame.new(point))
+			rp.AssemblyLinearVelocity = Vector3.zero
+			rp.AssemblyAngularVelocity = Vector3.zero
+		end)
+		if not ok then return false end
+		if last then return true end
+		task.wait(HOP_GAP)
 	end
-	return ok
+	return false
 end
 
 --!mv:omit
@@ -1103,13 +1113,30 @@ local function noteSuccess(egg)
 	if badFloor and y >= badFloor then badFloor = nil end
 end
 
+-- The server only hands over eggs inside the height the account's stamina can
+-- climb to; anything above that is refused no matter how the grab is made.
+--!mv:omit
+local function reachHeight()
+	local dc = G.ctrl("DataController")
+	local cfg = G.staminaConfig
+	if not dc or not cfg or type(cfg.GetReachHeight) ~= "function" then return nil end
+	local ok, level = pcall(dc.GetValue, dc, "StaminaLevel")
+	if not ok or not level then return nil end
+	local okReach, height = pcall(cfg.GetReachHeight, level)
+	return okReach and tonumber(height) or nil
+end
+
 --!mv:omit
 local function usableEggs(list)
 	if badFloor and now() - badFloorSetAt > BADFLOOR_RETRY then badFloor = nil end
-	if not badFloor then return list end
+	local reach = reachHeight()
+	if not badFloor and not reach then return list end
 	local out = {}
 	for _, egg in ipairs(list) do
-		if egg.position.Y < badFloor then table.insert(out, egg) end
+		local y = egg.position.Y
+		if (not badFloor or y < badFloor) and (not reach or y <= reach) then
+			table.insert(out, egg)
+		end
 	end
 	return out
 end
