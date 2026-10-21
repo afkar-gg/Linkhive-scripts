@@ -1127,6 +1127,20 @@ local function reachHeight()
 end
 
 --!mv:omit
+local function upgradeStamina()
+	local dc = G.ctrl("DataController")
+	local upgrades = G.ctrl("StaminaUpgradeController")
+	local cfg = G.staminaConfig
+	if not dc or not upgrades or not cfg then return end
+	local okLevel, level = pcall(dc.GetValue, dc, "StaminaLevel")
+	local okCash, cash = pcall(dc.GetValue, dc, "Cash")
+	if not okLevel or not okCash or not level then return end
+	local okPrice, price = pcall(cfg.GetPrice, level)
+	if not okPrice or not price or (tonumber(cash) or 0) < price then return end
+	pcall(upgrades.Purchase, upgrades)
+end
+
+--!mv:omit
 local function usableEggs(list)
 	if badFloor and now() - badFloorSetAt > BADFLOOR_RETRY then badFloor = nil end
 	local reach = reachHeight()
@@ -1854,6 +1868,9 @@ if win then
 	end)
 	addToggle(farm, "Steal", "Verbose notifications", "Show a toast for every grab and claim. Off keeps the loop quiet and fast", false)
 	addToggle(farm, "Steal", "Auto recover", "Skip an egg the server refuses and back off instead of hammering it", true)
+	addToggle(farm, "Steal", "Auto upgrade stamina", "Buy stamina upgrades when affordable. Stamina decides how high you can climb, and the server refuses eggs above that", false, function(on)
+		if on then worker("upgradeStamina", 3, upgradeStamina) else stopWorker("upgradeStamina") end
+	end)
 	addSlider(farm, "Steal", "Claim dwell", "How long the egg is held before claiming. Under ~1.2s the server refuses the claim and the egg is lost", 1.2, 2.5, 0.05, 1.35, " s")
 	addSlider(farm, "Steal", "Climb speed", "Studs per second, only used when Instant teleport is off", 30, 100, 5, 65, " st/s")
 
