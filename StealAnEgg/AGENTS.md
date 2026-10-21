@@ -83,6 +83,10 @@ Rules:
    `CTN_` shim, `--!mv:vm skid` local functions become `local f = CTN_JIT(function ... end)`, `--!mv:omit` and
    `MV_OMIT(function ... end)` become `CTN_NO_VIRTUALIZE(function ... end)` (`local f; f = ...` when recursive).
    Centurion forbids macros inside a `CTN_NO_VIRTUALIZE` body, so anything nested in a wrapped function stays unwrapped.
+6. Never nest a plaintext function inside a `--!mv:vm skid` function. The plaintext closure is built by the VM, its
+   captured upvalues come out nil and it throws `attempt to call a nil value`. If a skid function owns a per-frame
+   closure (`Heartbeat` beat, `*Beat`, overlay updater), make the owner and everything it calls plaintext instead.
+   `lh_tiers.py check` reports this, plus skid or explicit-omit directives nested inside a plaintext function.
 
 ### Agent protocol for `LinkHive.lua` (read first, update after)
 

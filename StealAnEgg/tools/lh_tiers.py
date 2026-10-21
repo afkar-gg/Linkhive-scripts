@@ -173,8 +173,14 @@ def check():
                 for j in by_bind[ref]:
                     if j != i and not plain[j]:
                         problems.append(f"plaintext {fns[i].l0 + 1} calls virtualized {fns[j].l0 + 1} ({tier[j]})")
-        elif tier[i] == "skid" and any(tier[a] == "omit" for a in ancestors(i)):
+    for i, f in enumerate(fns):
+        outer = [tier[a] for a in ancestors(i)]
+        if tier[i] == "skid" and "omit" in outer:
             problems.append(f"skid function {f.l0 + 1} nested in a plaintext function")
+        elif tier[i] == "omit" and "omit" in outer:
+            problems.append(f"plaintext function {f.l0 + 1} carries its own directive inside a plaintext function")
+        elif tier[i] == "omit" and "skid" in outer:
+            problems.append(f"plaintext function {f.l0 + 1} nested in a virtualized function")
     by_line = collections.defaultdict(list)
     for i, f in enumerate(fns):
         by_line[f.l0 + 1].append(i)
