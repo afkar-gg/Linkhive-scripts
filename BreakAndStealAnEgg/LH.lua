@@ -317,6 +317,7 @@ do
 	G.satchel = sharedModule("SatchelConfig")
 	G.speed = sharedModule("SpeedConfig")
 	G.safeZones = sharedModule("SafeZoneQuery")
+	G.rewards = sharedModule("EggRewards")
 end
 
 function G.remote(name)
@@ -840,26 +841,56 @@ local function pickupLive(model)
 	return typeof(despawnAt) ~= "number" or despawnAt - workspace:GetServerTimeNow() > 1.5
 end
 
+-- Same price the game's backpack sell screen uses (BackpackSellConfig.PetValue).
+local incomeCache = setmetatable({}, { __mode = "k" })
+local function pickupIncome(model)
+	local cached = incomeCache[model]
+	if cached then return cached end
+	local income = 0
+	if G.rewards and type(G.rewards.PlacedCashPerSecond) == "function" then
+		local ok, value = pcall(G.rewards.PlacedCashPerSecond, model:GetAttribute("AnimalName") or model.Name, model:GetAttribute("SizeMult"),
+			model:GetAttribute("Mutation"), model:GetAttribute("WeightKg"), model:GetAttribute("Variant"))
+		if ok and tonumber(value) then income = value end
+	end
+	incomeCache[model] = income
+	return income
+end
+
 local function pickupPasses(model)
 	local minRank = rarityRank(store["Dropdown>Farm>Drops>Min rarity"] or RARITIES[1])
 	local minKg = parseAmount(store["Input>Farm>Drops>Min weight"]) or 0
+	local minIncome = parseAmount(store["Input>Farm>Drops>Min income/s"]) or 0
 	local names = selection("Dropdown>Farm>Drops>Rarities")
 	local rarity = model:GetAttribute("Rarity")
 	return rarityRank(rarity) >= minRank and passes(names, rarity) and (tonumber(model:GetAttribute("WeightKg")) or 0) >= minKg
-		and outrunnable(model:GetAttribute("ZoneId"))
+		and (minIncome <= 0 or pickupIncome(model) >= minIncome)
+		and (store["Toggle>Farm>Drops>Snipe in any zone"] or outrunnable(model:GetAttribute("ZoneId")))
 end
 
 --!mv:omit
 local function bestPickup(near, radius, ignoreFilters)
+	local mode = store["Dropdown>Farm>Drops>Drop priority"] or "Highest income"
+	-- Travel (respawn ~2 s) plus the hold must fit before the drop despawns.
+	local needs = (tonumber(store["Slider>Farm>Drops>Hold after teleport"]) or 6) + 4
+	local serverNow = workspace:GetServerTimeNow()
 	local best, bestScore = nil, -math.huge
 	for _, model in ipairs(CollectionService:GetTagged("AnimalPickup")) do
-		if model:IsA("Model") and pickupLive(model) and (ignoreFilters or pickupPasses(model)) then
+		local despawnAt = model:GetAttribute("DespawnAtServerTime")
+		local inTime = typeof(despawnAt) ~= "number" or despawnAt - serverNow > needs
+		if model:IsA("Model") and inTime and pickupLive(model) and (ignoreFilters or pickupPasses(model)) then
 			local ok, pivot = pcall(model.GetPivot, model)
 			if ok then
 				local distance = near and (pivot.Position - near).Magnitude or 0
 				if not radius or distance <= radius then
-					-- Shorter jumps home bank more often, so distance from home outweighs weight.
-					local score = rarityRank(model:GetAttribute("Rarity")) * 1e7 + (tonumber(model:GetAttribute("WeightKg")) or 0) - select(2, homeFrom(pivot.Position)) * 20
+					local home = select(2, homeFrom(pivot.Position))
+					local score
+					if mode == "Rarest" then
+						score = rarityRank(model:GetAttribute("Rarity")) * 1e7 + (tonumber(model:GetAttribute("WeightKg")) or 0) - home * 20
+					elseif mode == "Closest to home" then
+						score = -home
+					else
+						score = pickupIncome(model) - home * 1e-6
+					end
 					if score > bestScore then best, bestScore = model, score end
 				end
 			end
@@ -1358,7 +1389,7 @@ local function refreshEsp()
 				text.TextSize = 13
 				text.TextStrokeTransparency = 0.4
 				text.TextColor3 = rarityRank(model:GetAttribute("Rarity")) >= rarityRank("Mythic") and Color3.fromRGB(255, 120, 220) or Color3.fromRGB(255, 220, 90)
-				text.Text = ("%s\n%s  %skg"):format(tostring(model:GetAttribute("AnimalName") or model.Name), tostring(model:GetAttribute("Rarity") or "?"), formatNumber(model:GetAttribute("WeightKg")))
+				text.Text = ("%s  $%s/s\n%s  %skg"):format(tostring(model:GetAttribute("AnimalName") or model.Name), formatNumber(pickupIncome(model)), tostring(model:GetAttribute("Rarity") or "?"), formatNumber(model:GetAttribute("WeightKg")))
 				text.Parent = tag
 				tag.Parent = espFolder
 			end
@@ -1683,9 +1714,12 @@ tabBuilders.Farm = function(tab)
 
 	tSection(tab, "Drops")
 	addToggle(tab, "Drops", "Steal dropped animals", "Grab animals lying on the field before breaking anything new", true)
+	addDropdown(tab, "Drops", "Drop priority", "Which drop to go for first. Highest income uses the game's own cash per second for that animal", { "Highest income", "Rarest", "Closest to home" }, "Highest income")
+	addInput(tab, "Drops", "Min income/s", "Ignore drops earning less than this per second (5K, 2M ...)", "e.g. 5K", "")
+	addToggle(tab, "Drops", "Snipe in any zone", "Go for the best drop anywhere on the map, even in zones you can't outrun yet. Relies on the hold after teleport for the jump home", false)
 	addSlider(tab, "Drops", "Hold after teleport", "Seconds to stay put after a teleport or respawn before grabbing. Under ~6 s the jump home gets rejected, and repeated rejections get the account banned", 0, 15, 0.5, 6, " s")
 	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Teleport jumps to the nearest safe spot as soon as the carry is confirmed, which works after the hold above. Glide walks it home at Carry speed", { "Teleport", "Glide" }, "Teleport")
-	addToggle(tab, "Drops", "Only zones I can outrun","Skip eggs and drops in zones whose required speed power you don't have yet. Their guards catch every carry", true)
+	addToggle(tab, "Drops", "Only zones I can outrun", "Skip eggs and drops in zones whose required speed power you don't have yet. Their guards catch every carry", true)
 	addToggle(tab, "Drops", "Only drops near me", "Ignore drops further away than the chain radius", false)
 	addToggle(tab, "Drops", "Fill satchel before banking", "With a bigger satchel, pick up nearby drops before heading home", true)
 	addSlider(tab, "Drops", "Chain radius", "How far to look for another drop while carrying", 10, 400, 5, 60, " st")
