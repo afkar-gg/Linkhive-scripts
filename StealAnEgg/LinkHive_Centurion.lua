@@ -2372,14 +2372,15 @@ do
 			local flag = true
 
 			scheduler = {
-				Add = function(runCallback)
-					local taskRecord = { Run = runCallback, Gap = n, Idle = idleSeconds, Repeat = false, Hold = 0 }
+				Add = function(runCallback, minGap)
+					minGap = minGap or n
+					local taskRecord = { Run = runCallback, Gap = minGap, MinGap = minGap, Idle = idleSeconds, Repeat = false, Hold = 0 }
 					table.insert(taskList, taskRecord)
 					return taskRecord
 				end,
-				Wake = function()
+				Wake = CTN_NO_VIRTUALIZE(function()
 					flag = true
-				end,
+				end),
 				Backoff = function(backoffTask, holdSeconds)
 					if backoffTask then
 						backoffTask.Hold = tonumber(holdSeconds) or 6
@@ -2399,7 +2400,7 @@ do
 
 					if loopTask.Hold > 0 then
 						loopTask.Hold = loopTask.Hold - deltaTime
-					elseif loopTask.Gap >= n and (wasWoken or loopTask.Pending or loopTask.Repeat or loopTask.Idle >= idleSeconds) then
+					elseif loopTask.Gap >= loopTask.MinGap and (wasWoken or loopTask.Pending or loopTask.Repeat or loopTask.Idle >= idleSeconds) then
 						if ran > 0 and os.clock() - beatStart > 0.004 then
 							loopTask.Pending = true
 						else
@@ -2748,42 +2749,42 @@ do
 
 				return nil
 			end,
-			IsNight = function()
+			IsNight = CTN_NO_VIRTUALIZE(function()
 				local areaEggCycle = tbl.AreaEggCycle
 				if type(areaEggCycle) ~= "table" or type(areaEggCycle.IsNightPhase) ~= "function" then
 					return false
 				end
 				local ok, result = pcall(areaEggCycle.IsNightPhase, workspace:GetServerTimeNow())
 				return ok and result == true
-			end,
-			WallSealed = function()
+			end),
+			WallSealed = CTN_NO_VIRTUALIZE(function()
 				local areaEggResetWall = tbl.AreaEggResetWall
 				if type(areaEggResetWall) ~= "table" or type(areaEggResetWall.IsSealed) ~= "function" then
 					return false
 				end
 				local ok, result = pcall(areaEggResetWall.IsSealed)
 				return ok and result == true
-			end,
-			WallOpenDelay = function()
+			end),
+			WallOpenDelay = CTN_NO_VIRTUALIZE(function()
 				local areaEggResetCycle = tbl.AreaEggResetCycle
 				if type(areaEggResetCycle) ~= "table" then
 					return 5
 				end
 				return (tonumber(areaEggResetCycle.WallCountdownDelayAfterDayStartsSeconds) or 2) + (tonumber(areaEggResetCycle.WallCountdownSeconds) or 3)
-			end,
-			ClaimMovement = function(owner)
+			end),
+			ClaimMovement = CTN_NO_VIRTUALIZE(function(owner)
 				local movement = saeApi.Movement
 				if movement.Owner == nil or movement.Owner == owner or movement.Owner == "treadmill" and owner ~= "treadmill" or movement.Owner == "scramble" and owner == "steal" then
 					movement.Owner = owner
 					return true
 				end
 				return false
-			end,
-			ReleaseMovement = function(movementOwner)
+			end),
+			ReleaseMovement = CTN_NO_VIRTUALIZE(function(movementOwner)
 				if saeApi.Movement.Owner == movementOwner then
 					saeApi.Movement.Owner = nil
 				end
-			end,
+			end),
 		}
 
 		do
@@ -2935,7 +2936,7 @@ do
 				[Enum.HumanoidStateType.Landed] = true,
 			}
 
-			saeApi.Grounded = function(groundedHumanoid)
+			saeApi.Grounded = CTN_NO_VIRTUALIZE(function(groundedHumanoid)
 				if not groundedHumanoid then
 					local character = localPlayer.Character
 					groundedHumanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -2945,11 +2946,11 @@ do
 					return false
 				end
 				return groundedStates[groundedHumanoid:GetState()] == true
-			end
+			end)
 
 			saeApi.ShieldPaused = false
 
-			saeApi.WalkSpeed = function()
+			saeApi.WalkSpeed = CTN_NO_VIRTUALIZE(function()
 				local character = localPlayer.Character
 				character = character and character:FindFirstChildOfClass("Humanoid")
 				character = character and character.WalkSpeed or 16
@@ -2975,7 +2976,7 @@ do
 				end
 
 				return resultWalkSpeed
-			end
+			end)
 
 			local swapHumanoid = CTN_NO_VIRTUALIZE(function()
 				local character = localPlayer.Character
@@ -3116,7 +3117,7 @@ do
 				end
 			end)
 
-			local stopShield = CTN_JIT(function()
+			local stopShield = CTN_NO_VIRTUALIZE(function()
 				if connection then
 					connection:Disconnect()
 					connection = nil
@@ -3148,7 +3149,7 @@ do
 				end
 			end)
 
-			local startShield = CTN_JIT(function()
+			local startShield = CTN_NO_VIRTUALIZE(function()
 				shieldTick()
 				n = 0
 
@@ -3188,15 +3189,15 @@ do
 				end)
 			end)
 
-			saeApi.Swapped = function()
+			saeApi.Swapped = CTN_NO_VIRTUALIZE(function()
 				if shieldMethod ~= shieldMethods[1] then
 					return true
 				end
 				local character = localPlayer.Character
 				return swapState.Clone ~= nil and character ~= nil and swapState.Clone.Parent == character
-			end
+			end)
 
-			saeApi.Shield = function(shieldKey, shieldEnabled)
+			saeApi.Shield = CTN_NO_VIRTUALIZE(function(shieldKey, shieldEnabled)
 				shieldRequests[shieldKey] = shieldEnabled == true or nil
 				if next(shieldRequests) == nil then
 					stopShield()
@@ -3207,7 +3208,7 @@ do
 					return
 				end
 				startShield()
-			end
+			end)
 
 			saeApi.SetShieldMethod = function(shieldMethodName)
 				if not table.find(shieldMethods, shieldMethodName) or shieldMethodName == shieldMethod then
@@ -3227,7 +3228,7 @@ do
 
 		saeApi.Shield("load", true)
 
-		saeApi.Toggle = function(toggleHandle, toggleFallback)
+		saeApi.Toggle = CTN_NO_VIRTUALIZE(function(toggleHandle, toggleFallback)
 			if type(toggleHandle) ~= "table" then
 				return toggleFallback == true
 			end
@@ -3255,13 +3256,13 @@ do
 			end
 
 			return toggleFallback == true
-		end
+		end)
 
-		saeApi.Root = function()
+		saeApi.Root = CTN_NO_VIRTUALIZE(function()
 			local character = localPlayer.Character
 			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
 			return humanoidRootPart and humanoidRootPart:IsDescendantOf(workspace) and humanoidRootPart or nil
-		end
+		end)
 
 		saeApi.PlacedPoints = function()
 			local placedEggRenders = workspace:FindFirstChild("PlacedEggRenders")
@@ -3422,7 +3423,7 @@ do
 			local beltSavedParts = {}
 			local n = 0
 
-			local getTreadmillParts = CTN_JIT(function()
+			local getTreadmillParts = CTN_NO_VIRTUALIZE(function()
 				local treadmillPlot = saeApi.Plot()
 				if not treadmillPlot then
 					return {}
@@ -3459,7 +3460,7 @@ do
 				return treadmillParts
 			end)
 
-			local hideBeltParts = CTN_JIT(function()
+			local hideBeltParts = CTN_NO_VIRTUALIZE(function()
 				for _, hiddenPart in ipairs(getTreadmillParts()) do
 					if not beltSavedParts[hiddenPart] then
 						beltSavedParts[hiddenPart] = {
@@ -3479,7 +3480,7 @@ do
 				end
 			end)
 
-			local restoreBeltParts = CTN_JIT(function()
+			local restoreBeltParts = CTN_NO_VIRTUALIZE(function()
 				for k, savedPartState in pairs(beltSavedParts) do
 					if k and k.Parent then
 						pcall(function()
@@ -3494,18 +3495,18 @@ do
 				table.clear(beltSavedParts)
 			end)
 
-			saeApi.HoldBelt = function()
+			saeApi.HoldBelt = CTN_NO_VIRTUALIZE(function()
 				n += 1
 				hideBeltParts()
-			end
+			end)
 
-			saeApi.ReleaseBelt = function()
+			saeApi.ReleaseBelt = CTN_NO_VIRTUALIZE(function()
 				n = math.max(0, n - 1)
 
 				if n == 0 then
 					restoreBeltParts()
 				end
-			end
+			end)
 
 			saeApi.BeltHeld = function()
 				return n > 0
@@ -3537,7 +3538,7 @@ do
 				restoreBeltParts()
 			end
 
-			saeApi.OnBelt = function()
+			saeApi.OnBelt = CTN_NO_VIRTUALIZE(function()
 				local beltPart = saeApi.Belt()
 				if not beltPart or beltSavedParts[beltPart] then
 					return false
@@ -3556,10 +3557,10 @@ do
 				end
 
 				return flag and beltLocalPoint.Y >= -2 and beltLocalPoint.Y <= beltPart.Size.Y / 2 + 8
-			end
+			end)
 		end
 
-		saeApi.ExitBelt = function()
+		saeApi.ExitBelt = CTN_NO_VIRTUALIZE(function()
 			saeApi.Treadmill.Riding = false
 			saeApi.LeaveBelt()
 			local character = localPlayer.Character
@@ -3573,12 +3574,12 @@ do
 			end
 
 			task.wait(0.35)
-		end
+		end)
 
 		saeApi.Flying = false
 		saeApi.Driving = 0
 
-		saeApi.BeginFlight = function()
+		saeApi.BeginFlight = CTN_NO_VIRTUALIZE(function()
 			saeApi.Flying = true
 			local character = localPlayer.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -3592,7 +3593,7 @@ do
 			end
 
 			return saeApi.Root() ~= nil
-		end
+		end)
 
 		saeApi.SetFlightVelocity = function(assemblyLinearVelocity)
 			local flightRoot = saeApi.Root()
@@ -3603,7 +3604,7 @@ do
 			end
 		end
 
-		saeApi.EndFlight = function()
+		saeApi.EndFlight = CTN_NO_VIRTUALIZE(function()
 			saeApi.Flying = false
 			local endFlightRoot = saeApi.Root()
 
@@ -3620,7 +3621,7 @@ do
 			if humanoid then
 				humanoid.PlatformStand = false
 			end
-		end
+		end)
 
 		do
 			local godModeStates = {
@@ -3634,7 +3635,7 @@ do
 			local savedCollisions = {}
 			local flag = false
 
-			saeApi.GodMode = function(godModeEnabled)
+			saeApi.GodMode = CTN_NO_VIRTUALIZE(function(godModeEnabled)
 				local character = localPlayer.Character
 				local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 				if not character or not humanoid then
@@ -3682,10 +3683,10 @@ do
 
 					table.clear(savedCollisions)
 				end
-			end
+			end)
 		end
 
-		saeApi.GodTick = function()
+		saeApi.GodTick = CTN_NO_VIRTUALIZE(function()
 			local character = localPlayer.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 
@@ -3694,9 +3695,9 @@ do
 					humanoid.Health = humanoid.MaxHealth
 				end)
 			end
-		end
+		end)
 
-		saeApi.StopWalking = function()
+		saeApi.StopWalking = CTN_NO_VIRTUALIZE(function()
 			local character = localPlayer.Character
 			local humanoidRootPart = character and character:FindFirstChild("HumanoidRootPart")
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -3707,7 +3708,7 @@ do
 					humanoid:Move(Vector3.zero, false)
 				end)
 			end
-		end
+		end)
 
 		local walkToPoint = CTN_JIT(function(walkTarget, walkReach, walkTimeout, walkCancel)
 			local n = tonumber(walkReach) or 6
@@ -4372,13 +4373,13 @@ do
 
 		saeApi.GoMethod = {
 			Names = { "Run", "Fly", "Semi TP", "Smart Semi TP" },
-			Current = function()
+			Current = CTN_NO_VIRTUALIZE(function()
 				return saeApi.SafeCarry.GoMethod or "Semi TP"
-			end,
-			Active = function()
+			end),
+			Active = CTN_NO_VIRTUALIZE(function()
 				return saeApi.GoEffective or saeApi.SafeCarry.GoMethod or "Semi TP"
-			end,
-			Pick = function(eggEntry)
+			end),
+			Pick = CTN_NO_VIRTUALIZE(function(eggEntry)
 				local sc = saeApi.SafeCarry
 				local method = sc.GoMethod or "Semi TP"
 				saeApi.GoEffective = nil
@@ -4403,8 +4404,8 @@ do
 				end
 				saeApi.GoEffective = picked
 				return picked
-			end,
-			Apply = function(name)
+			end),
+			Apply = CTN_NO_VIRTUALIZE(function(name)
 				local sc = saeApi.SafeCarry
 
 				if not table.find(saeApi.GoMethod.Names, name) then
@@ -4422,18 +4423,18 @@ do
 				if (name == "Semi TP" or name == "Smart Semi TP") and saeApi.Method and saeApi.Method.Current() ~= "Instant TP" then
 					saeApi.Method.Apply("Instant TP")
 				end
-			end,
+			end),
 		}
 
-		saeApi.SafeCarry.Cap = function(ratio)
+		saeApi.SafeCarry.Cap = CTN_NO_VIRTUALIZE(function(ratio)
 			return math.min(ratio, 1.15)
-		end
+		end)
 
 		saeApi.NoticeLib = LinkhiveLib
 
 		saeApi.Method = {
 			Names = { "Normal", "Instant TP", "Delivery Stop", "Instant Steal" },
-			Current = function()
+			Current = CTN_NO_VIRTUALIZE(function()
 				local sc = saeApi.SafeCarry
 
 				if sc.InstantSteal then
@@ -4448,8 +4449,8 @@ do
 					return "Delivery Stop"
 				end
 				return "Normal"
-			end,
-			Apply = function(name)
+			end),
+			Apply = CTN_NO_VIRTUALIZE(function(name)
 				local sc = saeApi.SafeCarry
 				local ag = saeApi.AntiGuard
 
@@ -4503,7 +4504,7 @@ do
 				if saeApi.StealPanelSync then
 					pcall(saeApi.StealPanelSync)
 				end
-			end,
+			end),
 		}
 
 		LinkhiveLib.TripStatus = function()
@@ -4534,14 +4535,14 @@ do
 		saeApi.SafeCarry.DipHigh = 50
 		saeApi.SafeCarry.DipLow = 40
 		saeApi.UserFpsCap = nil
-		saeApi.DipValues = function()
+		saeApi.DipValues = CTN_NO_VIRTUALIZE(function()
 			local sc = saeApi.SafeCarry
 			local high = math.clamp(math.floor(tonumber(sc.DipHigh) or 50), 40, 240)
 			local low = math.clamp(math.floor(tonumber(sc.DipLow) or 40), 40, high)
 			return high, low
-		end
+		end)
 		local pingLast = 0
-		saeApi.DipInterval = function()
+		saeApi.DipInterval = CTN_NO_VIRTUALIZE(function()
 			do
 				local ok, value = pcall(function()
 					return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
@@ -4552,15 +4553,15 @@ do
 				return 0.2
 			end
 			return math.clamp(pingLast / 1000, 0.2, 1)
-		end
-		saeApi.RestoreFps = function()
+		end)
+		saeApi.RestoreFps = CTN_NO_VIRTUALIZE(function()
 			if type(setfpscap) ~= "function" then
 				return
 			end
 			local user = tonumber(saeApi.UserFpsCap)
 			local normal = user ~= nil and math.clamp(math.floor(user), 0, 1000) or 240
 			pcall(setfpscap, normal)
-		end
+		end)
 
 		saeApi.SafeCarry.GoHandle = autoStealSection:CreateDropdown({
 			Name = "Go Method",
@@ -4619,12 +4620,12 @@ do
 			end
 		end
 
-		saeApi.ClearClones = function()
+		saeApi.ClearClones = CTN_NO_VIRTUALIZE(function()
 			if LinkhiveLib.ReleaseCamera and not (LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen()) then
 				pcall(LinkhiveLib.ReleaseCamera)
 			end
 			pcall(saeApi.DropClone)
-		end
+		end)
 
 		saeApi.DropClone = function()
 			local copy = saeApi.StealClone
@@ -4714,7 +4715,7 @@ do
 			}
 			saeApi.Analyzer = A
 
-			local ser; ser = CTN_JIT(function(v, depth)
+			local ser; ser = CTN_NO_VIRTUALIZE(function(v, depth)
 				depth = depth or 0
 				local t = typeof(v)
 
@@ -4802,21 +4803,21 @@ do
 				return list
 			end
 
-			A.Island = function()
+			A.Island = CTN_NO_VIRTUALIZE(function()
 				local area = saeApi.Steal.CarryAreaId
 
 				if type(area) ~= "string" or area == "" then
 					area = localPlayer:GetAttribute("AreaId")
 				end
 				return type(area) == "string" and area ~= "" and area or "unknown"
-			end
+			end)
 
-			A.Event = function(name, data)
+			A.Event = CTN_NO_VIRTUALIZE(function(name, data)
 				if not A.Active or #A.Events >= (A.Detail == 1 and 120 or (A.Detail == 2 and 300 or 600)) then
 					return
 				end
 				A.Events[#A.Events + 1] = string.format("[%6.2f] %s %s", os.clock() - A.T0, name, data ~= nil and ser(data) or "")
-			end
+			end)
 
 			local copy = CTN_JIT(function(text)
 				local fn = setclipboard or toclipboard
@@ -4938,7 +4939,7 @@ do
 				end)
 			end
 
-			A.Record = function(island, level, ok)
+			A.Record = CTN_NO_VIRTUALIZE(function(island, level, ok)
 				saeApi.MethodStats = saeApi.MethodStats or {}
 				local byIsland = saeApi.MethodStats[island]
 
@@ -4962,7 +4963,7 @@ do
 					s.Streak += 1
 					s.At = os.clock()
 				end
-			end
+			end)
 
 			A.Finish = function(ok, reason)
 				if not A.Active then
@@ -5155,14 +5156,14 @@ do
 			local Tune = { JumpCap = math.huge, JumpGap = 0.15, Jumped = nil, Ratio = 1.0, Min = 0.85, Max = 1.3, HopRatio = sc0.HopRatio, HopGap = sc0.HopGap, DefaultHopRatio = sc0.HopRatio, DefaultHopGap = sc0.HopGap }
 			saeApi.Tune = Tune
 
-			Tune.Apply = function()
+			Tune.Apply = CTN_NO_VIRTUALIZE(function()
 				local sc = saeApi.SafeCarry
 				sc.EasyRatio = Tune.Ratio
 				sc.HopRatio = Tune.HopRatio
 				sc.HopGap = Tune.HopGap
-			end
+			end)
 
-			Tune.Learn = function(mode, island, ok, rejected)
+			Tune.Learn = CTN_NO_VIRTUALIZE(function(mode, island, ok, rejected)
 				local jumped = Tune.Jumped
 				Tune.Jumped = nil
 
@@ -5195,7 +5196,7 @@ do
 					Tune.HopGap = math.min(0.2, Tune.HopGap + 0.02)
 				end
 				A.Event("tune", string.format("hop %.2f every %.2fs, walk %.2f", Tune.HopRatio, Tune.HopGap, Tune.Ratio))
-			end
+			end)
 		end
 
 		saeApi.AntiGuard.Handle = autoStealSection:CreateToggle({
@@ -5246,8 +5247,6 @@ do
 		saeApi.StealPanelToggle = stealPanelToggle
 
 		local stealToggleRef = nil
-		local stateStatusHandle = nil
-		local eggStatusHandle = nil
 		local str = "None"
 		local str2 = "Idle"
 		local flag2 = false
@@ -6326,7 +6325,7 @@ do
 
 			saeApi.StealHome = stealHome
 
-			saeApi.InsideBase = function(insidePosition)
+			saeApi.InsideBase = CTN_NO_VIRTUALIZE(function(insidePosition)
 				if not insidePosition then
 					insidePosition = saeApi.Root()
 					insidePosition = insidePosition and insidePosition.Position
@@ -6339,7 +6338,7 @@ do
 				local areas = world and world:FindFirstChild("Areas")
 				areas = areas and areas:FindFirstChild("SeparationLine")
 				return insidePosition.X < (areas and areas:IsA("BasePart") and areas.Position.X or 552)
-			end
+			end)
 
 			local pivotCharacter = CTN_NO_VIRTUALIZE(function(character, cFrame)
 				character:PivotTo(cFrame)
@@ -7320,7 +7319,7 @@ do
 				return dangers
 			end
 
-			saeApi.SafeCarry.Avoid = function(from, to)
+			saeApi.SafeCarry.Avoid = CTN_NO_VIRTUALIZE(function(from, to)
 				for _, danger in ipairs(saeApi.SafeCarry.RefreshDangers()) do
 					local minX = danger.MinX - 12
 					local maxX = danger.MaxX + 12
@@ -7388,9 +7387,9 @@ do
 				end
 
 				return to, nil
-			end
+			end)
 
-			saeApi.SafeCarry.NewHuman = function(carrying)
+			saeApi.SafeCarry.NewHuman = CTN_NO_VIRTUALIZE(function(carrying)
 				local safeCarry = saeApi.SafeCarry
 				local laneOffset = safeCarry.LaneOffset
 				local humanState
@@ -7459,13 +7458,13 @@ do
 				}
 
 				return humanState
-			end
+			end)
 
-			saeApi.SafeCarry.React = function(min, max)
+			saeApi.SafeCarry.React = CTN_NO_VIRTUALIZE(function(min, max)
 				local lo = math.max(0, math.min(min, max))
 				local hi = math.max(min, max, 0)
 				return lo + math.random() * (hi - lo)
-			end
+			end)
 
 			saeApi.SafeCarry.RunTo = CTN_NO_VIRTUALIZE(function(runToEgg, runToPlayer)
 				local safeCarry = saeApi.SafeCarry
@@ -8890,7 +8889,7 @@ do
 
 			do
 				local innerRunTo = saeApi.SafeCarry.RunTo
-				saeApi.SafeCarry.RunTo = function(...)
+				saeApi.SafeCarry.RunTo = CTN_NO_VIRTUALIZE(function(...)
 					local packed = table.pack(pcall(innerRunTo, ...))
 					if saeApi.SemiRotate then
 						local info = saeApi.SemiRotate
@@ -8907,16 +8906,16 @@ do
 						error(packed[2], 0)
 					end
 					return table.unpack(packed, 2, packed.n)
-				end
+				end)
 			end
 
-			saeApi.SafeCarry.Pace = function()
+			saeApi.SafeCarry.Pace = CTN_NO_VIRTUALIZE(function()
 				local paceRunSpeed = tonumber(saeApi.SafeCarry.RunSpeed) or 1
 				paceRunSpeed = saeApi.SafeCarry.Cap(paceRunSpeed)
 				return math.max(saeApi.WalkSpeed() * paceRunSpeed, 16)
-			end
+			end)
 
-			saeApi.SafeCarry.Plan = function(areaId, distance, mult)
+			saeApi.SafeCarry.Plan = CTN_NO_VIRTUALIZE(function(areaId, distance, mult)
 				local safeCarry = saeApi.SafeCarry
 				local character = localPlayer.Character
 
@@ -8970,15 +8969,15 @@ do
 				end
 
 				return math.max(math.min(planBeatSpeed, limit), planCarrySpeed), guardTarget <= limit, planCarrySpeed, limit, planGuardSpeed
-			end
+			end)
 
-			saeApi.SafeCarry.Unsafe = function(unsafeEgg)
+			saeApi.SafeCarry.Unsafe = CTN_NO_VIRTUALIZE(function(unsafeEgg)
 				local safeCarry = saeApi.SafeCarry
 				if not safeCarry.Enabled or type(unsafeEgg) ~= "table" or not unsafeEgg.Uid or not safeCarry.Blocked[unsafeEgg.Uid] then
 					return nil
 				end
 				return string.format("the guard caught you with this %s before, skipping it", tostring(unsafeEgg.Category))
-			end
+			end)
 
 			saeApi.SafeCarry.Settle = CTN_NO_VIRTUALIZE(function(settlePlayer, settleEgg)
 				local safeCarry = saeApi.SafeCarry
@@ -9036,7 +9035,7 @@ do
 				return false
 			end
 
-			saeApi.SafeCarry.Regrab = function(regrabPlayer, uid, force)
+			saeApi.SafeCarry.Regrab = CTN_NO_VIRTUALIZE(function(regrabPlayer, uid, force)
 				local sc = saeApi.SafeCarry
 
 				if saeApi.Steal.Carrying then
@@ -9062,7 +9061,7 @@ do
 				end
 
 				return chaseAndGrabEgg(regrabPlayer, uid) and saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(uid or saeApi.Steal.CarryUid)
-			end
+			end)
 
 			saeApi.SafeCarry.LineDropHome = CTN_NO_VIRTUALIZE(function(lineDropPlayer)
 				if LinkhiveLib.ReleaseCamera and not (LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen()) then pcall(LinkhiveLib.ReleaseCamera) end
@@ -11496,7 +11495,7 @@ end)
 			end)()
 
 			saeApi.InstantEngine = InstantEngine
-			saeApi.SafeCarry.InstantHome = function(instantPlayer)
+			saeApi.SafeCarry.InstantHome = CTN_NO_VIRTUALIZE(function(instantPlayer)
 				local uid = saeApi.Steal.CarryUid
 				if type(uid) ~= "string" then
 					uid = InstantEngine.lastUid()
@@ -11507,9 +11506,9 @@ end)
 					end)
 				end
 				return saeApi.SafeCarry.LineDropHome(instantPlayer)
-			end
+			end)
 
-			saeApi.SafeCarry.InstantTPRun = function(instantEgg, instantGen)
+			saeApi.SafeCarry.InstantTPRun = CTN_NO_VIRTUALIZE(function(instantEgg, instantGen)
 				local instantUid = type(instantEgg) == "table" and instantEgg.Uid or nil
 				if type(instantUid) ~= "string" then
 					return false
@@ -11517,9 +11516,9 @@ end)
 				return InstantEngine.instantTPRun(instantUid, function()
 					return shouldCancelSteal(instantGen)
 				end)
-			end
+			end)
 
-			saeApi.SafeCarry.InstantStealRun = function(instantEgg, instantGen)
+			saeApi.SafeCarry.InstantStealRun = CTN_NO_VIRTUALIZE(function(instantEgg, instantGen)
 				local instantUid = type(instantEgg) == "table" and instantEgg.Uid or nil
 				if type(instantUid) ~= "string" then
 					return false
@@ -11527,7 +11526,7 @@ end)
 				return InstantEngine.instantSteal(instantUid, function()
 					return shouldCancelSteal(instantGen)
 				end)
-			end
+			end)
 
 			local deliverOnce = CTN_NO_VIRTUALIZE(function(deliverPlayer)
 				local antiGuard = saeApi.AntiGuard
@@ -12257,26 +12256,6 @@ end)
 			end
 
 			scheduler.Add(CTN_NO_VIRTUALIZE(function()
-				local flag4 = nil
-
-				if stateStatusHandle then
-					flag4 = type(stateStatusHandle.Set) == "function"
-				end
-
-				if flag4 then
-					pcall(stateStatusHandle.Set, nil, str2)
-				end
-
-				local flag5 = nil
-
-				if eggStatusHandle then
-					flag5 = type(eggStatusHandle.Set) == "function"
-				end
-
-				if flag5 then
-					pcall(eggStatusHandle.Set, nil, str)
-				end
-
 				if not saeApi.Toggle(stealToggleRef, false) then
 					return false
 				end
@@ -14727,7 +14706,7 @@ end)
 				end
 
 				return false
-			end)
+			end, 2)
 
 			equipToggle = autoHatchEquipSection:CreateToggle({
 				Name = "Auto Equip Best",
@@ -15148,7 +15127,7 @@ end)
 				end
 				dispatchSell(autoSellPetEnabled and matchedPetUids or {}, autoSellEggEnabled and matchedEggUids or {})
 				return false
-			end)
+			end, 2)
 
 			petSellPreviewText = autoSellSection:CreateText({ Name = "Pet Sell Preview", Text = "Pet matches  -  0 pets" })
 
@@ -15823,7 +15802,7 @@ end)
 				end)
 
 				return false
-			end)
+			end, 2)
 
 			fusePreviewText = autoFuseSection:CreateText({ Name = "Fuse Preview", Text = "Fuse status unknown" })
 
@@ -16343,7 +16322,7 @@ end)
 			end
 
 			return false
-		end)
+		end, 2)
 
 		favoritePreviewText = autoFavoriteSection:CreateText({ Name = "Favorite Preview", Text = "Favorite matches  -  0 pets" })
 
@@ -18095,11 +18074,11 @@ end)
 			raycastParams.RespectCanCollide = true
 		end)
 
-		local function serverTime()
+		local serverTime = CTN_NO_VIRTUALIZE(function()
 			return workspace:GetServerTimeNow()
-		end
+		end)
 
-		local function getBatTrigger()
+		local getBatTrigger = CTN_NO_VIRTUALIZE(function()
 			local trigger = combatState.Trigger
 			if trigger and trigger.Parent then
 				return trigger
@@ -18107,9 +18086,9 @@ end)
 			local reBatSwingTrigger = networking:FindFirstChild("RE/BatSwing/Trigger")
 			combatState.Trigger = reBatSwingTrigger
 			return reBatSwingTrigger
-		end
+		end)
 
-		local ragdollEndTimeOf = CTN_JIT(function(player2)
+		local ragdollEndTimeOf = CTN_NO_VIRTUALIZE(function(player2)
 			return tonumber(player2:GetAttribute("RagdollEndTime")) or 0
 		end)
 
@@ -18121,19 +18100,19 @@ end)
 			sweepScale = math.clamp((tonumber(sweepValue) or 60) / 100, 0, 2.5)
 		end
 
-		combat.Ragdolled = function(player3)
+		combat.Ragdolled = CTN_NO_VIRTUALIZE(function(player3)
 			return ragdollEndTimeOf(player3) > serverTime()
-		end
+		end)
 
-		combat.SelfRagdolled = function()
+		combat.SelfRagdolled = CTN_NO_VIRTUALIZE(function()
 			local ragdollEndTime = ragdollEndTimeOf(localPlayer)
 			if ragdollEndTime <= serverTime() then
 				return false
 			end
 			return ragdollEndTime ~= combatState.SpawnRagdoll
-		end
+		end)
 
-		combat.Humanoid = function(character7)
+		combat.Humanoid = CTN_NO_VIRTUALIZE(function(character7)
 			if not character7 then
 				return nil
 			end
@@ -18149,9 +18128,9 @@ end)
 			end
 
 			return fallbackHumanoid
-		end
+		end)
 
-		local rangeBonusOf = CTN_JIT(function(tool2)
+		local rangeBonusOf = CTN_NO_VIRTUALIZE(function(tool2)
 			local gears = tbl.Gears
 			local directory = type(gears) == "table" and gears.Directory or nil
 			local flag4 = type(directory) == "table"
@@ -18165,12 +18144,12 @@ end)
 			return type(batControllerData) == "table" and tonumber(batControllerData.RangeBonus) or 0
 		end)
 
-		combat.Range = function(targetTool)
+		combat.Range = CTN_NO_VIRTUALIZE(function(targetTool)
 			local dragonEventScale = workspace:GetAttribute("DragonEggEventActive") == true and 2.5 or 1
 			return (baseBatReach + batReachBonus + (targetTool and rangeBonusOf(targetTool) or 0)) * dragonEventScale
-		end
+		end)
 
-		combat.PickBat = function(character8)
+		combat.PickBat = CTN_NO_VIRTUALIZE(function(character8)
 			local tool = character8:FindFirstChildWhichIsA("Tool")
 			if tool and saeApi.IsBatTool(tool) then
 				return tool
@@ -18195,9 +18174,9 @@ end)
 			end
 
 			return bestTool
-		end
+		end)
 
-		local equipTool = CTN_JIT(function(parent, humanoid8, tool3)
+		local equipTool = CTN_NO_VIRTUALIZE(function(parent, humanoid8, tool3)
 			if tool3.Parent == parent then
 				return true
 			end
@@ -18220,7 +18199,7 @@ end)
 			return tool3.Parent == parent
 		end)
 
-		combat.Parts = function(player4)
+		combat.Parts = CTN_NO_VIRTUALIZE(function(player4)
 			player4 = player4 and player4.Character
 			local humanoidRootPart = player4 and player4:FindFirstChild("HumanoidRootPart")
 			local humanoid = player4 and player4:FindFirstChildOfClass("Humanoid")
@@ -18228,9 +18207,9 @@ end)
 				return nil, nil
 			end
 			return player4, humanoidRootPart
-		end
+		end)
 
-		combat.Hittable = function(player5)
+		combat.Hittable = CTN_NO_VIRTUALIZE(function(player5)
 			if not player5 or player5 == localPlayer or player5.Parent ~= Players then
 				return false
 			end
@@ -18243,7 +18222,7 @@ end)
 				return false
 			end
 			return not saeApi.InsideBase(rootPartE.Position)
-		end
+		end)
 
 		local function getGuardWalls()
 			local wallsAt = combatState.WallsAt
@@ -18370,14 +18349,14 @@ end)
 			return correctedPos
 		end
 
-		combat.ResetWalls = function()
+		combat.ResetWalls = CTN_NO_VIRTUALIZE(function()
 			table.clear(combatState.WallSide)
-		end
+		end)
 
 		local lastGroundScanAt = 0
 		local lastGroundCharacter = nil
 
-		local snapToGround = CTN_JIT(function(position2)
+		local snapToGround = CTN_NO_VIRTUALIZE(function(position2)
 			local character = localPlayer.Character
 
 			if os.clock() - lastGroundScanAt > 0.5 or character ~= lastGroundCharacter then
@@ -18401,7 +18380,7 @@ end)
 			return position2
 		end)
 
-		local updateTrack = CTN_JIT(function(trackKey, trackPart)
+		local updateTrack = CTN_NO_VIRTUALIZE(function(trackKey, trackPart)
 			local track = combatState.Tracks[trackKey]
 
 			if not track then
@@ -18445,7 +18424,7 @@ end)
 			return trackVelocity, vector, smooth, track
 		end)
 
-		local function pickBestOption()
+		local pickBestOption = CTN_NO_VIRTUALIZE(function()
 			local totalShots = 0
 
 			for _, stat in ipairs(combatState.Stats) do
@@ -18467,9 +18446,9 @@ end)
 
 			combatState.Option = option
 			return option
-		end
+		end)
 
-		local function resolvePendingHits()
+		local resolvePendingHits = CTN_NO_VIRTUALIZE(function()
 			local now = os.clock()
 
 			for i = #combatState.Pending, 1, -1 do
@@ -18488,9 +18467,9 @@ end)
 					table.remove(combatState.Pending, i)
 				end
 			end
-		end
+		end)
 
-		combat.Plan = function(targetPlayer, selfRoot, targetRootPart, skipWallCheck)
+		combat.Plan = CTN_NO_VIRTUALIZE(function(targetPlayer, selfRoot, targetRootPart, skipWallCheck)
 			if not targetRootPart then
 				_, targetRootPart = combat.Parts(targetPlayer)
 			end
@@ -18543,9 +18522,9 @@ end)
 				Option = optionIndex,
 				Distance = (position - selfRoot.Position).Magnitude,
 			}
-		end
+		end)
 
-		combat.Steer = function(steerRootPart, plan, currentSpeed, maxSpeed, deltaTime)
+		combat.Steer = CTN_NO_VIRTUALIZE(function(steerRootPart, plan, currentSpeed, maxSpeed, deltaTime)
 			local clampedDt = math.max(deltaTime, 0.0041666666666666666)
 			local velocity = plan.Velocity
 			local desiredVelocity = velocity + (plan.Goal - steerRootPart.Position) / math.max(0.12, clampedDt)
@@ -18581,9 +18560,9 @@ end)
 				steerRootPart.AssemblyLinearVelocity = assemblyLinearVelocity
 				steerRootPart.AssemblyAngularVelocity = Vector3.zero
 			end)
-		end
+		end)
 
-		combat.TryHit = function(hitTarget, hitPlan)
+		combat.TryHit = CTN_NO_VIRTUALIZE(function(hitTarget, hitPlan)
 			resolvePendingHits()
 			if workspace:GetAttribute("PvPDisabled") == true then
 				return "Player hits are off right now"
@@ -18648,9 +18627,9 @@ end)
 			end)
 
 			return "Hitting " .. hitTarget.DisplayName
-		end
+		end)
 
-		combat.ReadyBat = function()
+		combat.ReadyBat = CTN_NO_VIRTUALIZE(function()
 			local character = localPlayer.Character
 			local readyHumanoid = combat.Humanoid(character)
 			if not character or not readyHumanoid or readyHumanoid.Health <= 0 then
@@ -18658,7 +18637,7 @@ end)
 			end
 			local readyBat = combat.PickBat(character)
 			return readyBat ~= nil and equipTool(character, readyHumanoid, readyBat)
-		end
+		end)
 
 		combat.Swing = function()
 			if saeApi.Steal.Active or saeApi.Steal.Carrying then
@@ -18751,9 +18730,9 @@ end)
 			end
 		end)
 
-		combat.IsHolder = function(queriedPlayer)
+		combat.IsHolder = CTN_NO_VIRTUALIZE(function(queriedPlayer)
 			return combatState.Holders[queriedPlayer] == true
-		end
+		end)
 
 		local newLifeCallbacks = {}
 
@@ -22129,9 +22108,9 @@ do
 		return not had and carryState.Disguise ~= nil
 	end
 
-	LinkhiveLib.IsSemiFrozen = function()
+	LinkhiveLib.IsSemiFrozen = CTN_NO_VIRTUALIZE(function()
 		return carryState.Disguise ~= nil and carryState.Disguise.Semi == true
-	end
+	end)
 
 	LinkhiveLib.CameraFollow = CTN_NO_VIRTUALIZE(function(on)
 		local disguise = carryState.Disguise
@@ -26227,14 +26206,14 @@ do
 						end
 						return false
 					end,
-					swapped = function() return saeApi.Swapped() end,
+					swapped = CTN_NO_VIRTUALIZE(function() return saeApi.Swapped() end),
 					banner = function(t) LinkhiveLib.Banner(t, 4) end,
 					notify = function(title, t) LinkhiveLib.Banner(title .. ": " .. t, 6) end,
 					copy = function(t) local fn = setclipboard or toclipboard if fn then fn(t) return true end return false end,
 					onCleanup = function(fn) addCleanup(fn) end,
 					save = function() return tbl.Save.Get() end,
 					data = { EggState = tbl.EggState, Assets = tbl.Assets, Mutations = tbl.Mutations, EggRecords = tbl.EggRecords },
-					walkTo = function(pos, reach, timeout, cancel) return saeApi.WalkTo(pos, reach, timeout, cancel) end,
+					walkTo = CTN_NO_VIRTUALIZE(function(pos, reach, timeout, cancel) return saeApi.WalkTo(pos, reach, timeout, cancel) end),
 					hop = function(pos, reach, cancel, stepCap)
 						local engine = saeApi.InstantEngine
 						return engine ~= nil and type(engine.hop) == "function" and engine.hop(pos, reach, cancel, stepCap)
@@ -26306,12 +26285,12 @@ do
 							if saeApi.MethodReady and table.find(saeApi.Method.Names, v) and saeApi.Method.Current() ~= v then saeApi.Method.Apply(v) end
 						end })
 					local baseApply = saeApi.Method.Apply
-					saeApi.Method.Apply = function(name)
+					saeApi.Method.Apply = CTN_NO_VIRTUALIZE(function(name)
 						baseApply(name)
 						if type(deliveryHandle) == "table" and type(deliveryHandle.Set) == "function" then
 							pcall(deliveryHandle.Set, deliveryHandle, saeApi.Method.Current(), false)
 						end
-					end
+					end)
 					addCleanup(function() saeApi.Method.Apply = baseApply end)
 				end
 				sec:CreateToggle({ Name = "Auto Hit Mobs", Default = false, NoRestore = true,
