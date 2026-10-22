@@ -124,6 +124,20 @@ do
 			end
 		end
 	end)
+	--!mv:omit
+	local function saveNamed(name)
+		local out = {}
+		for k, v in pairs(store) do
+			if k ~= "GuideSeen" and k ~= "Dock>Locked" then out[k] = v end
+		end
+		return pcall(function()
+			for _, dir in ipairs({"Linkhive", "Linkhive/StealAnEgg", CONFIG_DIR}) do
+				if not isfolder(dir) then makefolder(dir) end
+			end
+			writefile(CONFIG_DIR .. "/" .. name .. ".json", HttpService:JSONEncode(out))
+		end)
+	end
+	local autoSave = {}
 	local saving = false
 	--!mv:omit
 	local function saveSoon()
@@ -132,6 +146,8 @@ do
 		task.delay(0.6, function()
 			saving = false
 			pcall(function() if writefile then writefile(CONFIG_FILE, HttpService:JSONEncode(store)) end end)
+			local name = autoSave.Name and autoSave.Name()
+			if name and name ~= "" then saveNamed(name) end
 		end)
 	end
 	--!mv:omit
@@ -458,16 +474,22 @@ do
 			C.TEXT = Color3.fromHex("#5C4200")
 		end
 	end
+	-- the spin loop clears this every tick so hundreds of gradients share one ancestor walk
+	local visibleMemo = {}
 	--!mv:omit
 	local function hostVisible(inst)
-		local screen = inst:FindFirstAncestorWhichIsA("ScreenGui")
-		if not screen or not screen.Enabled then return false end
-		local node = inst
-		while node and node ~= screen do
-			if node:IsA("GuiObject") and not node.Visible then return false end
-			node = node.Parent
+		local known = visibleMemo[inst]
+		if known ~= nil then return known end
+		local shown
+		if inst:IsA("ScreenGui") then
+			shown = inst.Enabled
+		elseif not inst.Parent or (inst:IsA("GuiObject") and not inst.Visible) then
+			shown = false
+		else
+			shown = hostVisible(inst.Parent)
 		end
-		return true
+		visibleMemo[inst] = shown
+		return shown
 	end
 	local plainStroke = UIKit.addLivingStroke
 	if type(plainStroke) == "function" then
@@ -558,7 +580,11 @@ do
 		task.spawn(function()
 			local angle = 0
 			while true do
+				while UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
+					task.wait(0.1)
+				end
 				angle = (angle + 10) % 360
+				table.clear(visibleMemo)
 				local active = false
 				for i = #spinEntries, 1, -1 do
 					local e = spinEntries[i]
@@ -611,7 +637,7 @@ do
 		lib.YslemSpin(gradient, isOn, function() return inst.Parent == nil end)
 	end
 	local textsWatching = false
-	lib.YslemTexts = function()
+	lib.YslemTexts = MV_OMIT(function()
 		local af = lib.mainWindow and lib.mainWindow.af
 		local root = af and af.Gui
 		if typeof(root) ~= "Instance" then return end
@@ -628,7 +654,7 @@ do
 				if inst.Parent then pcall(decorate, inst) end
 			end)
 		end)
-	end
+	end)
 
 	do
 		local pressed = nil
@@ -1702,17 +1728,7 @@ do
 		csec:CreateButton({Name = "Save Config", ButtonText = "Save", ConfirmText = "Saved", Callback = function()
 			local n = cclean(cname:Get())
 			if n == "" then csay("Type a name first") return end
-			local out = {}
-			for k, v in pairs(store) do
-				if k ~= "GuideSeen" and k ~= "Dock>Locked" then out[k] = v end
-			end
-			local ok = pcall(function()
-				for _, dir in ipairs({"Linkhive", "Linkhive/StealAnEgg", CONFIG_DIR}) do
-					if not isfolder(dir) then makefolder(dir) end
-				end
-				writefile(cpath(n), HttpService:JSONEncode(out))
-			end)
-			csay(ok and ("Saved " .. n) or "Could not write the file on this executor")
+			csay(saveNamed(n) and ("Saved " .. n) or "Could not write the file on this executor")
 			crefresh()
 		end})
 		csec:CreateButton({Name = "Load Config", ButtonText = "Load", ConfirmText = "Loaded", Callback = function()
@@ -1737,6 +1753,13 @@ do
 					delfile(STARTUP_FILE)
 				end
 			end)
+		end})
+		csec:CreateToggle({Name = "Auto Save Config", Default = false, Note = "Saves every setting change into the config named above", Callback = function(on)
+			autoSave.Name = on == true and function() return cclean(cname:Get()) end or nil
+			if on ~= true then return end
+			if cclean(cname:Get()) == "" then csay("Type a config name to auto save into") return end
+			saveSoon()
+			task.delay(0.8, crefresh)
 		end})
 		clistText = csec:CreateText({Name = "Saved Configs", Text = "none yet"})
 		cstatus = csec:CreateText({Name = "Config Status", Text = "Ready"})
@@ -2655,9 +2678,9 @@ do
 				BeatGuard = false,
 				SlowUntil = 0,
 				SlowFactor = 0.3,
-				InstantSteal = true,
-				Teleport = false,
-				GoMethod = "Run",
+				InstantSteal = false,
+				Teleport = true,
+				GoMethod = "Semi TP",
 				StopMode = false,
 				LineDrop = true,
 				Stops = 3,
@@ -2682,7 +2705,7 @@ do
 				HopStep = 350,
 				HopGap = 0.1,
 				HopLift = 42,
-				HopStop = 48,
+				HopStop = 14,
 				GetUp = true,
 				ShakeInside = 1,
 				CarryScale = 1,
@@ -2697,12 +2720,12 @@ do
 				RunSpeed = 1,
 				RunWait = 0,
 				RunAnimate = true,
-				RunHeight = 0,
+				RunHeight = 50,
 				SnapLimit = 90,
 				StraightRun = true,
 				RunStyle = "Velocity",
 				CarryStyle = "Velocity",
-				SpeedJitter = 0.08,
+				SpeedJitter = 0,
 				Wobble = 0,
 				LaneOffset = 0,
 				JumpsPerMinute = 0,
@@ -4636,7 +4659,7 @@ do
 			Name = "Go Method",
 			Note = "How you reach the egg: Run (on the ground), Fly (above the ground), Semi TP (the yslem clown goes through the Light Dark portal while you stay frozen; with Instant Steal as Delivery Method the Instant Steal way is used) or Smart Semi TP (only takes the Light Dark portal when the egg is much closer to it than to you, otherwise runs)",
 			Options = saeApi.GoMethod.Names,
-			Default = "Run",
+			Default = "Semi TP",
 			Callback = function(goMethodName)
 				if table.find(saeApi.GoMethod.Names, goMethodName) and saeApi.GoMethod.Current() ~= goMethodName then
 					saeApi.GoMethod.Apply(goMethodName)
@@ -4648,7 +4671,7 @@ do
 			Name = "Delivery Method",
 			Note = "Normal (walk) / Instant TP (standalone: run to the egg, take it, hop home with instantTP) / Delivery Stop (hops with stops) / Instant Steal (standalone: decoy, run to the egg, instantTP home, then the treadmill)",
 			Options = saeApi.Method.Names,
-			Default = "Instant Steal",
+			Default = "Instant TP",
 			Callback = function(deliveryMethodName)
 				if saeApi.MethodReady and table.find(saeApi.Method.Names, deliveryMethodName) and saeApi.Method.Current() ~= deliveryMethodName then
 					saeApi.Method.Apply(deliveryMethodName)
@@ -10755,10 +10778,23 @@ local function tpHome(lineX, laneZ, started)
 		waited += RunService.Heartbeat:Wait()
 	end
 	if state.Carrying and state.Delivered < started and not state.Cancel then
-		local at = root()
-		if at and Vector3.new(at.Position.X - home.X, 0, at.Position.Z - home.Z).Magnitude > 6 then
+		local function atHome()
+			local at = root()
+			return at ~= nil and Vector3.new(at.Position.X - home.X, 0, at.Position.Z - home.Z).Magnitude <= 6 and os.clock() - state.PulledAt > 0.3
+		end
+		for _ = 1, 3 do
+			if atHome() or state.Cancel then
+				break
+			end
 			place(home)
-			RunService.Heartbeat:Wait()
+			local held = 0
+			while held < 0.15 do
+				held += RunService.Heartbeat:Wait()
+			end
+		end
+		if not atHome() then
+			status("Safe zone: not on the base, the egg stays in hand")
+			return false
 		end
 		status("Safe zone: dropping the egg on the base")
 		dropEgg()
@@ -10838,7 +10874,8 @@ local function runHome(lineX, laneZ)
 	while settle < 2 and state.Delivered < started and state.Carrying and not state.Cancel do
 		settle += RunService.Heartbeat:Wait()
 	end
-	if state.Carrying and state.Delivered < started and not state.Cancel then
+	local inside = root()
+	if state.Carrying and state.Delivered < started and not state.Cancel and inside and inside.Position.X < lineX - 2 then
 		task.wait(0.2)
 		dropEgg()
 		local waited = 0
@@ -10936,11 +10973,11 @@ local function instantTP(uid)
 	end
 	local function onSpot()
 		local current = root()
-		return current ~= nil and current.Position.X <= landing.X + 12 and math.abs(current.Position.Y - landing.Y) <= 10
+		return current ~= nil and current.Position.X <= landing.X + 12 and math.abs(current.Position.Z - landing.Z) <= 12 and math.abs(current.Position.Y - landing.Y) <= 10 and os.clock() - state.PulledAt > 0.3
 	end
 	local function land()
 		local current = root()
-		if current and current.Position.X <= landing.X + 1 and math.abs(current.Position.Y - landing.Y) <= 10 then
+		if current and current.Position.X <= landing.X + 1 and math.abs(current.Position.Z - landing.Z) <= 12 and math.abs(current.Position.Y - landing.Y) <= 10 then
 			pcall(function()
 				current.AssemblyLinearVelocity = Vector3.zero
 			end)
@@ -20806,33 +20843,6 @@ do
 	})
 
 	do
-		local hudUis = game:GetService("UserInputService")
-		local hudGui, hudBody, hudScale, hudLoop, hudParts
-		local hudConns = {}
-		local hudSize = 1
-		local rgb = Color3.fromRGB
-		--!mv:omit
-		local function destroyHud()
-			hudLoop = (hudLoop or 0) + 1
-			for _, c in ipairs(hudConns) do pcall(function() c:Disconnect() end) end
-			hudConns = {}
-			if hudGui then pcall(function() hudGui:Destroy() end) end
-			hudGui, hudBody, hudScale, hudParts = nil, nil, nil, nil
-		end
-		--!mv:omit
-		local function closeHud()
-			local parts, ghost = hudParts, hudGui
-			if parts and ghost and not LinkhiveLib.NoAnim then
-				hudGui = nil
-				local out = TweenInfo.new(0.16)
-				TweenService:Create(parts.frame, out, { BackgroundTransparency = 1 }):Play()
-				TweenService:Create(parts.stroke, out, { Transparency = 1 }):Play()
-				TweenService:Create(parts.title, out, { TextTransparency = 1 }):Play()
-				TweenService:Create(parts.body, out, { TextTransparency = 1 }):Play()
-				task.delay(0.2, function() pcall(function() ghost:Destroy() end) end)
-			end
-			destroyHud()
-		end
 		--!mv:omit
 		local function rarityGlyph(rank)
 			if (tonumber(rank) or 0) >= 12 then return "◆" end
@@ -20840,7 +20850,7 @@ do
 			return "•"
 		end
 		--!mv:omit
-		local function hudText()
+		local function fieldSummary()
 			local rows = {}
 			local records = saeApi.FieldRecords and saeApi.FieldRecords() or nil
 			if records then
@@ -20870,123 +20880,6 @@ do
 			if #history == 0 then lines[#lines + 1] = "nothing yet" end
 			return table.concat(lines, "\n")
 		end
-		--!mv:omit
-		local function buildHud()
-			destroyHud()
-			local gui = Instance.new("ScreenGui")
-			gui.Name = "LinkhiveFarmHud"
-			gui.ResetOnSpawn = false
-			gui.IgnoreGuiInset = true
-			gui.DisplayOrder = 40
-			local parent
-			pcall(function() parent = typeof(gethui) == "function" and gethui() or nil end)
-			parent = parent or game:GetService("CoreGui")
-			pcall(function() gui.Parent = parent end)
-			if not gui.Parent then gui.Parent = localPlayer:WaitForChild("PlayerGui") end
-			local frame = Instance.new("Frame")
-			frame.Size = UDim2.fromOffset(240, 196)
-			frame.Position = UDim2.new(0, 14, 0.5, -98)
-			frame.BackgroundColor3 = LinkhiveLib.DarkPanels and rgb(10, 10, 12) or rgb(255, 246, 220)
-			frame.BackgroundTransparency = 0.12
-			frame.BorderSizePixel = 0
-			frame.Parent = gui
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, 10)
-			corner.Parent = frame
-			local stroke = Instance.new("UIStroke")
-			stroke.Color = rgb(255, 255, 255)
-			stroke.Thickness = 2
-			stroke.Thickness = 1.2
-			stroke.Parent = frame
-			local scale = Instance.new("UIScale")
-			scale.Scale = hudSize
-			scale.Parent = frame
-			local title = Instance.new("TextLabel")
-			title.Size = UDim2.new(1, 0, 0, 24)
-			title.BackgroundTransparency = 1
-			title.Font = Enum.Font.GothamBold
-			title.TextSize = 13
-			title.TextColor3 = LinkhiveLib.DarkPanels and rgb(255, 210, 31) or rgb(92, 66, 0)
-			local hudStrokeGrad = Instance.new("UIGradient")
-			hudStrokeGrad.Color = lib.YslemOutline
-			hudStrokeGrad.Parent = stroke
-			lib.YslemSpin(hudStrokeGrad, function() return gui.Parent ~= nil end, function() return gui.Parent == nil end)
-			lib.YslemDecorate(title, function() return gui.Parent ~= nil end, true)
-			title.Text = "Farm HUD  (drag here)"
-			title.Active = true
-			title.Parent = frame
-			local body = Instance.new("TextLabel")
-			body.Position = UDim2.fromOffset(10, 26)
-			body.Size = UDim2.new(1, -20, 1, -32)
-			body.BackgroundTransparency = 1
-			body.Font = Enum.Font.Gotham
-			body.TextSize = 12
-			body.TextColor3 = LinkhiveLib.DarkPanels and rgb(245, 247, 250) or rgb(92, 66, 0)
-			body.TextXAlignment = Enum.TextXAlignment.Left
-			body.TextYAlignment = Enum.TextYAlignment.Top
-			body.Text = hudText()
-			body.Parent = frame
-			lib.YslemDecorate(body, function() return gui.Parent ~= nil end, true)
-			local dragging, dragStart, startPos
-			hudConns[#hudConns + 1] = title.InputBegan:Connect(function(input)
-				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-					dragging, dragStart, startPos = true, input.Position, frame.Position
-					input.Changed:Connect(function()
-						if input.UserInputState == Enum.UserInputState.End then dragging = false end
-					end)
-				end
-			end)
-			hudConns[#hudConns + 1] = hudUis.InputChanged:Connect(function(input)
-				if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-					local d = input.Position - dragStart
-					frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-				end
-			end)
-			hudGui, hudBody, hudScale = gui, body, scale
-			if not LinkhiveLib.NoAnim then
-				local home = frame.Position
-				frame.Position = UDim2.new(home.X.Scale, home.X.Offset - 16, home.Y.Scale, home.Y.Offset)
-				frame.BackgroundTransparency = 1
-				stroke.Transparency = 1
-				title.TextTransparency = 1
-				body.TextTransparency = 1
-				TweenService:Create(frame, TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = home, BackgroundTransparency = 0.12 }):Play()
-				local fade = TweenInfo.new(0.28)
-				TweenService:Create(stroke, fade, { Transparency = 0 }):Play()
-				TweenService:Create(title, fade, { TextTransparency = 0 }):Play()
-				TweenService:Create(body, fade, { TextTransparency = 0 }):Play()
-			end
-			hudParts = { frame = frame, stroke = stroke, title = title, body = body }
-			local myLoop = hudLoop
-			task.spawn(function()
-				while hudLoop == myLoop and hudBody do
-					task.wait(1)
-					if hudLoop == myLoop and hudBody then pcall(function() hudBody.Text = hudText() end) end
-				end
-			end)
-		end
-		interfaceSection:CreateToggle({
-			Name = "Farm HUD",
-			Note = "Small window with the rarest eggs on the field and your last steals; drag its top bar",
-			Default = false,
-			NoRestore = true,
-			Callback = function(on)
-				if on == true then buildHud() else closeHud() end
-			end,
-		})
-		interfaceSection:CreateSlider({
-			Name = "HUD Size",
-			Min = 60,
-			Max = 160,
-			Default = 100,
-			AllowDecimals = false,
-			Increment = 5,
-			Unit = "%",
-			Callback = function(v)
-				hudSize = math.clamp((tonumber(v) or 100) / 100, 0.6, 1.6)
-				if hudScale then hudScale.Scale = hudSize end
-			end,
-		})
 		local sessionText = interfaceSection:CreateText({ Name = "Farm Session", Text = "Waiting for the first steal" })
 		local sessionBar = interfaceSection:CreateProgress({
 			Name = "Steal Success",
@@ -21007,12 +20900,11 @@ do
 						if entry.Ok then delivered += 1 end
 					end
 					sessionBar:Set(#history > 0 and delivered / #history or 0)
-					sessionText:Set(string.format("Delivered %d of %d steals\n%s", delivered, #history, hudText()))
+					sessionText:Set(string.format("Delivered %d of %d steals\n%s", delivered, #history, fieldSummary()))
 				end
 				task.wait(open and 1 or 2)
 			end
 		end)
-		addCleanup(destroyHud)
 	end
 
 	local animToggle
