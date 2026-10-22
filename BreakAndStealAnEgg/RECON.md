@@ -56,7 +56,21 @@ At 43 walk speed (from `SpeedConfig.SpeedPowerToWalkSpeed(SpeedPower)`): continu
 After a burst of long hops the server kept pulling the character back to one spot and refused or ignored egg hits.
 The hub glides at ~1.7x walk speed by default.
 
-## Open issue
+## What the Lumin hub does (observed 2026-10-23)
+Lumin (Obsidian UI, `getgenv().Toggles/Options`, `LuminAntiTamper`) steals reliably with `StealMovement = "Instant Steal"`:
+1. Respawn teleport to the target zone (old character dies at home, new one appears at the egg).
+2. Breaks an egg there (~6 s at pickaxe tier 8 in zone 4).
+3. A listener on `LocalPlayer:GetAttributeChangedSignal("Carrying")` (executor closure, 34 upvalues) teleports
+   the character to `plot.SpawnPoint.Position + (-2, 3, -13.5)` as soon as the carry starts. It banks 0.4-0.5 s later
+   from ~480 studs. When the server pulls the character back, it re-teleports a few times; that run was still caught.
+
+Our code with Lumin's listener disabled, from zone 4: Lumin's exact spot banked 2/2 at 469 studs; the safe-zone edge
+(465), `SpawnPoint + (0,3,0)` (494, 531) and the plot hitbox centre (547) failed. Small sample, and the session was
+kicked by the anti-cheat right after (many respawn teleports within a few minutes).
+
+## Open issue (likely explained)
+The disappearing `PlayerScripts` seen earlier lines up with anti-cheat kicks: on the last occurrence the user saw a
+kick screen. A kicked client keeps the window but tears down its scripts, so egg hits and grabs get no reply.
 Three times, after the hub had been farming with long hops, `LocalPlayer.PlayerScripts` disappeared (the game's
 client folder ended up parented to nil, `getloadedmodules()` no longer held `PickaxeController`) and egg hits got
 no server reply at all. Not reproduced with the hub idle, nor with manual break/grab/bank. Cause unknown; the hub
