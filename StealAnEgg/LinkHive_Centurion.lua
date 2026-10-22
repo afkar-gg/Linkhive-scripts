@@ -79,11 +79,27 @@ do
 	local c3 = Color3.fromRGB
 
 	local CONFIG_FILE = "Linkhive/StealAnEgg/Linkhive_Config.json"
+	local CONFIG_DIR = "Linkhive/StealAnEgg/Configs"
+	local STARTUP_FILE = "Linkhive/StealAnEgg/Linkhive_Startup.txt"
 	local store = {}
 	pcall(function()
 		if isfile and isfile(CONFIG_FILE) then
 			local d = HttpService:JSONDecode(readfile(CONFIG_FILE))
 			if type(d) == "table" then store = d end
+		end
+	end)
+	pcall(function()
+		if isfile and isfile(STARTUP_FILE) then
+			local startupName = (readfile(STARTUP_FILE):gsub("[^%w _%-]", ""))
+			local startupPath = CONFIG_DIR .. "/" .. startupName .. ".json"
+			if startupName ~= "" and isfile(startupPath) then
+				local d = HttpService:JSONDecode(readfile(startupPath))
+				if type(d) == "table" then
+					for k, v in pairs(d) do
+						if type(k) == "string" and k ~= "GuideSeen" and k ~= "Dock>Locked" and k ~= "Theme" then store[k] = v end
+					end
+				end
+			end
 		end
 	end)
 	local saving = false
@@ -162,7 +178,6 @@ do
 	local LH_UI_FILES = {
 		UI         = "Linkhive_UI.luau",
 		Overlays   = "Linkhive_Overlays.luau",
-		Dock       = "Linkhive_Dock.luau",
 		StealPanel = "Linkhive_StealPanel.luau",
 		AntiGuard  = "Linkhive_AntiGuard.luau",
 		ESP        = "Linkhive_ESP.luau",
@@ -237,6 +252,28 @@ do
 				src = src:gsub("end%)R%(%)E%(%)task%.defer%(O,true%)return q%(self,d,e,p,\"Dropdown\"%)", "end)E()task.defer(O,true)return q(self,d,e,p,\"Dropdown\")", 1)
 				src = src:gsub("if not b then h={}end R%(%)E%(%)if e%.Open then F%(true%)end end", "if not b then h={}end if not lazyRows then R()end E()if e.Open then F(true)end end", 1)
 			end
+			do
+				local closeOld = 'else b(self.Scale,{Scale=(self._fitScale or 1)*.94},.2,Enum.EasingStyle.Quint)b(self.Body,{GroupTransparency=1},.16)b(self.BodyStroke,{Transparency=1},.12)b(self.Shadow,{ImageTransparency=1},.16)task.delay(.2,function()if not self.Open then self.Root.Visible=false end end)end'
+				local closeNew = 'else self.Scale.Scale=(self._fitScale or 1)*.94 self.Body.GroupTransparency=1 self.BodyStroke.Transparency=1 self.Shadow.ImageTransparency=1 self.Root.Visible=false end'
+				local cs, ce = src:find(closeOld, 1, true)
+				if cs then src = src:sub(1, cs - 1) .. closeNew .. src:sub(ce + 1) end
+				local flashAnchor = 'self._transitionGeneration=f if d then'
+				local flashNew = 'self._transitionGeneration=f if self.Body and not (typeof(getgenv) == "function" and getgenv().LinkhiveAnimOff) then local flash=Instance.new("Frame") flash.Name="TabFlash" flash.Size=UDim2.fromScale(1,1) flash.BackgroundColor3=Color3.new(1,1,1) flash.BackgroundTransparency=.8 flash.BorderSizePixel=0 flash.ZIndex=60 flash.Parent=self.Body b(flash,{BackgroundTransparency=1},.2,Enum.EasingStyle.Quad) task.delay(.22,function()pcall(function()flash:Destroy()end)end) end if d then'
+				local fs, fe = src:find(flashAnchor, 1, true)
+				if fs then src = src:sub(1, fs - 1) .. flashNew .. src:sub(fe + 1) end
+				local popAnchor = '.2,Enum.EasingStyle.Back)end)end end local k=false'
+				local popNew = '.2,Enum.EasingStyle.Back)end)if not (typeof(getgenv) == "function" and getgenv().LinkhiveAnimOff) then local pop=Instance.new("UIScale")pop.Parent=f b(pop,{Scale=1.16},.08)task.delay(.08,function()b(pop,{Scale=1},.25,Enum.EasingStyle.Back)task.delay(.3,function()pop:Destroy()end)end)local ring=Instance.new("Frame")ring.AnchorPoint=Vector2.new(.5,.5)ring.Position=UDim2.fromScale(.5,.5)ring.Size=UDim2.fromScale(1,1)ring.BackgroundColor3=a.Accent ring.BackgroundTransparency=.55 ring.BorderSizePixel=0 ring.ZIndex=0 ring.Parent=f local rc=Instance.new("UICorner")rc.CornerRadius=UDim.new(1,0)rc.Parent=ring b(ring,{Size=UDim2.new(1,16,1,12),BackgroundTransparency=1},.35)task.delay(.4,function()ring:Destroy()end)end end end local k=false'
+				local ps, pe = src:find(popAnchor, 1, true)
+				if ps then src = src:sub(1, ps - 1) .. popNew .. src:sub(pe + 1) end
+				local tabOnOld = 'b(c._button,{BackgroundTransparency=0},.2)'
+				local tabOnNew = 'b(c._button,{BackgroundTransparency=0,BackgroundColor3=a.Surface2:Lerp(Color3.new(0,0,0),.14)},.2)'
+				local ts, te = src:find(tabOnOld, 1, true)
+				if ts then src = src:sub(1, ts - 1) .. tabOnNew .. src:sub(te + 1) end
+				local tabOffOld = 'b(d._button,{BackgroundTransparency=1},.2)'
+				local tabOffNew = 'b(d._button,{BackgroundTransparency=1,BackgroundColor3=a.Surface2},.2)'
+				local os_, oe = src:find(tabOffOld, 1, true)
+				if os_ then src = src:sub(1, os_ - 1) .. tabOffNew .. src:sub(oe + 1) end
+			end
 			local ok, res = pcall(function() return ls(src)() end)
 			if ok and type(res) == "table" then Airflow = res end
 		end
@@ -246,6 +283,8 @@ do
 		end
 	end
 
+	lib.TextTone = { Color3.fromHex("#FCFCFC"), Color3.fromHex("#E8DCB4") }
+	lib.Airflow = Airflow
 	if Airflow then
 		pcall(function()
 			Airflow:AddTheme("Linkhive", {
@@ -258,18 +297,50 @@ do
 				Surface3 = Color3.fromHex("#F2B900"),
 				Stroke = Color3.fromHex("#C79400"),
 				StrokeHover = Color3.fromHex("#5C4200"),
-				Text = Color3.fromHex("#2B1F00"),
-				Muted = Color3.fromHex("#7A5F00"),
+				Text = lib.TextTone[1],
+				Muted = lib.TextTone[2],
 				Glow = Color3.fromHex("#FFC700"),
-				Success = c3(30, 122, 60),
+				Success = Color3.fromRGB(30, 122, 60),
 				Warning = Color3.fromHex("#8A5A00"),
-				Error = c3(179, 38, 30),
+				Error = Color3.fromRGB(179, 38, 30),
+			})
+			Airflow:AddTheme("Yslem", {
+				Background = Color3.fromHex("#0A0A0C"),
+				Surface = Color3.fromHex("#111116"),
+				Surface2 = Color3.fromHex("#17171D"),
+				Surface3 = Color3.fromHex("#22222B"),
+				Stroke = Color3.fromHex("#2A2A33"),
+				StrokeHover = Color3.fromHex("#FFC700"),
+				Accent = Color3.fromHex("#FFC700"),
+				AccentDark = Color3.fromHex("#1A1400"),
+				Text = Color3.fromHex("#FFF3C4"),
+				Muted = Color3.fromHex("#C79400"),
+				Glow = Color3.fromHex("#FFC700"),
+				Success = Color3.fromHex("#35D98B"),
+				Warning = Color3.fromHex("#FFB020"),
+				Error = Color3.fromHex("#FF5D68"),
+			})
+			Airflow:AddTheme("Premium", {
+				Background = Color3.fromHex("#05080D"),
+				Surface = Color3.fromHex("#090E16"),
+				Surface2 = Color3.fromHex("#0D1420"),
+				Surface3 = Color3.fromHex("#1B2536"),
+				Stroke = Color3.fromHex("#202B3A"),
+				StrokeHover = Color3.fromHex("#E8BE17"),
+				Accent = Color3.fromHex("#FFD21F"),
+				AccentDark = Color3.fromHex("#1A1400"),
+				Text = Color3.fromHex("#F5F7FA"),
+				Muted = Color3.fromHex("#A7B4C6"),
+				Glow = Color3.fromHex("#FFD21F"),
+				Success = Color3.fromHex("#35D98B"),
+				Warning = Color3.fromHex("#FFB020"),
+				Error = Color3.fromHex("#FF5D68"),
 			})
 			Airflow:SetTheme("Linkhive")
 		end)
 	end
 
-	lib.ThemeNames = {"Linkhive"}
+	lib.ThemeNames = {"Linkhive", "Yslem", "Premium"}
 	lib.ThemeName = "Linkhive"
 	lib.SetTheme = function() end
 	lib.RunThemeHooksFrom = function() end
@@ -282,6 +353,9 @@ do
 
 		local src = fetchRemoteSource(LH_UI_BASE .. fileName, LH_UI_CACHE_PREFIX .. fileName, 64)
 		if type(src) ~= "string" then return nil end
+		if lib.DarkPanels and fileName == "Linkhive_StealPanel.luau" then
+			src = (src:gsub("Color3%.fromRGB%(30, 122, 60%)", "Color3.fromRGB(53, 217, 139)"))
+		end
 
 		local ok, chunk = pcall(ls, src)
 		if not ok or typeof(chunk) ~= "function" then return nil end
@@ -339,12 +413,257 @@ do
 	lib.uiCtx = uiCtx
 	local C = UIKit.C
 
+	local savedTheme = store["Misc>Interface>Theme"]
+	lib.DarkPanels = savedTheme == "Yslem" or savedTheme == "Premium"
+	if type(C) == "table" and next(C) ~= nil then
+		if lib.DarkPanels then
+			local darkPalette = {
+				BG = "#0A0A0C", HEADER = "#0A0A0C", ROW = "#17171D", OFF_BG = "#22222B", ON_BG = "#FFC700",
+				BORDER = "#2A2A33", TEXT = "#FFF3C4", SILVER = "#C79400", SILVER2 = "#A67B00", MOONTEXT = "#1A1400",
+				DIM = "#8A7A4A", MOON = "#FFC700", MOON2 = "#FFF1A8", TABIDLE = "#C79400", GOLD = "#FFC700", YELLOW = "#FFC700",
+				DEEP1 = "#C79400", DEEP2 = "#FFF1A8", DEEP3 = "#FFC700", DEEP4 = "#FFC700",
+			}
+			for key, hex in pairs(darkPalette) do C[key] = Color3.fromHex(hex) end
+			C.ACCENT, C.ACCENT2 = C.MOON, C.MOON2
+			C.TRACKOFF = C.OFF_BG
+		else
+			C.TEXT = Color3.fromHex("#5C4200")
+		end
+	end
+	local hostVisible = CTN_NO_VIRTUALIZE(function(inst)
+		local screen = inst:FindFirstAncestorWhichIsA("ScreenGui")
+		if not screen or not screen.Enabled then return false end
+		local node = inst
+		while node and node ~= screen do
+			if node:IsA("GuiObject") and not node.Visible then return false end
+			node = node.Parent
+		end
+		return true
+	end)
+	local plainStroke = UIKit.addLivingStroke
+	if type(plainStroke) == "function" then
+		UIKit.addLivingStroke = function(parent, thickness)
+			local outline = plainStroke(parent, thickness)
+			local gradient = outline and outline:FindFirstChildOfClass("UIGradient")
+			if gradient and (tonumber(thickness) or 1.5) >= 1.5 then
+				gradient.Color = lib.YslemOutline
+				outline.Color = Color3.new(1, 1, 1)
+				lib.YslemSpin(gradient, function() return hostVisible(parent) end, function() return outline.Parent == nil end)
+			end
+			return outline
+		end
+	end
+	local plainGrad = UIKit.liveGrad
+	if type(plainGrad) == "function" then
+		UIKit.liveGrad = function(inst)
+			local gradient = plainGrad(inst)
+			if gradient and lib.DarkPanels then
+				gradient.Color = lib.YslemGold
+				task.defer(function()
+					if inst.Parent and inst:IsA("TextLabel") then
+						lib.YslemSpin(gradient, function() return hostVisible(inst) end, function() return inst.Parent == nil end)
+					end
+				end)
+			end
+			return gradient
+		end
+	end
+	local plainLabel = UIKit.label
+	if type(plainLabel) == "function" then
+		UIKit.label = function(parent, text, size, color, font, ax, ay)
+			local made = plainLabel(parent, text, size, color, font, ax, ay)
+			task.defer(function()
+				if made.Parent and not made:FindFirstChild("TextGrad") then
+					lib.YslemDecorate(made, function() return hostVisible(made) end, true)
+				end
+			end)
+			return made
+		end
+	end
+
 	lib.NoAnim = false
 	lib.SoundOn = true
 	lib.ParticlesOn = false
 	lib.AnimUser = true
 	lib.AnimAuto = true
-	lib.SetNoAnim = function(on) lib.NoAnim = on == true; lib.AnimUser = not lib.NoAnim end
+	lib.SetNoAnim = function(on)
+		lib.NoAnim = on == true
+		lib.AnimUser = not lib.NoAnim
+		if typeof(getgenv) == "function" then getgenv().LinkhiveAnimOff = lib.NoAnim end
+	end
+
+	local goldLight = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromHex("#C79400")),
+		ColorSequenceKeypoint.new(0.35, Color3.fromHex("#FFF1A8")),
+		ColorSequenceKeypoint.new(0.6, Color3.fromHex("#FFC700")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("#C79400")),
+	})
+	local goldTextDark = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromHex("#3D2B00")),
+		ColorSequenceKeypoint.new(0.3, Color3.fromHex("#7A5600")),
+		ColorSequenceKeypoint.new(0.55, Color3.fromHex("#4E3700")),
+		ColorSequenceKeypoint.new(0.8, Color3.fromHex("#94690A")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("#3D2B00")),
+	})
+	local goldRelative = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+		ColorSequenceKeypoint.new(0.3, Color3.new(0.55, 0.55, 0.55)),
+		ColorSequenceKeypoint.new(0.55, Color3.new(0.9, 0.9, 0.9)),
+		ColorSequenceKeypoint.new(0.8, Color3.new(0.45, 0.45, 0.45)),
+		ColorSequenceKeypoint.new(1, Color3.new(1, 1, 1)),
+	})
+	local goldOutlineDark = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Color3.fromHex("#5C4200")),
+		ColorSequenceKeypoint.new(0.3, Color3.fromHex("#E0A800")),
+		ColorSequenceKeypoint.new(0.55, Color3.fromHex("#7A5600")),
+		ColorSequenceKeypoint.new(0.8, Color3.fromHex("#C79400")),
+		ColorSequenceKeypoint.new(1, Color3.fromHex("#5C4200")),
+	})
+	lib.YslemGold = lib.DarkPanels and goldLight or goldTextDark
+	lib.YslemOutline = lib.DarkPanels and goldLight or goldOutlineDark
+	local spinEntries, spinRunning = {}, false
+	lib.YslemSpin = CTN_NO_VIRTUALIZE(function(gradient, isOn, isDead)
+		spinEntries[#spinEntries + 1] = { g = gradient, on = isOn, dead = isDead }
+		if spinRunning then return end
+		spinRunning = true
+		task.spawn(function()
+			local angle = 0
+			while true do
+				angle = (angle + 10) % 360
+				local active = false
+				for i = #spinEntries, 1, -1 do
+					local e = spinEntries[i]
+					if (e.dead and e.dead()) or not e.g.Parent then
+						table.remove(spinEntries, i)
+					elseif not lib.NoAnim and e.on() then
+						e.g.Rotation = angle
+						active = true
+					end
+				end
+				task.wait(active and 0.1 or 0.4)
+			end
+		end)
+	end)
+	local function nearTone(c, only)
+		for index, tone in ipairs(lib.TextTone) do
+			if (not only or index == only) and math.abs(c.R - tone.R) < 0.006 and math.abs(c.G - tone.G) < 0.006 and math.abs(c.B - tone.B) < 0.006 then
+				return true
+			end
+		end
+		return false
+	end
+	lib.YslemDecorate = function(inst, isOn, relative)
+		local isImage = inst:IsA("ImageLabel") or inst:IsA("ImageButton")
+		local isText = inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox")
+		if not (isText or isImage) then return end
+		if inst:FindFirstChild("TextGrad") then return end
+		if inst.BackgroundTransparency < 0.99 then return end
+		if isImage then
+			if relative or not nearTone(inst.ImageColor3, 2) then return end
+			if type(inst.Image) == "string" and inst.Image:find(AIRFLOW_ICON_ID, 1, true) then return end
+			if inst:GetAttribute("AirflowNoTheme") then return end
+		else
+			if inst.Text == "" and inst.PlaceholderText == "" then
+				local waiting
+				waiting = inst:GetPropertyChangedSignal("Text"):Connect(function()
+					if inst.Text ~= "" then
+						waiting:Disconnect()
+						lib.YslemDecorate(inst, isOn, relative)
+					end
+				end)
+				return
+			end
+			if not relative and not nearTone(inst.TextColor3) then return end
+		end
+		local gradient = Instance.new("UIGradient")
+		gradient.Name = "TextGrad"
+		gradient.Color = relative and goldRelative or lib.YslemGold
+		gradient.Parent = inst
+		lib.YslemSpin(gradient, isOn, function() return inst.Parent == nil end)
+	end
+	local textsWatching = false
+	lib.YslemTexts = function()
+		local af = lib.mainWindow and lib.mainWindow.af
+		local root = af and af.Gui
+		if typeof(root) ~= "Instance" then return end
+		local function decorate(inst)
+			lib.YslemDecorate(inst, function() return af.Open == true and hostVisible(inst) end)
+		end
+		for _, d in ipairs(root:GetDescendants()) do
+			pcall(decorate, d)
+		end
+		if textsWatching then return end
+		textsWatching = true
+		root.DescendantAdded:Connect(function(inst)
+			task.defer(function()
+				if inst.Parent then pcall(decorate, inst) end
+			end)
+		end)
+	end
+
+	do
+		local pressed = nil
+		local pressTween = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local releaseTween = TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+		local shown = CTN_NO_VIRTUALIZE(function(obj)
+			local node = obj
+			while node and node ~= gui do
+				if node:IsA("GuiObject") and not node.Visible then return false end
+				node = node.Parent
+			end
+			return node == gui
+		end)
+		local buttonAt = CTN_NO_VIRTUALIZE(function(position)
+			local hits = gui:GetGuiObjectsAtPosition(position.X, position.Y)
+			for _, obj in ipairs(hits) do
+				if (obj:IsA("TextButton") or obj:IsA("ImageButton")) and shown(obj) then
+					return obj
+				end
+			end
+			return nil
+		end)
+		local release = CTN_NO_VIRTUALIZE(function()
+			local current = pressed
+			pressed = nil
+			if current and current.button.Parent then
+				TweenService:Create(current.button, releaseTween, { BackgroundTransparency = current.original }):Play()
+				local scale = current.scale
+				if scale and scale.Parent then
+					TweenService:Create(scale, releaseTween, { Scale = current.scaleBase }):Play()
+					if current.made then
+						task.delay(0.3, function()
+							if pressed and pressed.scale == scale then return end
+							pcall(function() scale:Destroy() end)
+						end)
+					end
+				end
+			end
+		end)
+		UIS.InputBegan:Connect(function(input)
+			local kind = input.UserInputType
+			if kind ~= Enum.UserInputType.MouseButton1 and kind ~= Enum.UserInputType.Touch then return end
+			if lib.NoAnim or not gui.Parent then return end
+			release()
+			local button = buttonAt(input.Position)
+			if not button or button.BackgroundTransparency >= 0.99 then return end
+			local original = button.BackgroundTransparency
+			local scale = button:FindFirstChildOfClass("UIScale")
+			local made = scale == nil
+			if made then
+				scale = Instance.new("UIScale")
+				scale.Parent = button
+			end
+			pressed = { button = button, original = original, scale = scale, scaleBase = scale.Scale, made = made }
+			TweenService:Create(button, pressTween, { BackgroundTransparency = math.max(0, original - 0.22) }):Play()
+			TweenService:Create(scale, pressTween, { Scale = scale.Scale * 0.96 }):Play()
+		end)
+		UIS.InputEnded:Connect(function(input)
+			local kind = input.UserInputType
+			if kind == Enum.UserInputType.MouseButton1 or kind == Enum.UserInputType.Touch then
+				release()
+			end
+		end)
+	end
 
 	local sounds = {}
 	lib.Sound = function(kind)
@@ -366,8 +685,26 @@ do
 	local Overlays = loadUI("Overlays", {
 		ui = UIKit, gui = gui, lib = lib, airflow = Airflow, services = uiCtx.services,
 	}) or {}
-	lib.Notify = Overlays.Notify or function() end
-	lib.Banner = Overlays.Banner or function() end
+	lib.NotifyOn = true
+	lib.Notify = function(title, text, duration, kind)
+		if lib.NotifyOn == false then return end
+		local win = lib.mainWindow and lib.mainWindow.af
+		if win and win.Open == true and type(win.Notify) == "function" then
+			local ok = pcall(win.Notify, win, {
+				Title = tostring(title or "Linkhive"),
+				Text = tostring(text or ""),
+				Duration = tonumber(duration) or 4,
+				Type = kind or "Info",
+			})
+			if ok then return end
+		end
+		if not Overlays.Notify then return end
+		return Overlays.Notify(title, text, duration)
+	end
+	lib.Banner = function(...)
+		if lib.NotifyOn == false or not Overlays.Banner then return end
+		return Overlays.Banner(...)
+	end
 	lib.RiskBadge = Overlays.RiskBadge or function() end
 	lib.Splash = Overlays.Splash or function() end
 
@@ -636,6 +973,26 @@ do
 		function h.Set(_, t) t = tostring(t); if t == text then return end text = t; if h._af then pcall(function() h._af:Set(text) end) end end
 		function h.Get() return text end
 		register(self, cfg, h, "Text")
+		return h
+	end)
+
+	Section.CreateProgress = CTN_NO_VIRTUALIZE(function(self, cfg)
+		local value = math.clamp(tonumber(cfg.Value) or 0, 0, 1)
+		local h = {Name = cfg.Name, Kind = "Progress"}
+		queueAf(self, function()
+			if not self.afTab then return end
+			local af = self.afTab:CreateProgress({ Name = tostring(cfg.Name or ""), Desc = cfg.Desc, Default = value, Format = cfg.Format })
+			h._af = af
+			if h._applyVis then h._applyVis() end
+		end)
+		h.Set = function(_, v)
+			v = math.clamp(tonumber(v) or 0, 0, 1)
+			if v == value then return end
+			value = v
+			if h._af then pcall(function() h._af:Set(v, true) end) end
+		end
+		h.Get = function() return value end
+		register(self, cfg, h, "Progress")
 		return h
 	end)
 
@@ -937,7 +1294,7 @@ do
 					OpenButton = { Title = "Linkhive Hub", Icon = AIRFLOW_ICON },
 					Loading = {
 						Enabled = true, Title = "Linkhive Hub", Text = "Starting",
-						Steps = {"Preparing interface", "Loading icons", "Almost there"},
+						Steps = {"Preparing interface", "Loading icons", "Loading modules", "Almost there"},
 						Duration = 1.2,
 					},
 					ConfigurationSaving = { Enabled = false },
@@ -1192,6 +1549,19 @@ do
 	lib.CreateWindow = CTN_NO_VIRTUALIZE(function(self, cfg)
 		local main = makeMainWindow({name = "main", w = 640, h = 480})
 		lib.mainWindow = main
+		do
+			local af = main and main.af
+			local stroke = af and af.BodyStroke
+			if typeof(stroke) == "Instance" and stroke:IsA("UIStroke") and not stroke:FindFirstChildOfClass("UIGradient") then
+				local gradient = Instance.new("UIGradient")
+				gradient.Color = lib.YslemOutline
+				gradient.Parent = stroke
+				stroke.Color = Color3.new(1, 1, 1)
+				stroke.Thickness = math.max(stroke.Thickness, 2)
+				lib.YslemSpin(gradient, function() return af.Open == true end, function() return stroke.Parent == nil end)
+			end
+		end
+		pcall(lib.YslemTexts)
 		lib.eventsWindow = main
 		lib.newWindow = nil
 		lib._finalized = false
@@ -1261,14 +1631,93 @@ do
 			if n then say("Imported " .. n .. " settings"); paste:Set("", false) else say(err) end
 		end})
 		status = sec:CreateText({Name = "Status", Text = "Ready"})
-	end)
 
-	local Dock = loadUI("Dock", {
-		ui = UIKit, gui = gui, lib = lib, store = store, setStored = setStored,
-		services = uiCtx.services,
-	}) or {}
-	local buildDock = CTN_NO_VIRTUALIZE(function()
-		if Dock.Build then pcall(Dock.Build) end
+		local csec = tab:CreateSection({Name = "Saved configs", Expanded = true})
+		local cname = csec:CreateInput({Name = "Config Name", Placeholder = "Name of the config", Default = ""})
+		local clistText, cstatus
+		local function csay(t) if cstatus then cstatus:Set(t) end end
+		local function cclean(n) return ((tostring(n or ""):gsub("[^%w _%-]", ""):gsub("^%s+", ""):gsub("%s+$", ""))):sub(1, 40) end
+		local function cpath(n) return CONFIG_DIR .. "/" .. n .. ".json" end
+		local function cnames()
+			local names = {}
+			pcall(function()
+				if type(listfiles) == "function" and type(isfolder) == "function" and isfolder(CONFIG_DIR) then
+					for _, f in ipairs(listfiles(CONFIG_DIR)) do
+						local n = tostring(f):match("([^/\\]+)%.json$")
+						if n then names[#names + 1] = n end
+					end
+				end
+			end)
+			table.sort(names)
+			return names
+		end
+		local function crefresh()
+			if clistText then
+				local names = cnames()
+				clistText:Set(#names > 0 and table.concat(names, ", ") or "none yet")
+			end
+		end
+		csec:CreateButton({Name = "Save Config", ButtonText = "Save", ConfirmText = "Saved", Callback = function()
+			local n = cclean(cname:Get())
+			if n == "" then csay("Type a name first") return end
+			local out = {}
+			for k, v in pairs(store) do
+				if k ~= "GuideSeen" and k ~= "Dock>Locked" then out[k] = v end
+			end
+			local ok = pcall(function()
+				for _, dir in ipairs({"Linkhive", "Linkhive/StealAnEgg", CONFIG_DIR}) do
+					if not isfolder(dir) then makefolder(dir) end
+				end
+				writefile(cpath(n), HttpService:JSONEncode(out))
+			end)
+			csay(ok and ("Saved " .. n) or "Could not write the file on this executor")
+			crefresh()
+		end})
+		csec:CreateButton({Name = "Load Config", ButtonText = "Load", ConfirmText = "Loaded", Callback = function()
+			local n = cclean(cname:Get())
+			local ok, text = pcall(function() return readfile(cpath(n)) end)
+			if n == "" or not ok then csay("No saved config with that name") return end
+			local count, err = importConfig(text)
+			csay(count and ("Loaded " .. n .. ": " .. count .. " settings") or err)
+		end})
+		csec:CreateButton({Name = "Delete Config", ButtonText = "Delete", ConfirmText = "Deleted", Callback = function()
+			local n = cclean(cname:Get())
+			local ok = n ~= "" and pcall(function() delfile(cpath(n)) end)
+			csay(ok and ("Deleted " .. n) or "No saved config with that name")
+			crefresh()
+		end})
+		csec:CreateToggle({Name = "Auto Load Config", Default = false, Note = "Loads the config named above every time the script starts", Callback = function(on)
+			pcall(function()
+				if on == true then
+					local n = cclean(cname:Get())
+					if n ~= "" then writefile(STARTUP_FILE, n) end
+				elseif isfile(STARTUP_FILE) then
+					delfile(STARTUP_FILE)
+				end
+			end)
+		end})
+		clistText = csec:CreateText({Name = "Saved Configs", Text = "none yet"})
+		cstatus = csec:CreateText({Name = "Config Status", Text = "Ready"})
+		crefresh()
+
+		local msec = tab:CreateSection({Name = "Maintenance", Expanded = true})
+		msec:CreateButton({Name = "Turn Off All Toggles", ButtonText = "Turn Off", ConfirmText = "Done", Note = "Switches off every enabled toggle of the feature tabs", Callback = function()
+			local skip = {Config = true, Webhook = true, Server = true, Misc = true, Home = true}
+			local count = 0
+			for key, h in pairs(lib.handles) do
+				if type(h) == "table" and h.Kind == "Toggle" and type(h.Get) == "function" and h:Get() == true and not skip[tostring(key):match("^([^>]+)>")] then
+					if pcall(h.Set, h, false) then count = count + 1 end
+				end
+			end
+			csay("Switched off " .. count .. " toggle(s)")
+		end})
+		msec:CreateButton({Name = "Reset To Defaults", ButtonText = "Reset", ConfirmText = "Reset", Note = "Forgets every saved setting; run the script again to see the defaults", Callback = function()
+			for k in pairs(store) do
+				if k ~= "GuideSeen" then store[k] = nil end
+			end
+			pcall(function() if writefile then writefile(CONFIG_FILE, HttpService:JSONEncode(store)) end end)
+			csay("Settings forgotten, run the script again")
+		end})
 	end)
 
 	local revealTabs = CTN_NO_VIRTUALIZE(function()
@@ -1303,7 +1752,7 @@ do
 
 		if main then
 			main:Select(initialTabName)
-			main:SetOpen(true)
+			main:SetOpen(store["Misc>Interface>Open On Launch"] ~= false)
 		end
 		revealTabs()
 
@@ -1333,10 +1782,11 @@ do
 			lib._finalized = true
 		end)
 
+		task.delay(2.5, function() pcall(lib.YslemTexts) end)
+		task.delay(7, function() pcall(lib.YslemTexts) end)
 		for _, d in ipairs({0.5, 1.5, 3.0}) do
 			task.delay(d, function() pcall(revealTabs) end)
 		end
-		buildDock()
 		task.delay(3, function() lib.ParticlesOn = true end)
 		for _, fn in ipairs(fireSelectionsAtFinalize) do pcall(fn) end
 		table.clear(fireSelectionsAtFinalize)
@@ -1349,6 +1799,16 @@ do
 	lib.CreateWindow = lib.CreateWindow
 end
 local LinkhiveLib = lib
+do
+	local genvSemi = typeof(getgenv) == "function" and getgenv() or _G
+	genvSemi.LinkhiveSemiReport = function()
+		local copy = {}
+		for i, line in ipairs(LinkhiveLib.SemiLog or {}) do
+			copy[i] = line
+		end
+		return copy
+	end
+end
 
 local fn, v, linkhiveWindow, defaultTab, Players, RunService, ReplicatedStorage, CoreGui, UserInputService, localPlayer
 local networking, safeRequire, tbl, uiParent, generateRandomId, addCleanup, legacySliders, createValueSlider, fixNoneLabel, scheduler
@@ -2380,6 +2840,50 @@ do
 				table.clear(swapState.Links)
 			end)
 
+			local gateState = { Gate = false, Pending = false, Died = false, BodyAt = 0, RigAt = 0 }
+			local gateLinks = {}
+			do
+				local function watch(character)
+					gateState.Died = false
+					if not character then
+						return
+					end
+					local function hook(child)
+						if child:IsA("Humanoid") then
+							table.insert(gateLinks, child.Died:Connect(function()
+								gateState.Died = true
+							end))
+						end
+					end
+					for _, child in ipairs(character:GetChildren()) do
+						hook(child)
+					end
+					table.insert(gateLinks, character.ChildAdded:Connect(hook))
+				end
+				table.insert(gateLinks, localPlayer.CharacterRemoving:Connect(function()
+					gateState.Pending = not gateState.Died
+				end))
+				table.insert(gateLinks, localPlayer.CharacterAdded:Connect(function(character)
+					watch(character)
+					gateState.Gate = gateState.Pending
+					gateState.BodyAt = os.clock()
+					gateState.Pending = false
+				end))
+				watch(localPlayer.Character)
+				local rigRefresh = networking and networking:FindFirstChild("RE/RigSync/Refresh")
+				if rigRefresh and rigRefresh:IsA("RemoteEvent") then
+					table.insert(gateLinks, rigRefresh.OnClientEvent:Connect(function()
+						gateState.RigAt = os.clock()
+					end))
+				end
+				addCleanup(function()
+					for _, link in ipairs(gateLinks) do
+						pcall(function() link:Disconnect() end)
+					end
+					table.clear(gateLinks)
+				end)
+			end
+
 			saeApi.UndoSwap = function()
 				disconnectSwapLinks()
 				local character = localPlayer.Character
@@ -2464,6 +2968,15 @@ do
 
 				if not saeApi.Grounded(humanoid) then
 					return
+				end
+				if gateState.Gate then
+					if humanoid:GetState() == Enum.HumanoidStateType.Landed then
+						return
+					end
+					if gateState.RigAt < gateState.BodyAt and os.clock() - gateState.BodyAt < 4 then
+						return
+					end
+					gateState.Gate = false
 				end
 				local clone = humanoid:Clone()
 				humanoid.Parent = nil
@@ -3884,7 +4397,7 @@ do
 					pcall(handle.Set, handle, name, false)
 				end
 
-				if (name == "Semi TP" or name == "Smart Semi TP") and sc.InstantSteal and saeApi.Method then
+				if (name == "Semi TP" or name == "Smart Semi TP") and saeApi.Method and saeApi.Method.Current() ~= "Instant TP" then
 					saeApi.Method.Apply("Instant TP")
 				end
 			end,
@@ -3922,7 +4435,7 @@ do
 					name = "Normal"
 				end
 
-				if name == "Instant Steal" and (sc.GoMethod == "Semi TP" or sc.GoMethod == "Smart Semi TP") then
+				if sc.GoMethod == "Semi TP" or sc.GoMethod == "Smart Semi TP" then
 					name = "Instant TP"
 				end
 
@@ -4001,9 +4514,22 @@ do
 		saeApi.UserFpsCap = nil
 		saeApi.DipValues = function()
 			local sc = saeApi.SafeCarry
-			local high = math.clamp(math.floor(tonumber(sc.DipHigh) or 50), 10, 240)
-			local low = math.clamp(math.floor(tonumber(sc.DipLow) or 40), 5, high)
+			local high = math.clamp(math.floor(tonumber(sc.DipHigh) or 50), 40, 240)
+			local low = math.clamp(math.floor(tonumber(sc.DipLow) or 40), 40, high)
 			return high, low
+		end
+		local pingLast = 0
+		saeApi.DipInterval = function()
+			do
+				local ok, value = pcall(function()
+					return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue()
+				end)
+				pingLast = ok and tonumber(value) or 0
+			end
+			if pingLast <= 200 then
+				return 0.2
+			end
+			return math.clamp(pingLast / 1000, 0.2, 1)
 		end
 		saeApi.RestoreFps = function()
 			if type(setfpscap) ~= "function" then
@@ -4106,12 +4632,13 @@ do
 
 					task.spawn(function()
 						local high = true
+						local step = saeApi.DipInterval()
 
 						while cap.Active and cap.Gen == mine do
 							local dipHigh, dipLow = saeApi.DipValues()
 							pcall(setfpscap, high and dipHigh or dipLow)
 							high = not high
-							task.wait(0.15)
+							task.wait(step)
 						end
 					end)
 				else
@@ -6958,6 +7485,10 @@ do
 					z = z2
 				end
 
+				if safeCarry.GoMethod == "Semi TP" or safeCarry.GoMethod == "Instant Steal" or safeCarry.GoMethod == nil then
+					str3 = "field"
+				end
+
 				local runLaneZ = math.clamp(z + runHuman.Lane, -425, -300)
 				local runY = position.Y + 3
 				local runHeight = (str3 == "safe" and safeCarry.Teleport) and 0 or safeCarry.RunHeight
@@ -7002,8 +7533,9 @@ do
 				if safeCarry.GoMethod == "Smart Semi TP" and goActive == "Run" then
 					runHeight = 0
 				end
-				if str3 == "field" and goActive == "Semi TP" and not portalNode then
-					str2 = "Semi TP: portal not there, flying"
+				if goActive == "Semi TP" and (not portalNode or not startRoot) then
+					str2 = portalNode and "Semi TP: no character yet" or "Semi TP: portal not there"
+					return false
 				end
 				local function slog(msg)
 					local list = LinkhiveLib.SemiLog
@@ -7017,11 +7549,9 @@ do
 						table.remove(list, 1)
 					end
 				end
-				if str3 == "field" then
-					slog(string.format("RunTo go=%s portalFolder=%s", tostring(goActive), tostring(portalNode ~= nil)))
-				end
+				slog(string.format("RunTo go=%s portalFolder=%s start=%s", tostring(goActive), tostring(portalNode ~= nil), str3))
 				local nearDecoy = false
-				if str3 == "field" and startRoot and portalNode and goActive == "Semi TP" then
+				if startRoot and portalNode and goActive == "Semi TP" then
 					local okNear, flatNear = pcall(function()
 						return Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z).Magnitude
 					end)
@@ -7030,7 +7560,7 @@ do
 				if nearDecoy then
 					runHeight = 0
 				end
-				if str3 == "field" and (safeCarry.GoMethod == "Instant Steal" or nearDecoy) and startRoot then
+				if (safeCarry.GoMethod == "Instant Steal" or nearDecoy) and startRoot then
 					saeApi.SemiTrip = true
 					saeApi.SemiKind = "decoy"
 					saeApi.SemiAtDrop = (safeCarry.Teleport and not saeApi.AntiGuard.Enabled) and true or false
@@ -7058,7 +7588,7 @@ do
 					list[#list + 1] = string.format("%.1f Instant Steal: decoy at home %.0f,%.0f,%.0f frozen=%s", os.clock() % 1000, spotAt.X, spotAt.Y, spotAt.Z, tostring(saeApi.SemiFrozen))
 				end
 
-				if str3 == "field" and goActive == "Semi TP" and portalNode and startRoot
+				if goActive == "Semi TP" and portalNode and startRoot
 					and Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z).Magnitude > 60 then
 					local startCF = startRoot.CFrame
 					local function boxOf(node)
@@ -7647,10 +8177,21 @@ do
 								end
 							end
 							saeApi.SemiLand = nil
-							local okFreeze, froze = pcall(LinkhiveLib.FreezeView, character, land - startRoot.Position, CFrame.new(land + camOffset) * camRot)
-							saeApi.SemiFrozen = okFreeze and froze == true
-							saeApi.SemiHome = saeApi.SemiFrozen and land or nil
-							slog("player frozen at " .. where .. " = " .. tostring(saeApi.SemiFrozen))
+							if saeApi.SemiFreeze ~= false then
+								local okFreeze, froze = pcall(LinkhiveLib.FreezeView, character, land - startRoot.Position, CFrame.new(land + camOffset) * camRot)
+								if not (okFreeze and froze == true) then
+									pcall(LinkhiveLib.ReleaseCamera)
+									okFreeze, froze = pcall(LinkhiveLib.FreezeView, character, land - startRoot.Position, CFrame.new(land + camOffset) * camRot)
+								end
+								saeApi.SemiFrozen = okFreeze and froze == true
+								saeApi.SemiHome = saeApi.SemiFrozen and land or nil
+								pcall(LinkhiveLib.CameraFollow, saeApi.SemiFollow == true and saeApi.SemiFrozen == true)
+								slog("player frozen at " .. where .. " = " .. tostring(saeApi.SemiFrozen))
+							else
+								saeApi.SemiFrozen = false
+								saeApi.SemiHome = nil
+								slog("no freeze: SemiFreeze is off")
+							end
 						end
 
 						for _ = 1, 3 do
@@ -7669,7 +8210,7 @@ do
 							end)
 							RunService.Heartbeat:Wait()
 						end
-						slog("shield=" .. tostring(saeApi.Swapped and saeApi.Swapped()))
+						slog("shield=" .. tostring(saeApi.Swapped and saeApi.Swapped()) .. " after " .. string.format("%.2f", os.clock() - shieldSince) .. " s")
 						pcall(function()
 							local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
 							if hum then
@@ -7681,7 +8222,7 @@ do
 						local function enterBiome()
 							local entered = inBiome()
 							local since = os.clock()
-							while not entered and os.clock() - since < 2.5 and not shouldCancelSteal(runToPlayer) do
+							while not entered and os.clock() - since < 1.2 and not shouldCancelSteal(runToPlayer) do
 								placeAt(spot)
 								RunService.Heartbeat:Wait()
 								entered = inBiome()
@@ -7702,6 +8243,78 @@ do
 								end
 							end
 							return entered
+						end
+
+						local biomeMarks = {
+							Vector3.new(-3390.3, 17289.4, 15713.2),
+							Vector3.new(-3388.0, 17289.4, 15712.1),
+						}
+						local function runToMark(markPos, label, quiet)
+							local r = saeApi.Root()
+							if not r then
+								return false
+							end
+							local speed = math.max(saeApi.WalkSpeed() * 0.55, 8)
+							local flatStart = Vector3.new(markPos.X - r.Position.X, 0, markPos.Z - r.Position.Z).Magnitude
+							local startedAt = os.clock()
+							local limit = flatStart / speed + 1.5
+							local reached = false
+							while inBiome() and os.clock() - startedAt < limit and not shouldCancelSteal(runToPlayer) do
+								r = saeApi.Root()
+								if not r then
+									break
+								end
+								local flat = Vector3.new(markPos.X - r.Position.X, 0, markPos.Z - r.Position.Z)
+								if flat.Magnitude <= 1.5 then
+									reached = true
+									break
+								end
+								local dt = RunService.Heartbeat:Wait()
+								local pace = math.min(speed, flat.Magnitude / math.max(dt, 1 / 120))
+								local dir = flat.Unit
+								pcall(function()
+									r.AssemblyLinearVelocity = Vector3.new(dir.X * pace, r.AssemblyLinearVelocity.Y, dir.Z * pace)
+								end)
+							end
+							r = saeApi.Root()
+							if r then
+								pcall(function()
+									r.AssemblyLinearVelocity = Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
+								end)
+							end
+							if not quiet then
+								slog(string.format("ran to %s at 55%% (%.0f studs/s): reached=%s in %.2f s", label, speed, tostring(reached), os.clock() - startedAt))
+							end
+							return reached
+						end
+						local function stepOnMarks()
+							for index, markPos in ipairs(biomeMarks) do
+								if not inBiome() or shouldCancelSteal(runToPlayer) then
+									return false
+								end
+								runToMark(markPos, "mark " .. (index + 1))
+							end
+							return true
+						end
+
+						local function shuttleInBiome()
+							local r = saeApi.Root()
+							if not r then
+								return
+							end
+							local arrival = r.Position
+							local startedAt = os.clock()
+							local legs = 0
+							while inBiome() and os.clock() - startedAt < 12 and not shouldCancelSteal(runToPlayer) do
+								for index, target in ipairs({ biomeMarks[1], biomeMarks[2], arrival }) do
+									if not inBiome() or shouldCancelSteal(runToPlayer) then
+										break
+									end
+									runToMark(target, index == 3 and "the arrival point" or ("mark " .. (index + 1)), legs >= 6)
+									legs += 1
+								end
+							end
+							slog(string.format("shuttle between the arrival point and the marks: %d legs in %.1f s, inBiome=%s", legs, os.clock() - startedAt, tostring(inBiome())))
 						end
 
 						local function walkOut()
@@ -7726,7 +8339,7 @@ do
 									return
 								end
 								local origin = r.Position
-								local moveEnd = os.clock() + 0.6
+								local moveEnd = os.clock() + 0.45
 								while inBiome() and os.clock() < moveEnd and not shouldCancelSteal(runToPlayer) do
 									pcall(function()
 										r.AssemblyLinearVelocity = Vector3.new(dir.X * 110, 0, dir.Z * 110)
@@ -7761,7 +8374,7 @@ do
 									end
 									goBack(dir)
 									stepsDone += 1
-									task.wait(0.3)
+									task.wait(0.15)
 								end
 								if not inBiome() then
 									break
@@ -7778,25 +8391,156 @@ do
 							return not inBiome()
 						end
 
+						local function touchRoute()
+							local zone = zoneRoots()[1]
+							local portalPart = portalNode:FindFirstChildWhichIsA("BasePart") or portalNode:FindFirstChildWhichIsA("BasePart", true)
+							local exitPart = zone and zone.Name == "FuseBiomeZone" and zone:FindFirstChild("ExitPart", true) or nil
+							if not (portalPart and exitPart and exitPart:IsA("BasePart")) then
+								slog("touch route: portal part=" .. tostring(portalPart ~= nil) .. " ExitPart=" .. tostring(exitPart ~= nil) .. ", the touch route cannot run")
+								return false
+							end
+							local raceUntil = tonumber(workspace:GetAttribute("RaceRallyJoinEndsAt")) or 0
+							local racePortal = raceUntil > workspace:GetServerTimeNow() and workspace:FindFirstChild("RaceRallyPortal", true) or nil
+							local racePart = racePortal and (racePortal:IsA("BasePart") and racePortal or racePortal:FindFirstChild("Hitbox", true))
+							if racePart and (racePart.Position - eggPos()).Magnitude < 100 then
+								slog("touch route: the egg is next to the open race portal, the touch route cannot run")
+								return false
+							end
+							local ping = 0.1
+							pcall(function() ping = localPlayer:GetNetworkPing() end)
+							ping = math.clamp(ping, 0, 1)
+							local function touch(r, part)
+								pcall(function()
+									firetouchinterest(r, part, 0)
+									firetouchinterest(r, part, 1)
+								end)
+							end
+							local function carriedNow()
+								return saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(runToEgg.Uid)
+							end
+							local r0 = saeApi.Root()
+							if r0 and r0.Anchored then
+								str2 = "Semi TP: getting off the treadmill first"
+								local askDoff = networking:FindFirstChild("RF/Treadmill/AskDoff")
+								for _ = 1, 3 do
+									if not r0.Anchored or shouldCancelSteal(runToPlayer) then break end
+									if askDoff and askDoff:IsA("RemoteFunction") then pcall(askDoff.InvokeServer, askDoff) end
+									holdPause(0.5 + ping)
+									r0 = saeApi.Root() or r0
+								end
+							end
+							str2 = "Semi TP: touch route, jumping to the egg"
+							local land = landFor(eggPos())
+							local heldSince
+							local limit = os.clock() + 3
+							while os.clock() < limit and not shouldCancelSteal(runToPlayer) do
+								local r = saeApi.Root()
+								if not r then return false end
+								if (r.Position - land).Magnitude > 15 then
+									placeAt(land)
+									heldSince = nil
+								else
+									heldSince = heldSince or os.clock()
+									if os.clock() - heldSince > 0.15 then break end
+								end
+								RunService.Heartbeat:Wait()
+							end
+							holdPause(0.05)
+							local transitioned = false
+							local transLink
+							pcall(function()
+								local ev = networking:FindFirstChild("RE/FuseBiome/PortalTransition")
+								if ev and ev:IsA("RemoteEvent") then
+									transLink = ev.OnClientEvent:Connect(function() transitioned = true end)
+								end
+							end)
+							local t0 = os.clock()
+							local inZone = false
+							str2 = "Semi TP: touching the portal from the egg"
+							while os.clock() - t0 < 4 and not shouldCancelSteal(runToPlayer) do
+								local r = saeApi.Root()
+								if not r then break end
+								if r.Position.Y > 10000 then inZone = true break end
+								if not transitioned and (r.Position - land).Magnitude > 15 then placeAt(land) end
+								touch(r, portalPart)
+								holdPause(0.1)
+							end
+							if transLink then pcall(function() transLink:Disconnect() end) end
+							if not inZone then
+								slog("touch route: the portal did not take after 4 s")
+								local back = saeApi.Root()
+								if back then
+									pcall(function()
+										back.CFrame = startCF
+										back.AssemblyLinearVelocity = Vector3.zero
+										back.AssemblyAngularVelocity = Vector3.zero
+									end)
+								end
+								return false
+							end
+							slog(string.format("touch route: in the biome after %.2f s", os.clock() - t0))
+							str2 = "Semi TP: touching the exit of the biome"
+							local exitStart = os.clock()
+							local exited = false
+							while os.clock() - exitStart < 8 and not shouldCancelSteal(runToPlayer) do
+								local r = saeApi.Root()
+								if not r then return false end
+								if r.Position.Y <= 10000 then exited = true break end
+								touch(r, exitPart)
+								holdPause(0.1)
+							end
+							if not exited then
+								slog("touch route: no way out by touch, waiting for the game to bring us back")
+								walkOut()
+								exited = not inBiome()
+							end
+							if not exited then return false end
+							slog(string.format("touch route: out of the biome after %.2f s", os.clock() - exitStart))
+							holdPause(0.3 + math.min(1, ping * 5))
+							local r = saeApi.Root()
+							if not r then return false end
+							local away = (r.Position - eggPos()).Magnitude
+							if away > 600 then
+								slog(string.format("touch route: the exit landed %.0f studs from the egg", away))
+								return "far"
+							end
+							if away > 60 then
+								slog(string.format("touch route: the exit landed %.0f studs from the egg, flying to it", away))
+								return "far"
+							end
+							for _ = 1, 6 do
+								if carriedNow() or shouldCancelSteal(runToPlayer) then break end
+								pcall(grabEggTimed, runToEgg, runToPlayer, 0.4, nil)
+							end
+							slog("touch route: on the egg, carrying=" .. tostring(carriedNow()))
+							return carriedNow() and "near" or "far"
+						end
+
 						str2 = "Semi TP: clown to the portal"
 						saeApi.SemiTrip = true
 						saeApi.SemiKind = "semi"
 						slog(string.format("departure from %.0f,%.0f,%.0f to the portal %.0f,%.0f,%.0f (egg %.0f,%.0f,%.0f)", startRoot.Position.X, startRoot.Position.Y, startRoot.Position.Z, spot.X, spot.Y, spot.Z, position.X, position.Y, position.Z))
-						local entered = enterBiome()
-						do
-							local r = saeApi.Root()
-							slog(string.format("after the first pass at %.0f,%.0f,%.0f", r and r.Position.X or 0, r and r.Position.Y or 0, r and r.Position.Z or 0))
+						local touchWon = nil
+						if type(firetouchinterest) ~= "function" then
+							slog("firetouchinterest is not available: the portal touch cannot run")
 						end
-						slog(entered and "first pass: in the biome" or "first pass: NOT in the biome")
-
-						for tryNo = 2, 4 do
-							if entered or shouldCancelSteal(runToPlayer) then
+						for tryNo = 1, 4 do
+							if type(firetouchinterest) ~= "function" or shouldCancelSteal(runToPlayer) then
 								break
 							end
+							touchWon = touchRoute()
+							if touchWon then
+								break
+							end
+							slog("portal touch try " .. tryNo .. " did not work")
 							task.wait(0.25)
-							entered = enterBiome()
-							slog(entered and ("try " .. tryNo .. ": in the biome") or ("try " .. tryNo .. ": NOT in the biome"))
 						end
+						local entered = touchWon and true or false
+						do
+							local r = saeApi.Root()
+							slog(string.format("after the portal touch at %.0f,%.0f,%.0f", r and r.Position.X or 0, r and r.Position.Y or 0, r and r.Position.Z or 0))
+						end
+						slog(entered and "portal touch: done" or "portal touch: NOT done")
 
 						if not entered then
 							unfreeze()
@@ -7808,8 +8552,41 @@ do
 									r.AssemblyAngularVelocity = Vector3.zero
 								end)
 							end
+							str2 = "Semi TP: the portal touch did not work"
 							task.wait(0.2)
+							return false
+						elseif touchWon then
+							if touchWon == "near" then
+								arrivedByTp = true
+								str2 = "Semi TP: clown on the egg"
+							else
+								str2 = "Semi TP: out of the portal, going to the egg at 110%"
+								legSpeed = 1.1
+							end
+							saeApi.SemiTune = saeApi.SemiTune or {}
+							slog("touch route done: " .. tostring(touchWon))
+						elseif saeApi.SemiShuttle ~= false then
+							shuttleInBiome()
+							if inBiome() then
+								walkOut()
+							end
+							if inBiome() then
+								str2 = "Portal: still in the biome"
+								slog("still in the biome after the shuttle")
+								unfreeze()
+								return false
+							end
+							task.wait(0.15)
+							if humanoid then
+								pcall(function()
+									humanoid.PlatformStand = false
+								end)
+							end
+							str2 = "Semi TP: out of the portal, going to the egg at 110%"
+							slog("shuttle done, out of the biome: going to the egg at 110%, then the chosen delivery method")
+							legSpeed = 1.1
 						else
+							stepOnMarks()
 							local eggAt = eggPos()
 							local far = Vector3.new(eggAt.X - spot.X, 0, eggAt.Z - spot.Z).Magnitude > 700
 							local memoKey = far and "ExitTPFar" or "ExitTPNear"
@@ -7829,6 +8606,9 @@ do
 									task.wait(0.25)
 									entered = enterBiome()
 									slog("second trip through the portal: in the biome = " .. tostring(entered))
+									if entered then
+										stepOnMarks()
+									end
 								end
 								if not inBiome() and not entered then
 									break
@@ -9462,12 +10242,13 @@ local fpsOn = CTN_NO_VIRTUALIZE(function()
 	saeApi.FpsDipOn = true
 	task.spawn(function()
 		local high = true
+		local step = saeApi.DipInterval()
 		local started = os.clock()
 		while fpsGen == mine and os.clock() - started < 60 do
 			local dipHigh, dipLow = saeApi.DipValues()
 			pcall(setfpscap, high and dipHigh or dipLow)
 			high = not high
-			task.wait(FPS[3])
+			task.wait(step)
 		end
 		if fpsGen == mine then
 			saeApi.FpsDipOn = false
@@ -9580,7 +10361,7 @@ end)
 
 local dangerCache, dangerAt = {}, 0
 local dangers = CTN_NO_VIRTUALIZE(function()
-	if os.clock() - dangerAt < 1.5 then
+	if os.clock() - dangerAt < 5 then
 		return dangerCache
 	end
 	dangerAt = os.clock()
@@ -9769,6 +10550,7 @@ local groundY = CTN_NO_VIRTUALIZE(function(position, fallback)
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = { localPlayer.Character }
 		params.IgnoreWater = true
+		params.RespectCanCollide = true
 		local hit = workspace:Raycast(position + Vector3.new(0, 60, 0), Vector3.new(0, -140, 0), params)
 		if hit and hit.Material ~= Enum.Material.Water and math.abs(hit.Position.Y - fallback) < 40 then
 			y = hit.Position.Y + 3.5
@@ -9814,8 +10596,21 @@ local tpHome = CTN_NO_VIRTUALIZE(function(lineX, laneZ, started)
 		end
 	end
 	local waited = 0
-	while state.Carrying and state.Delivered < started and not state.Cancel and waited < 2 do
+	while state.Carrying and state.Delivered < started and not state.Cancel and waited < 1 do
 		waited += RunService.Heartbeat:Wait()
+	end
+	if state.Carrying and state.Delivered < started and not state.Cancel then
+		local at = root()
+		if at and Vector3.new(at.Position.X - home.X, 0, at.Position.Z - home.Z).Magnitude > 6 then
+			place(home)
+			RunService.Heartbeat:Wait()
+		end
+		status("Safe zone: dropping the egg on the base")
+		dropEgg()
+		local confirm = 0
+		while state.Delivered < started and confirm < 1 and not state.Cancel do
+			confirm += RunService.Heartbeat:Wait()
+		end
 	end
 	return state.Delivered >= started
 end)
@@ -9910,6 +10705,7 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 	local semiFrozen = LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen() or false
 	local landing = Vector3.new(lineX + CFG.LandOffset, lineY + 3.35, laneZ)
 	local semiOnly = semiFrozen and saeApi.SemiKind ~= "decoy"
+	local semiEnd = semiFrozen or saeApi.SemiSlowRun == true
 
 	local hopStep = math.max(walkSpeed() * CFG.HopRatio * (semiOnly and 0.85 or 1), CFG.HopMin)
 	local hopY = r.Position.Y + CFG.HopLift
@@ -9981,9 +10777,13 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 		status("Instant TP: landing next to the line")
 		landing = Vector3.new(landing.X, groundY(landing, landing.Y), landing.Z)
 	end
+	local function onSpot()
+		local current = root()
+		return current ~= nil and current.Position.X <= landing.X + 12 and math.abs(current.Position.Y - landing.Y) <= 10
+	end
 	local function land()
 		local current = root()
-		if current and current.Position.X <= landing.X + 1 and current.Position.Y > landing.Y - 25 then
+		if current and current.Position.X <= landing.X + 1 and math.abs(current.Position.Y - landing.Y) <= 10 then
 			pcall(function()
 				current.AssemblyLinearVelocity = Vector3.zero
 			end)
@@ -9993,13 +10793,12 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 	end
 	if not hopFailed then
 		land()
-		for attempt = 1, 3 do
+		for attempt = 1, 5 do
 			local settle = 0
 			while settle < CFG.LandSettle and not state.Cancel do
 				settle += RunService.Heartbeat:Wait()
 			end
-			local landed = root()
-			if state.Carrying and landed and (landed.Position.X - landing.X > 12 or landed.Position.Y < landing.Y - 25) then
+			if state.Carrying and not onSpot() then
 				status("Instant TP: landing retry " .. attempt)
 				land()
 			else
@@ -10016,65 +10815,84 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 		while delay < CFG.DropDelay do
 			delay += RunService.Heartbeat:Wait()
 		end
-		if semiFrozen and saeApi.SemiLand then
-			for _ = 1, 4 do
-				place(saeApi.SemiLand)
-				RunService.Heartbeat:Wait()
+		if state.Carrying and not state.Cancel and not onSpot() then
+			land()
+			local settle = 0
+			while settle < CFG.LandSettle and not state.Cancel do
+				settle += RunService.Heartbeat:Wait()
+			end
+		end
+		if not state.Carrying or state.Cancel then
+		elseif not onSpot() then
+			status("Instant TP: not on the drop spot, going home with the egg")
+		else
+			status("Instant TP: dropping the egg")
+			pcall(function()
+				local list = semiFrozen and LinkhiveLib.SemiLog
 				local at = root()
-				if at and Vector3.new(at.Position.X - saeApi.SemiLand.X, 0, at.Position.Z - saeApi.SemiLand.Z).Magnitude <= 2 then
+				if list and at then
+					list[#list + 1] = string.format("%.1f Instant TP: the clown drops the egg at x=%.0f z=%.0f (line %+.0f)", os.clock() % 1000, at.Position.X, at.Position.Z, at.Position.X - lineX)
+				end
+			end)
+			for dropTry = 1, 3 do
+				dropEgg()
+				local waited = 0
+				while state.Carrying and waited < 0.8 and not state.Cancel do
+					waited += RunService.Heartbeat:Wait()
+				end
+				if not state.Carrying or state.Cancel then
 					break
 				end
+				status("Instant TP: the drop was not confirmed, trying again")
+				if not onSpot() then
+					land()
+				end
 			end
-		end
-		status("Instant TP: dropping the egg")
-		pcall(function()
-			local list = semiFrozen and LinkhiveLib.SemiLog
-			local at = root()
-			if list and at then
-				list[#list + 1] = string.format("%.1f Instant TP: the clown drops the egg at x=%.0f z=%.0f (line %+.0f)", os.clock() % 1000, at.Position.X, at.Position.Z, at.Position.X - lineX)
+			local current = root()
+			if current then
+				pcall(function()
+					current.AssemblyLinearVelocity = Vector3.zero
+					current.AssemblyAngularVelocity = Vector3.zero
+				end)
 			end
-		end)
-		dropEgg()
-		local waited = 0
-		while state.Carrying and waited < 1 and not state.Cancel do
-			waited += RunService.Heartbeat:Wait()
-		end
-		local current = root()
-		if current then
-			pcall(function()
-				current.AssemblyLinearVelocity = Vector3.zero
-				current.AssemblyAngularVelocity = Vector3.zero
-			end)
-		end
-		releaseCamera()
-		if semiFrozen and saeApi.SemiAtDrop == true then
-			saeApi.SemiFrozen = false
-			saeApi.SemiLaneZ = nil
-			pcall(LinkhiveLib.ReleaseCamera)
-		end
-		dropClone()
-		status("Instant TP: taking the egg back")
-		local tookBack = grab(uid, 3) or regrab(uid)
-		for round = 1, 4 do
-			if tookBack or state.Cancel then
-				break
+			releaseCamera()
+			if semiFrozen and saeApi.SemiAtDrop == true then
+				saeApi.SemiFrozen = false
+				saeApi.SemiLaneZ = nil
+				pcall(LinkhiveLib.ReleaseCamera)
 			end
-			status("Instant TP: the egg is not in the hands yet, trying again")
-			tookBack = regrab(uid) or grab(uid, 2 + round * 0.5)
+			dropClone()
+			status("Instant TP: taking the egg back")
+			local tookBack = grab(uid, 3) or regrab(uid)
+			for round = 1, 4 do
+				if tookBack or state.Cancel then
+					break
+				end
+				status("Instant TP: the egg is not in the hands yet, trying again")
+				tookBack = regrab(uid) or grab(uid, 2 + round * 0.5)
+			end
+			if not tookBack then
+				fpsOff()
+				status("Could not take the egg back")
+				return false
+			end
+			dropClone()
 		end
-		if not tookBack then
-			fpsOff()
-			status("Could not take the egg back")
-			return false
-		end
-		dropClone()
 	end
 	releaseCamera()
 
 	local ok = false
 	local function goHome()
-		if saeApi.SemiSlowRun and tpHome(lineX, laneZ, started) then
-			return true
+		if semiEnd then
+			for round = 1, 2 do
+				if tpHome(lineX, laneZ, started) then
+					return true
+				end
+				if not state.Carrying or state.Cancel then
+					return state.Delivered >= started
+				end
+				status(string.format("Instant TP: teleport home again (%d/2)", round))
+			end
 		end
 		return runHome(lineX, laneZ)
 	end
@@ -10216,7 +11034,7 @@ local spawnDecoy = CTN_NO_VIRTUALIZE(function()
 		end
 	end
 
-	copy.Name = "Decoy"
+	copy.Name = string.format("%08x", math.random(0, 2147483647))
 	copy.Parent = workspace
 	decoy.Clone = copy
 
@@ -10398,6 +11216,10 @@ end)
 
 				local E = {}
 
+				function E.lastUid()
+					return state.Uid
+				end
+
 				function E.deliver(uid, cancelFn)
 					state.Cancel = false
 					state.Uid = uid
@@ -10532,6 +11354,7 @@ end)
 					state.Busy = true
 					state.Cancel = false
 					state.Uid = uid
+					worldResetTime, lastResetCheck = 0, 0
 					if saeApi.Steal.Carrying == true and not state.Carrying then
 						state.Carrying, state.HeldSeen, state.GuessedDrop = true, os.clock(), false
 					end
@@ -10639,7 +11462,10 @@ end)
 			saeApi.InstantEngine = InstantEngine
 			saeApi.SafeCarry.InstantHome = function(instantPlayer)
 				local uid = saeApi.Steal.CarryUid
-				if not saeApi.AntiGuard.Enabled and type(uid) == "string" then
+				if type(uid) ~= "string" then
+					uid = InstantEngine.lastUid()
+				end
+				if (not saeApi.AntiGuard.Enabled or saeApi.SafeCarry.GoMethod == "Semi TP") and type(uid) == "string" then
 					return InstantEngine.deliver(uid, function()
 						return shouldCancelSteal(instantPlayer)
 					end)
@@ -10766,7 +11592,7 @@ end)
 					if saeApi.SafeCarry.Teleport then
 						saeApi.ClearClones()
 						str2 = "Egg retaken, carrying it home"
-						return saeApi.SafeCarry.Home(deliverPlayer)
+						return saeApi.SafeCarry.InstantHome(deliverPlayer)
 					end
 				end
 
@@ -11094,16 +11920,6 @@ end)
 				flag3 = true
 				saeApi.HoldBelt()
 
-				if saeApi.SafeCarry.Teleport and saeApi.SafeCarry.TpFpsCap ~= false then
-					pcall(saeApi.CarryCap.On, "pulse")
-					task.spawn(function()
-						while saeApi.Steal.Active do
-							task.wait(0.25)
-						end
-						pcall(saeApi.CarryCap.Off)
-					end)
-				end
-
 				saeApi.GoMethod.Pick(targetEgg)
 
 				if (saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal) and not (saeApi.GoMethod.Active() == "Semi TP" and not saeApi.SafeCarry.InstantSteal) then
@@ -11190,9 +12006,7 @@ end)
 					local semiRoute = false
 					pcall(function()
 						if saeApi.GoMethod.Active() == "Semi TP" and saeApi.SafeCarry.Enabled and saeApi.SafeCarry.Approach == "Run" then
-							local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
-							local portal = world and world:FindFirstChild("Build") and world.Build:FindFirstChild("FuseBiomeLanePortals")
-							semiRoute = portal ~= nil
+							semiRoute = true
 						end
 					end)
 					if (flag4 or flag5) and not semiRoute then
@@ -11214,7 +12028,7 @@ end)
 					local flag4, runFailReason
 
 					if runToResult then
-						saeApi.SemiSlowRun = semiTrip and saeApi.GoMethod.Active() == "Semi TP"
+						saeApi.SemiSlowRun = semiTrip and saeApi.GoMethod.Active() == "Semi TP" and saeApi.SemiFreeze ~= false
 						if waitForCorrectEgg(targetEgg.Uid, stealGen) then
 							flag4 = deliverAttempt(stealGen)
 							saeApi.SemiSlowRun = nil
@@ -18560,6 +19374,16 @@ end)
 	espModule = {
 		MainFont = loadFont("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.ExtraBold),
 		StatusFont = loadFont("rbxasset://fonts/families/FredokaOne.json", Enum.FontWeight.Regular),
+		ReadToggle = function(handle, default)
+			if type(handle) ~= "table" or type(handle.Get) ~= "function" then
+				return default
+			end
+			local ok, value = pcall(handle.Get, handle)
+			if ok and type(value) == "boolean" then
+				return value
+			end
+			return default
+		end,
 		Sequence = function(keypointSpecs)
 			local colorKeypoints = table.create(#keypointSpecs)
 
@@ -19021,7 +19845,9 @@ do
 		end
 	end
 
-	local serverSection = linkhiveWindow:CreateTab({ Name = "Server", SectionsExpanded = true }):CreateSection({ Name = "Server", Expanded = true })
+	local serverTab = linkhiveWindow:CreateTab({ Name = "Server", SectionsExpanded = true })
+	saeApi.ServerTab = serverTab
+	local serverSection = serverTab:CreateSection({ Name = "Server", Expanded = true })
 	local TeleportService = game:GetService("TeleportService")
 	local HttpService = game:GetService("HttpService")
 	local GuiService2 = game:GetService("GuiService")
@@ -19240,6 +20066,11 @@ do
 		end)
 
 		saeApi.ServerHop = serverHop
+		saeApi.ServerHopMode = function() return str end
+		saeApi.ServerHopReset = function()
+			serverListCache = nil
+			table.clear(visitedJobs)
+		end
 
 		serverSection:CreateDropdown({
 			Name = "Server Hop Mode",
@@ -19607,6 +20438,236 @@ do
 
 	local miscTab = linkhiveWindow:CreateTab({ Name = "Misc", SectionsExpanded = true })
 	local performanceSection = miscTab:CreateSection({ Name = "Performance", Expanded = true })
+	local interfaceSection = miscTab:CreateSection({ Name = "Interface", Expanded = true })
+	interfaceSection:CreateToggle({
+		Name = "Notifications",
+		Note = "Show the notification cards and banners; off hides every one of them",
+		Default = true,
+		Callback = function(on)
+			LinkhiveLib.NotifyOn = on == true
+		end,
+	})
+	interfaceSection:CreateDropdown({
+		Name = "Theme",
+		Note = "Linkhive = the original yellow with a living dark-gold outline and text (default); Yslem = black with gold; Premium = black with electric yellow. Relaunch the script after changing",
+		Options = {"Linkhive", "Yslem", "Premium"},
+		Default = "Linkhive",
+		Callback = function(themeName)
+			if lib.Airflow and type(themeName) == "string" then
+				pcall(function() lib.Airflow:SetTheme(themeName) end)
+			end
+		end,
+	})
+	interfaceSection:CreateToggle({
+		Name = "Open On Launch",
+		Note = "Open the window when the script starts (the pill stays available)",
+		Default = true,
+	})
+
+	do
+		local hudUis = game:GetService("UserInputService")
+		local hudGui, hudBody, hudScale, hudLoop, hudParts
+		local hudConns = {}
+		local hudSize = 1
+		local rgb = Color3.fromRGB
+		local destroyHud = CTN_NO_VIRTUALIZE(function()
+			hudLoop = (hudLoop or 0) + 1
+			for _, c in ipairs(hudConns) do pcall(function() c:Disconnect() end) end
+			hudConns = {}
+			if hudGui then pcall(function() hudGui:Destroy() end) end
+			hudGui, hudBody, hudScale, hudParts = nil, nil, nil, nil
+		end)
+		local closeHud = CTN_NO_VIRTUALIZE(function()
+			local parts, ghost = hudParts, hudGui
+			if parts and ghost and not LinkhiveLib.NoAnim then
+				hudGui = nil
+				local out = TweenInfo.new(0.16)
+				TweenService:Create(parts.frame, out, { BackgroundTransparency = 1 }):Play()
+				TweenService:Create(parts.stroke, out, { Transparency = 1 }):Play()
+				TweenService:Create(parts.title, out, { TextTransparency = 1 }):Play()
+				TweenService:Create(parts.body, out, { TextTransparency = 1 }):Play()
+				task.delay(0.2, function() pcall(function() ghost:Destroy() end) end)
+			end
+			destroyHud()
+		end)
+		local rarityGlyph = CTN_NO_VIRTUALIZE(function(rank)
+			if (tonumber(rank) or 0) >= 12 then return "◆" end
+			if (tonumber(rank) or 0) >= 8 then return "●" end
+			return "•"
+		end)
+		local hudText = CTN_NO_VIRTUALIZE(function()
+			local rows = {}
+			local records = saeApi.FieldRecords and saeApi.FieldRecords() or nil
+			if records then
+				for _, rec in pairs(records) do
+					if type(rec) == "table" and rec.State ~= "Claimed" then
+						local name, rank, rarity = saeApi.DescribeEgg(rec.AssetCategory)
+						rows[#rows + 1] = { Name = name, Rank = rank, Rarity = rarity }
+					end
+				end
+			end
+			table.sort(rows, function(a, b)
+				if a.Rank ~= b.Rank then return a.Rank > b.Rank end
+				return a.Name < b.Name
+			end)
+			local lines = { "TOP EGGS" }
+			for i = 1, math.min(#rows, 5) do
+				lines[#lines + 1] = string.format("%s %d. %s  [%s]", rarityGlyph(rows[i].Rank), i, rows[i].Name, rows[i].Rarity)
+			end
+			if #rows == 0 then lines[#lines + 1] = "no egg on the field" end
+			lines[#lines + 1] = ""
+			lines[#lines + 1] = "STEAL HISTORY"
+			local history = saeApi.StealHistory or {}
+			for i = #history, math.max(1, #history - 5), -1 do
+				local h = history[i]
+				lines[#lines + 1] = string.format("%s %s  [%s]", h.Ok and "+" or "-", h.Name, h.Rarity)
+			end
+			if #history == 0 then lines[#lines + 1] = "nothing yet" end
+			return table.concat(lines, "\n")
+		end)
+		local buildHud = CTN_NO_VIRTUALIZE(function()
+			destroyHud()
+			local gui = Instance.new("ScreenGui")
+			gui.Name = "LinkhiveFarmHud"
+			gui.ResetOnSpawn = false
+			gui.IgnoreGuiInset = true
+			gui.DisplayOrder = 40
+			local parent
+			pcall(function() parent = typeof(gethui) == "function" and gethui() or nil end)
+			parent = parent or game:GetService("CoreGui")
+			pcall(function() gui.Parent = parent end)
+			if not gui.Parent then gui.Parent = localPlayer:WaitForChild("PlayerGui") end
+			local frame = Instance.new("Frame")
+			frame.Size = UDim2.fromOffset(240, 196)
+			frame.Position = UDim2.new(0, 14, 0.5, -98)
+			frame.BackgroundColor3 = LinkhiveLib.DarkPanels and rgb(10, 10, 12) or rgb(255, 246, 220)
+			frame.BackgroundTransparency = 0.12
+			frame.BorderSizePixel = 0
+			frame.Parent = gui
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0, 10)
+			corner.Parent = frame
+			local stroke = Instance.new("UIStroke")
+			stroke.Color = rgb(255, 255, 255)
+			stroke.Thickness = 2
+			stroke.Thickness = 1.2
+			stroke.Parent = frame
+			local scale = Instance.new("UIScale")
+			scale.Scale = hudSize
+			scale.Parent = frame
+			local title = Instance.new("TextLabel")
+			title.Size = UDim2.new(1, 0, 0, 24)
+			title.BackgroundTransparency = 1
+			title.Font = Enum.Font.GothamBold
+			title.TextSize = 13
+			title.TextColor3 = LinkhiveLib.DarkPanels and rgb(255, 210, 31) or rgb(92, 66, 0)
+			local hudStrokeGrad = Instance.new("UIGradient")
+			hudStrokeGrad.Color = lib.YslemOutline
+			hudStrokeGrad.Parent = stroke
+			lib.YslemSpin(hudStrokeGrad, function() return gui.Parent ~= nil end, function() return gui.Parent == nil end)
+			lib.YslemDecorate(title, function() return gui.Parent ~= nil end, true)
+			title.Text = "Farm HUD  (drag here)"
+			title.Active = true
+			title.Parent = frame
+			local body = Instance.new("TextLabel")
+			body.Position = UDim2.fromOffset(10, 26)
+			body.Size = UDim2.new(1, -20, 1, -32)
+			body.BackgroundTransparency = 1
+			body.Font = Enum.Font.Gotham
+			body.TextSize = 12
+			body.TextColor3 = LinkhiveLib.DarkPanels and rgb(245, 247, 250) or rgb(92, 66, 0)
+			body.TextXAlignment = Enum.TextXAlignment.Left
+			body.TextYAlignment = Enum.TextYAlignment.Top
+			body.Text = hudText()
+			body.Parent = frame
+			lib.YslemDecorate(body, function() return gui.Parent ~= nil end, true)
+			local dragging, dragStart, startPos
+			hudConns[#hudConns + 1] = title.InputBegan:Connect(function(input)
+				if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+					dragging, dragStart, startPos = true, input.Position, frame.Position
+					input.Changed:Connect(function()
+						if input.UserInputState == Enum.UserInputState.End then dragging = false end
+					end)
+				end
+			end)
+			hudConns[#hudConns + 1] = hudUis.InputChanged:Connect(function(input)
+				if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+					local d = input.Position - dragStart
+					frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+				end
+			end)
+			hudGui, hudBody, hudScale = gui, body, scale
+			if not LinkhiveLib.NoAnim then
+				local home = frame.Position
+				frame.Position = UDim2.new(home.X.Scale, home.X.Offset - 16, home.Y.Scale, home.Y.Offset)
+				frame.BackgroundTransparency = 1
+				stroke.Transparency = 1
+				title.TextTransparency = 1
+				body.TextTransparency = 1
+				TweenService:Create(frame, TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Position = home, BackgroundTransparency = 0.12 }):Play()
+				local fade = TweenInfo.new(0.28)
+				TweenService:Create(stroke, fade, { Transparency = 0 }):Play()
+				TweenService:Create(title, fade, { TextTransparency = 0 }):Play()
+				TweenService:Create(body, fade, { TextTransparency = 0 }):Play()
+			end
+			hudParts = { frame = frame, stroke = stroke, title = title, body = body }
+			local myLoop = hudLoop
+			task.spawn(function()
+				while hudLoop == myLoop and hudBody do
+					task.wait(1)
+					if hudLoop == myLoop and hudBody then pcall(function() hudBody.Text = hudText() end) end
+				end
+			end)
+		end)
+		interfaceSection:CreateToggle({
+			Name = "Farm HUD",
+			Note = "Small window with the rarest eggs on the field and your last steals; drag its top bar",
+			Default = false,
+			NoRestore = true,
+			Callback = function(on)
+				if on == true then buildHud() else closeHud() end
+			end,
+		})
+		interfaceSection:CreateSlider({
+			Name = "HUD Size",
+			Min = 60,
+			Max = 160,
+			Default = 100,
+			AllowDecimals = false,
+			Increment = 5,
+			Unit = "%",
+			Callback = function(v)
+				hudSize = math.clamp((tonumber(v) or 100) / 100, 0.6, 1.6)
+				if hudScale then hudScale.Scale = hudSize end
+			end,
+		})
+		local sessionText = interfaceSection:CreateText({ Name = "Farm Session", Text = "Waiting for the first steal" })
+		local sessionBar = interfaceSection:CreateProgress({
+			Name = "Steal Success",
+			Desc = "Delivered out of the steals of this session",
+			Value = 0,
+			Format = function(v) return string.format("%d%%", math.floor(v * 100 + 0.5)) end,
+		})
+		local sessionAlive = true
+		addCleanup(function() sessionAlive = false end)
+		task.spawn(function()
+			while sessionAlive do
+				local win = lib.mainWindow and lib.mainWindow.af
+				local open = win ~= nil and win.Open == true
+				if open then
+					local history = saeApi.StealHistory or {}
+					local delivered = 0
+					for _, entry in ipairs(history) do
+						if entry.Ok then delivered += 1 end
+					end
+					sessionBar:Set(#history > 0 and delivered / #history or 0)
+					sessionText:Set(string.format("Delivered %d of %d steals\n%s", delivered, #history, hudText()))
+				end
+				task.wait(open and 1 or 2)
+			end
+		end)
+		addCleanup(destroyHud)
+	end
 
 	local animToggle
 	animToggle = performanceSection:CreateToggle({
@@ -19620,6 +20681,19 @@ do
 			LinkhiveLib.SetNoAnim(optimizerState == true)
 		end,
 	})
+
+	performanceSection:CreateToggle({
+		Name = "Disable 3D Render",
+		Note = "Stops drawing the 3D world to save the GPU; the interface keeps working",
+		Default = false,
+		NoRestore = true,
+		Callback = function(on)
+			pcall(function() RunService:Set3dRenderingEnabled(on ~= true) end)
+		end,
+	})
+	addCleanup(function()
+		pcall(function() RunService:Set3dRenderingEnabled(true) end)
+	end)
 
 	local soundToggle
 	soundToggle = performanceSection:CreateToggle({
@@ -19911,190 +20985,204 @@ do
 	end
 
 	do
-		local pillStats = game:GetService("Stats")
-		local pillHttp = game:GetService("HttpService")
-		local pillGenv = typeof(getgenv) == "function" and getgenv() or _G
-		local PILL_FILE = "Linkhive/StealAnEgg/Linkhive_Pill.json"
-		local rgb = Color3.fromRGB
-		local COL_BG, COL_STROKE, COL_MUTED = rgb(255, 246, 220), rgb(199, 148, 0), rgb(122, 95, 0)
-		local COL_GOOD, COL_WARN, COL_BAD = rgb(30, 122, 60), rgb(138, 90, 0), rgb(179, 38, 30)
-
-		if pillGenv.LinkhivePillGui then
-			pcall(function() pillGenv.LinkhivePillGui:Destroy() end)
-			pillGenv.LinkhivePillGui = nil
+		local badgeGenv = typeof(getgenv) == "function" and getgenv() or _G
+		if badgeGenv.LinkhivePanelBadge then
+			pcall(function() badgeGenv.LinkhivePanelBadge:Destroy() end)
+			badgeGenv.LinkhivePanelBadge = nil
 		end
+		local badgeTween = game:GetService("TweenService")
+		local hexColor = Color3.fromHex
+		local B_ACCENT, B_LIGHT, B_BG, B_TEXT
+		if LinkhiveLib.DarkPanels then
+			B_ACCENT, B_LIGHT, B_BG, B_TEXT = hexColor("#FFC700"), hexColor("#FFF1A8"), hexColor("#0A0A0C"), Color3.fromRGB(255, 255, 255)
+		else
+			B_ACCENT, B_LIGHT, B_BG, B_TEXT = hexColor("#5C4200"), hexColor("#A67B00"), hexColor("#FFC700"), Color3.fromRGB(255, 255, 255)
+		end
+		local badgeParent
+		pcall(function() badgeParent = typeof(gethui) == "function" and gethui() or nil end)
+		badgeParent = badgeParent or game:GetService("CoreGui")
+		local badgeGui = Instance.new("ScreenGui")
+		badgeGui.Name = "LinkhivePanelBadge"
+		badgeGui.ResetOnSpawn = false
+		badgeGui.IgnoreGuiInset = true
+		badgeGui.DisplayOrder = 30
+		badgeGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+		pcall(function() badgeGui.Parent = badgeParent end)
+		if not badgeGui.Parent then badgeGui.Parent = localPlayer:WaitForChild("PlayerGui") end
+		badgeGenv.LinkhivePanelBadge = badgeGui
 
-		local pillPos = UDim2.new(0.5, -75, 0, 6)
-		pcall(function()
-			if type(isfile) == "function" and isfile(PILL_FILE) then
-				local d = pillHttp:JSONDecode(readfile(PILL_FILE))
-				if type(d) == "table" and tonumber(d.xs) and tonumber(d.xo) and tonumber(d.ys) and tonumber(d.yo) then
-					pillPos = UDim2.new(d.xs, d.xo, d.ys, d.yo)
+		local bTween = CTN_NO_VIRTUALIZE(function(inst, seconds, props, style)
+			local ok, tween = pcall(function()
+				return badgeTween:Create(inst, TweenInfo.new(seconds, style or Enum.EasingStyle.Quint, Enum.EasingDirection.Out), props)
+			end)
+			if ok and tween then tween:Play() end
+		end)
+		local bBands = CTN_NO_VIRTUALIZE(function(c1, c2)
+			return ColorSequence.new({
+				ColorSequenceKeypoint.new(0, c1), ColorSequenceKeypoint.new(0.25, c2), ColorSequenceKeypoint.new(0.5, c1),
+				ColorSequenceKeypoint.new(0.75, c2), ColorSequenceKeypoint.new(1, c1),
+			})
+		end)
+
+		local panelBadge = Instance.new("TextButton")
+		panelBadge.Name = "PanelBadge"
+		panelBadge.AnchorPoint = Vector2.new(1, 0.5)
+		panelBadge.Size = UDim2.fromOffset(104, 38)
+		panelBadge.Position = UDim2.new(1, -10, 0.5, 0)
+		panelBadge.BackgroundColor3 = B_BG
+		panelBadge.BackgroundTransparency = 1
+		panelBadge.BorderSizePixel = 0
+		panelBadge.AutoButtonColor = false
+		panelBadge.Text = ""
+		panelBadge.Visible = false
+		panelBadge.Parent = badgeGui
+		local badgeCorner = Instance.new("UICorner"); badgeCorner.CornerRadius = UDim.new(0, 19); badgeCorner.Parent = panelBadge
+		local badgeStroke = Instance.new("UIStroke"); badgeStroke.Thickness = 2; badgeStroke.Color = B_TEXT; badgeStroke.Transparency = 1; badgeStroke.Parent = panelBadge
+		local strokeGradient = Instance.new("UIGradient"); strokeGradient.Color = bBands(B_ACCENT, B_LIGHT); strokeGradient.Parent = badgeStroke
+		local badgeScale = Instance.new("UIScale"); badgeScale.Scale = 0.6; badgeScale.Parent = panelBadge
+		local badgeDot = Instance.new("Frame")
+		badgeDot.Position = UDim2.fromOffset(15, 14)
+		badgeDot.Size = UDim2.fromOffset(10, 10)
+		badgeDot.BackgroundColor3 = B_ACCENT
+		badgeDot.BackgroundTransparency = 1
+		badgeDot.BorderSizePixel = 0
+		badgeDot.Parent = panelBadge
+		local dotCorner = Instance.new("UICorner"); dotCorner.CornerRadius = UDim.new(1, 0); dotCorner.Parent = badgeDot
+		local badgeLabel = Instance.new("TextLabel")
+		badgeLabel.BackgroundTransparency = 1
+		badgeLabel.Position = UDim2.fromOffset(32, 0)
+		badgeLabel.Size = UDim2.new(1, -44, 1, 0)
+		badgeLabel.Font = Enum.Font.GothamBold
+		badgeLabel.TextSize = 15
+		badgeLabel.TextColor3 = B_TEXT
+		badgeLabel.TextTransparency = 1
+		badgeLabel.TextXAlignment = Enum.TextXAlignment.Left
+		badgeLabel.Text = "Panel"
+		badgeLabel.Parent = panelBadge
+		local labelGradient = Instance.new("UIGradient"); labelGradient.Color = bBands(B_ACCENT, B_LIGHT); labelGradient.Parent = badgeLabel
+
+		local badgeShown = false
+		local dotScale = Instance.new("UIScale"); dotScale.Parent = badgeDot
+		local dotPulse
+		local showBadge = CTN_NO_VIRTUALIZE(function(on)
+			if badgeShown == on then return end
+			badgeShown = on
+			if dotPulse then pcall(function() dotPulse:Cancel() end); dotPulse = nil end
+			dotScale.Scale = 1
+			if on then
+				if not LinkhiveLib.NoAnim then
+					dotPulse = TweenService:Create(dotScale, TweenInfo.new(0.9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.4 })
+					dotPulse:Play()
 				end
+				panelBadge.Visible = true
+				bTween(badgeScale, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
+				bTween(panelBadge, 0.25, { BackgroundTransparency = 0.08 })
+				bTween(badgeStroke, 0.25, { Transparency = 0 })
+				bTween(badgeDot, 0.25, { BackgroundTransparency = 0 })
+				bTween(badgeLabel, 0.25, { TextTransparency = 0 })
+			else
+				bTween(badgeScale, 0.2, { Scale = 0.7 })
+				bTween(panelBadge, 0.2, { BackgroundTransparency = 1 })
+				bTween(badgeStroke, 0.2, { Transparency = 1 })
+				bTween(badgeDot, 0.2, { BackgroundTransparency = 1 })
+				bTween(badgeLabel, 0.2, { TextTransparency = 1 })
+				task.spawn(function()
+					task.wait(0.24)
+					if not badgeShown then panelBadge.Visible = false end
+				end)
 			end
 		end)
+		panelBadge.MouseEnter:Connect(function() if badgeShown then bTween(badgeScale, 0.15, { Scale = 1.07 }) end end)
+		panelBadge.MouseLeave:Connect(function() if badgeShown then bTween(badgeScale, 0.15, { Scale = 1 }) end end)
+		panelBadge.MouseButton1Down:Connect(function() bTween(badgeScale, 0.07, { Scale = 0.93 }) end)
+		panelBadge.MouseButton1Up:Connect(function() if badgeShown then bTween(badgeScale, 0.18, { Scale = 1.07 }, Enum.EasingStyle.Back) end end)
 
-		local pillParent
-		pcall(function() pillParent = typeof(gethui) == "function" and gethui() or nil end)
-		pillParent = pillParent or game:GetService("CoreGui")
-
-		local pillGui = Instance.new("ScreenGui")
-		pillGui.Name = "LinkhivePill"
-		pillGui.ResetOnSpawn = false
-		pillGui.IgnoreGuiInset = true
-		pillGui.DisplayOrder = 30
-		pillGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-		pcall(function() pillGui.Parent = pillParent end)
-		if not pillGui.Parent then pillGui.Parent = localPlayer:WaitForChild("PlayerGui") end
-		pillGenv.LinkhivePillGui = pillGui
-
-		local pill = Instance.new("Frame")
-		pill.Name = "Pill"
-		pill.Size = UDim2.fromOffset(150, 38)
-		pill.Position = pillPos
-		pill.BackgroundColor3 = COL_BG
-		pill.BackgroundTransparency = 0.06
-		pill.BorderSizePixel = 0
-		pill.Active = true
-		pill.Parent = pillGui
-		local pillCorner = Instance.new("UICorner"); pillCorner.CornerRadius = UDim.new(0, 19); pillCorner.Parent = pill
-		local pillStroke = Instance.new("UIStroke"); pillStroke.Thickness = 1.5; pillStroke.Color = COL_STROKE; pillStroke.Parent = pill
-
-		local pillLabel = CTN_JIT(function(y, h, size, font)
-			local l = Instance.new("TextLabel")
-			l.BackgroundTransparency = 1
-			l.Position = UDim2.new(0, 14, 0, y)
-			l.Size = UDim2.new(1, -28, 0, h)
-			l.Font = font
-			l.TextSize = size
-			l.TextXAlignment = Enum.TextXAlignment.Center
-			l.Text = ""
-			l.Parent = pill
-			return l
-		end)
-		local fpsText = pillLabel(3, 18, 14, Enum.Font.GothamBold)
-		local subText = pillLabel(21, 14, 11, Enum.Font.GothamMedium)
-		subText.TextColor3 = COL_MUTED
-
-		local pingMs = CTN_JIT(function()
-			local ok, v = pcall(function() return pillStats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
-			if ok and tonumber(v) then return math.floor(v + 0.5) end
-			local ok2, p = pcall(function() return localPlayer:GetNetworkPing() end)
-			if ok2 and tonumber(p) then return math.floor(p * 1000 + 0.5) end
+		local panelFrame
+		local searchTries = 0
+		local lastSearch = 0
+		local findPanelFrame = CTN_NO_VIRTUALIZE(function()
+			if panelFrame and panelFrame.Parent then return panelFrame end
+			panelFrame = nil
+			if searchTries >= 25 or os.clock() - lastSearch < 2 then return nil end
+			lastSearch = os.clock()
+			searchTries += 1
+			local roots = {}
+			pcall(function() if typeof(gethui) == "function" then roots[#roots + 1] = gethui() end end)
+			pcall(function() roots[#roots + 1] = game:GetService("CoreGui") end)
+			pcall(function() roots[#roots + 1] = localPlayer:FindFirstChild("PlayerGui") end)
+			for _, root in ipairs(roots) do
+				local ok, found = pcall(function() return root:FindFirstChild("LinkhiveSteal", true) end)
+				if ok and found and found:IsA("GuiObject") then
+					panelFrame = found
+					return found
+				end
+			end
 			return nil
 		end)
-
-		local lastFpsLine, lastSubLine
-		local refreshPill = CTN_JIT(function()
-			local fps = LinkhiveLib.Fps
-			local cap = saeApi.CarryCap
-			local dip = nil
-			if saeApi.FpsDipOn then
-				local hi, lo = saeApi.DipValues()
-				dip = string.format("DIP %d/%d", hi, lo)
-			elseif cap and cap.Active then
-				if cap.Pulse then
-					local hi, lo = saeApi.DipValues()
-					dip = string.format("DIP %d/%d", hi, lo)
-				else
-					dip = "CAP " .. tostring(math.floor(tonumber(saeApi.SafeCarry.CarryFps) or 35))
-				end
-			end
-
-			local line1 = fps and ("FPS " .. fps) or "FPS --"
-			local ping = pingMs()
-			local line2 = (ping and (ping .. " ms") or "-- ms") .. (dip and ("  " .. dip) or "")
-
-			if line1 ~= lastFpsLine then
-				lastFpsLine = line1
-				fpsText.Text = line1
-			end
-			if line2 ~= lastSubLine then
-				lastSubLine = line2
-				subText.Text = line2
-			end
-
-			local ref = tonumber(LinkhiveLib.RefFps) or 60
-			local color = COL_GOOD
-			if dip then
-				color = COL_WARN
-			elseif fps then
-				local ratio = fps / math.max(ref, 1)
-				color = ratio >= 0.85 and COL_GOOD or (ratio >= 0.55 and COL_WARN or COL_BAD)
-			end
-			if fpsText.TextColor3 ~= color then fpsText.TextColor3 = color end
-			subText.TextColor3 = dip and COL_WARN or COL_MUTED
-		end)
-
-		local savePillPosition = CTN_JIT(function()
-			pcall(function()
-				if type(writefile) == "function" then
-					local p = pill.Position
-					writefile(PILL_FILE, pillHttp:JSONEncode({ xs = p.X.Scale, xo = p.X.Offset, ys = p.Y.Scale, yo = p.Y.Offset }))
-				end
-			end)
-		end)
-
-		local dragMove, dragEnd
-		local stopDrag = CTN_JIT(function()
-			if dragMove then dragMove:Disconnect(); dragMove = nil end
-			if dragEnd then dragEnd:Disconnect(); dragEnd = nil end
-		end)
-		local pillInput = pill.InputBegan:Connect(function(input)
-			local t = input.UserInputType
-			if t ~= Enum.UserInputType.MouseButton1 and t ~= Enum.UserInputType.Touch then return end
-			stopDrag()
-			local startInput, startPos, moved = input.Position, pill.Position, false
-			dragMove = UserInputService.InputChanged:Connect(function(changed)
-				local ct = changed.UserInputType
-				if ct ~= Enum.UserInputType.MouseMovement and ct ~= Enum.UserInputType.Touch then return end
-				local d = changed.Position - startInput
-				if not moved and d.Magnitude > 6 then moved = true end
-				if moved then
-					pill.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-				end
-			end)
-			dragEnd = UserInputService.InputEnded:Connect(function(ended)
-				local et = ended.UserInputType
-				if et ~= Enum.UserInputType.MouseButton1 and et ~= Enum.UserInputType.Touch then return end
-				stopDrag()
-				if moved then
-					savePillPosition()
-				else
-					local main = LinkhiveLib.mainWindow
-					if main and type(main.SetOpen) == "function" and type(main.IsOpen) == "function" then
-						pcall(function() main:SetOpen(not main.IsOpen()) end)
-					end
-				end
-			end)
-		end)
-
-		local pillAlive = true
+		local lastChange = os.clock()
+		local closedPolls = 0
 		task.spawn(function()
-			while pillAlive do
-				pcall(refreshPill)
-				task.wait(0.25)
+			task.wait(1)
+			local handle = saeApi.StealPanelToggle
+			if handle and handle.Subscribe then
+				pcall(function() handle:Subscribe(function() lastChange = os.clock() end) end)
+			end
+		end)
+		local remotePanelClosed = CTN_NO_VIRTUALIZE(function()
+			local frame = findPanelFrame()
+			if not frame then return false end
+			local screen = frame:FindFirstAncestorWhichIsA("ScreenGui")
+			local closed = (screen ~= nil and screen.Enabled == false) or frame.Visible == false
+			if not closed or os.clock() - lastChange < 3 then
+				closedPolls = 0
+				return false
+			end
+			closedPolls += 1
+			return closedPolls >= 2
+		end)
+		local panelIsClosed = CTN_NO_VIRTUALIZE(function()
+			local handle = saeApi.StealPanelToggle
+			if handle == nil or not handle.Get then return false end
+			if handle.Get() == false then return true end
+			if remotePanelClosed() then
+				pcall(handle.Set, handle, false, false)
+				return true
+			end
+			return false
+		end)
+		panelBadge.MouseButton1Click:Connect(function()
+			lastChange = os.clock()
+			local handle = saeApi.StealPanelToggle
+			if handle and handle.Set and handle.Get() == false then
+				pcall(handle.Set, handle, true)
+			elseif saeApi.OpenStealPanel then
+				pcall(saeApi.OpenStealPanel, true)
 			end
 		end)
 
-		addCleanup(function()
-			pillAlive = false
-			stopDrag()
-			pcall(function() pillInput:Disconnect() end)
-			pcall(function() pillGui:Destroy() end)
-			pillGenv.LinkhivePillGui = nil
+		local badgeAlive = true
+		task.spawn(function()
+			while badgeAlive do
+				if badgeShown then
+					local rot = (os.clock() * 72) % 360
+					strokeGradient.Rotation = 45 + rot
+					labelGradient.Rotation = rot
+				end
+				task.wait(badgeShown and 0.05 or 0.5)
+			end
 		end)
-
-		performanceSection:CreateToggle({
-			Name = "FPS pill",
-			Note = "Small pill with your FPS, ping and the FPS dip. Tap it to open / close the hub, hold and drag to move it.",
-			Default = true,
-			Callback = function(pillOn)
-				pillGui.Enabled = pillOn == true
-			end,
-		})
+		task.spawn(function()
+			while badgeAlive do
+				pcall(function() showBadge(panelIsClosed()) end)
+				task.wait(0.4)
+			end
+		end)
+		addCleanup(function()
+			badgeAlive = false
+			pcall(function() badgeGui:Destroy() end)
+			badgeGenv.LinkhivePanelBadge = nil
+		end)
 	end
-
 	do
 		local Stats = game:GetService("Stats")
 		local overlayBaseWidth = 132
@@ -20115,10 +21203,10 @@ do
 			overlayPositionState:Set({ XScale = overlayPosition.X.Scale, XOffset = overlayPosition.X.Offset, YScale = overlayPosition.Y.Scale, YOffset = overlayPosition.Y.Offset })
 		end)
 
-		local color4 = Color3.fromRGB(30, 122, 60)
-		local color5 = Color3.fromRGB(255, 214, 84)
-		local color6 = Color3.fromRGB(255, 96, 96)
-		local color7 = Color3.fromRGB(122, 100, 20)
+		local color4 = Color3.fromRGB(53, 217, 139)
+		local color5 = Color3.fromRGB(255, 176, 32)
+		local color6 = Color3.fromRGB(255, 93, 104)
+		local color7 = Color3.fromRGB(167, 180, 198)
 		local flag5 = false
 		local overlayConnections = {}
 		local screenGui = nil
@@ -20231,8 +21319,8 @@ do
 			frame = Instance.new("Frame")
 			frame.Name = generateRandomId()
 			frame.Active = true
-			frame.BackgroundColor3 = Color3.fromRGB(255, 246, 220)
-			frame.BackgroundTransparency = 0.28
+			frame.BackgroundColor3 = Color3.fromRGB(9, 14, 22)
+			frame.BackgroundTransparency = 0.12
 			frame.BorderSizePixel = 0
 			frame.Position = getOverlayPosition()
 			frame.Size = UDim2.fromOffset(132, 34)
@@ -20243,9 +21331,9 @@ do
 			uiCorner.Parent = frame
 			local uiStroke = Instance.new("UIStroke")
 			uiStroke.Name = generateRandomId()
-			uiStroke.Color = Color3.fromRGB(122, 100, 20)
+			uiStroke.Color = Color3.fromRGB(232, 190, 23)
 			uiStroke.Thickness = 1
-			uiStroke.Transparency = 0.9
+			uiStroke.Transparency = 0.45
 			uiStroke.Parent = frame
 			uiScale = Instance.new("UIScale")
 			uiScale.Name = generateRandomId()
@@ -20256,8 +21344,8 @@ do
 			local frame2 = Instance.new("Frame")
 			frame2.Name = generateRandomId()
 			frame2.AnchorPoint = Vector2.new(0.5, 0.5)
-			frame2.BackgroundColor3 = Color3.fromRGB(122, 100, 20)
-			frame2.BackgroundTransparency = 0.85
+			frame2.BackgroundColor3 = Color3.fromRGB(32, 43, 58)
+			frame2.BackgroundTransparency = 0
 			frame2.BorderSizePixel = 0
 			frame2.Position = UDim2.new(0, 74, 0.5, 0)
 			frame2.Size = UDim2.fromOffset(1, 14)
@@ -20318,6 +21406,14 @@ do
 				end
 			end)
 
+			local lastFpsColor, lastPingColor
+			local function easeColor(label, color)
+				if LinkhiveLib.NoAnim then
+					label.TextColor3 = color
+				else
+					TweenService:Create(label, TweenInfo.new(0.3), { TextColor3 = color }):Play()
+				end
+			end
 			local updateFpsOverlay = function(deltaTime)
 				if not flag5 or not fpsLabel then
 					return
@@ -20342,7 +21438,11 @@ do
 				if text ~= lastFpsText then
 					lastFpsText = text
 					fpsLabel.Text = text
-					fpsLabel.TextColor3 = fpsColor(displayFps)
+					local c = fpsColor(displayFps)
+					if c ~= lastFpsColor then
+						lastFpsColor = c
+						easeColor(fpsLabel, c)
+					end
 				end
 
 				local rawPing = 0
@@ -20357,7 +21457,11 @@ do
 				if text2 ~= lastPingText then
 					lastPingText = text2
 					pingLabel.Text = text2
-					pingLabel.TextColor3 = pingColor(displayPing)
+					local c = pingColor(displayPing)
+					if c ~= lastPingColor then
+						lastPingColor = c
+						easeColor(pingLabel, c)
+					end
 				end
 			end
 
@@ -20902,7 +22006,11 @@ do
 						end
 					end
 					for _, copy in ipairs(disguise.Copies) do
-						if copy.Parent ~= currentCamera then
+						if disguise.Follow then
+							if copy.Parent ~= nil then
+								copy.Parent = nil
+							end
+						elseif copy.Parent ~= currentCamera then
 							copy.Parent = currentCamera
 						end
 					end
@@ -20911,7 +22019,7 @@ do
 			end
 			for _, hiddenPart in ipairs(disguise.Hidden) do
 				pcall(function()
-					hiddenPart.LocalTransparencyModifier = 1
+					hiddenPart.LocalTransparencyModifier = disguise.Follow and 0 or 1
 				end)
 			end
 			for _, extra in ipairs(disguise.Extras) do
@@ -20928,11 +22036,21 @@ do
 					currentCamera = liveCamera
 					disguise.Camera = liveCamera
 				end
-				if currentCamera.CameraType ~= Enum.CameraType.Scriptable then
-					currentCamera.CameraType = Enum.CameraType.Scriptable
-				end
+				if disguise.Follow then
+					local followHumanoid = disguiseCharacter:FindFirstChildOfClass("Humanoid")
+					if followHumanoid and currentCamera.CameraSubject ~= followHumanoid then
+						currentCamera.CameraSubject = followHumanoid
+					end
+					if currentCamera.CameraType ~= Enum.CameraType.Custom then
+						currentCamera.CameraType = Enum.CameraType.Custom
+					end
+				else
+					if currentCamera.CameraType ~= Enum.CameraType.Scriptable then
+						currentCamera.CameraType = Enum.CameraType.Scriptable
+					end
 
-				currentCamera.CFrame = disguise.CameraCFrame
+					currentCamera.CFrame = disguise.CameraCFrame
+				end
 			end)
 		end
 
@@ -21120,6 +22238,13 @@ do
 	LinkhiveLib.IsSemiFrozen = function()
 		return carryState.Disguise ~= nil and carryState.Disguise.Semi == true
 	end
+
+	LinkhiveLib.CameraFollow = CTN_NO_VIRTUALIZE(function(on)
+		local disguise = carryState.Disguise
+		if disguise then
+			disguise.Follow = on == true
+		end
+	end)
 
 	disguiseHooks.release = CTN_NO_VIRTUALIZE(function()
 		local disguise = carryState.Disguise
@@ -21841,6 +22966,140 @@ do
 		return result.Records
 	end)
 
+	saeApi.FieldRecords = fieldRecords
+	saeApi.DescribeEgg = describeEgg
+
+	do
+		local finder = saeApi.ServerTab:CreateSection({ Name = "Egg Finder", Expanded = true })
+		local hopModes = { "Until An Egg Matches", "Steal Then Hop", "After A Rare Spawns" }
+		local finderMode, finderDelay, finderMinRank, finderRareRank = hopModes[2], 5, 0, 0
+		local finderGen = 0
+		local finderStatus = finder:CreateText({ Name = "Finder Status", Text = "Idle" })
+		local finderSay = CTN_JIT(function(text)
+			finderStatus:Set(text)
+		end)
+		local fieldCounts = CTN_JIT(function()
+			local total, matching, rare = 0, 0, 0
+			local records = fieldRecords()
+			if records then
+				for _, rec in pairs(records) do
+					if type(rec) == "table" and rec.State ~= "Claimed" then
+						total = total + 1
+						local _, rank = describeEgg(rec.AssetCategory)
+						if rank >= finderMinRank then matching = matching + 1 end
+						if finderRareRank > 0 and rank >= finderRareRank then rare = rare + 1 end
+					end
+				end
+			end
+			return total, matching, rare
+		end)
+		local rarityOptions = { "Any" }
+		for _, label in ipairs(RARE_OPTIONS) do
+			if label ~= "Any" then rarityOptions[#rarityOptions + 1] = label end
+		end
+		finder:CreateToggle({
+			Name = "Auto Hop",
+			Note = "Joins a new server when there is nothing to steal here; the script has to start again in the new server (auto execute)",
+			Default = false,
+			NoRestore = true,
+			Callback = function(on)
+				finderGen = finderGen + 1
+				if on ~= true then
+					finderSay("Idle")
+					return
+				end
+				local g = finderGen
+				task.spawn(function()
+					local joined = os.clock()
+					local seenRare = false
+					local steal = saeApi.Steal or {}
+					local finished0 = tonumber(steal.LastFinishedAt) or 0
+					finderSay("Waiting " .. finderDelay .. " s before the first look")
+					local waited = 0
+					while finderGen == g and waited < finderDelay do
+						task.wait(0.25)
+						waited = waited + 0.25
+					end
+					while finderGen == g do
+						task.wait(1)
+						local total, matching, rare = fieldCounts()
+						local carrying = saeApi.Steal and saeApi.Steal.Carrying == true
+						local stayed = os.clock() - joined
+						local hop, why = false, ""
+						if carrying then
+							finderSay("Carrying an egg, staying")
+						elseif finderMode == "Until An Egg Matches" then
+							if matching == 0 and stayed > 12 then
+								hop, why = true, "no egg matches here"
+							else
+								finderSay(string.format("%d egg(s) match, %d on the field", matching, total))
+							end
+						elseif finderMode == "Steal Then Hop" then
+							local finished = tonumber(saeApi.Steal and saeApi.Steal.LastFinishedAt) or 0
+							if matching == 0 and (finished ~= finished0 or stayed > 20) then
+								hop, why = true, "nothing left to steal"
+							else
+								finderSay(string.format("%d egg(s) match, waiting for the steal", matching))
+							end
+						else
+							if rare > 0 then seenRare = true end
+							if (seenRare and rare == 0) or stayed > 1800 then
+								hop, why = true, seenRare and "the rare egg is gone" or "waited long enough"
+							else
+								finderSay(seenRare and "A rare egg is here, staying" or "Waiting for a rare egg to spawn")
+							end
+						end
+						if hop then
+							finderSay("Hopping: " .. why)
+							local tries = 0
+							while finderGen == g and tries < 40 do
+								tries = tries + 1
+								local status = saeApi.ServerHop(saeApi.ServerHopMode())
+								if status == "waiting" then return end
+								if status == "empty" then saeApi.ServerHopReset() end
+								task.wait(status == "fetch" and 1 or 0.3)
+							end
+							if finderGen == g then finderSay("Could not find a server to join") end
+							return
+						end
+					end
+				end)
+			end,
+		})
+		finder:CreateDropdown({
+			Name = "Hop Mode",
+			Note = "Until An Egg Matches: hop when no egg here matches; Steal Then Hop: hop when the steal is done; After A Rare Spawns: stay until a rare egg appeared and was taken",
+			Options = hopModes,
+			Default = hopModes[2],
+			Callback = function(v) finderMode = tostring(v or hopModes[2]) end,
+		})
+		finder:CreateDropdown({
+			Name = "Hop Min Rarity",
+			Note = "An egg counts as a match from this rarity up",
+			Options = rarityOptions,
+			Default = "Any",
+			Callback = function(v) finderMinRank = tonumber(RARE_NUMBER_BY_NAME[tostring(v)]) or 0 end,
+		})
+		finder:CreateDropdown({
+			Name = "Rarity To Wait For",
+			Note = "For After A Rare Spawns: this rarity or higher",
+			Options = RARE_OPTIONS,
+			Default = RARE_OPTIONS[math.max(2, #RARE_OPTIONS - 3)] or RARE_OPTIONS[#RARE_OPTIONS] or "Any",
+			Callback = function(v) finderRareRank = tonumber(RARE_NUMBER_BY_NAME[tostring(v)]) or 0 end,
+		})
+		finder:CreateSlider({
+			Name = "First Hop Delay",
+			Note = "Wait after the script loads before the first look",
+			Min = 3,
+			Max = 10,
+			Default = 5,
+			AllowDecimals = false,
+			Increment = 1,
+			Unit = " s",
+			Callback = function(v) finderDelay = math.clamp(tonumber(v) or 5, 3, 10) end,
+		})
+	end
+
 	local ownedEggCount = CTN_JIT(function()
 		local save = tbl and tbl.Save
 		if type(save) ~= "table" or type(save.Get) ~= "function" then return nil end
@@ -21986,6 +23245,7 @@ do
 				local function HalloweenCore(env)
 					local K = { Delivered = 0, alive = true, Fleeing = false, Status = "", StatusLine = "", Eggs = {}, S = {}, env = env }
 					local S = K.S
+					K.Wars = { Cooldowns = {}, Shot = 0, At = 0 }
 					local realTask = task
 					local jit = CTN_JIT(function(base, amp)
 						amp = amp or base * 0.15
@@ -22014,6 +23274,9 @@ do
 					S.RareMin = 10000000
 					S.RoundEvery = 120
 					S.TrainStay = 90
+					S.GhostTarget = "Strongest"
+					S.WarsTarget = "Enemies And Base"
+					S.StarMode = "Hold"
 
 					local Players = game:GetService("Players")
 					local RunService = game:GetService("RunService")
@@ -22622,9 +23885,9 @@ do
 						return false
 					end)
 
-					local FILTER = { "Halloween", "Ghost", "Train", "IslandWars", "Soul", "Bloomery", "Butterflies", "Pumpkin", "ShootingStar", "Manor", "Echo" }
+					local FILTER = { "Halloween", "Ghost", "Train", "IslandWars", "Soul", "Bloomery", "Butterflies", "Pumpkin", "ShootingStar", "Manor", "Echo", "LiveEvents" }
 					K.Log = {}
-					local ser; ser = CTN_JIT(function(v, d)
+					local ser; ser = CTN_NO_VIRTUALIZE(function(v, d)
 						d = d or 0
 						local t = typeof(v)
 						if t == "string" then return string.format("%q", string.sub(v, 1, 80)) end
@@ -22734,7 +23997,40 @@ do
 						elseif name == "RE/TrainEvent/State" and type(pack[1]) == "table" then
 							local st = pack[1]
 							local shop = type(st.SoulShop) == "table" and st.SoulShop or {}
-							K.TrainState = { phase = st.Phase, returnAt = tonumber(st.ReturnAt), souls = tonumber(shop.Souls), cost = tonumber(shop.Cost), at = os.clock() }
+							K.TrainState = { phase = st.Phase, returnAt = tonumber(st.ReturnAt), souls = tonumber(shop.Souls), cost = tonumber(shop.Cost), canTrade = shop.CanTrade == true, at = os.clock() }
+						end
+						do
+							local iw = K.Wars
+							if name == "RE/IslandWars/State" and type(pack[1]) == "table" then
+								iw.Snap, iw.At = pack[1], os.clock()
+							elseif name == "RE/IslandWars/Moment" then
+								local kind, a, b = pack[1], pack[2], pack[3]
+								if kind == "Cooldown" and type(a) == "string" then iw.Cooldowns[a] = tonumber(b) or 0
+								elseif kind == "SuddenDeath" or kind == "EarlySuddenDeath" or (kind == "Warning" and tonumber(a) and tonumber(a) <= 15) then iw.Sudden = true
+								elseif kind == "CollapseWarn" and type(a) == "table" then iw.Collapse, iw.CollapseAt = a, os.clock()
+								elseif kind == "Win" or kind == "Outro" then iw.Sudden = false end
+							elseif name == "RE/LiveEvents/Began" and pack[1] == "CursedIslandWars" then
+								iw.Sudden, iw.Collapse, iw.Fetch = false, nil, true
+							elseif name == "RE/LiveEvents/Ended" and pack[1] == "CursedIslandWars" then
+								iw.Snap, iw.Sudden, iw.Collapse = nil, false, nil
+							end
+						end
+						do
+							local sp = K.StarPayload
+							if name == "RE/ShootingStar/Fall" and type(pack[1]) == "table" and pack[1].Id ~= nil then
+								if not (sp and sp.Id == pack[1].Id) then K.StarSlips = 0 end
+								K.StarPayload = pack[1]
+							elseif name == "RE/ShootingStar/Wander" and sp and sp.Id == pack[1] and type(pack[2]) == "table" then
+								sp.Leg, sp.Noticed = pack[2], pack[3] == true
+							elseif name == "RE/ShootingStar/Slipped" and sp and sp.Id == pack[1] then
+								K.StarSlips, K.StarHoldReset = (K.StarSlips or 0) + 1, true
+							elseif name == "RE/ShootingStar/Claimed" and sp and sp.Id == pack[1] then
+								K.StarCaught, K.StarPayload = (K.StarCaught or 0) + 1, nil
+							elseif name == "RE/ShootingStar/Expired" and sp and sp.Id == pack[1] then
+								K.StarPayload = nil
+							elseif name == "RE/GhostBoss/Defeated" and type(pack[1]) == "table" and env.notify then
+								pcall(env.notify, "Ghouler", "+" .. tostring(pack[1].Souls or 0) .. " Souls")
+							end
 						end
 						if string.find(name, "ShootingStar", 1, true) then
 							if string.find(name, "Expired", 1, true) or string.find(name, "Claimed", 1, true) then
@@ -22820,7 +24116,7 @@ do
 						return flyPath(pos + Vector3.new(0, 2, 0), 8, function() return K.alive end)
 					end
 
-					local gen = { kill = 0, steal = 0, pilot = 0, echo = 0, fish = 0, clicks = 0, star = 0, pumpkin = 0, round = 0, openEgg = 0, board = 0, boardP = 0, ticket = 0, full = 0, pumpkinReturn = 0 }
+					local gen = { kill = 0, steal = 0, pilot = 0, echo = 0, fish = 0, clicks = 0, star = 0, pumpkin = 0, round = 0, openEgg = 0, board = 0, boardP = 0, ticket = 0, full = 0, pumpkinReturn = 0, buy = 0, souls = 0, ghoul = 0, chase = 0, wars = 0 }
 					local actQ = {}
 					function K.inFishScene()
 						return lp:GetAttribute("InGhostFishScene") == true or shownDeep(chain(PG, "GhostDogQuestUI", "Chase"))
@@ -23235,7 +24531,7 @@ do
 							for _, holder in ipairs({ lp.Character, lp.Backpack }) do
 								if holder then
 									for _, t in ipairs(holder:GetChildren()) do
-										if t:IsA("Tool") and string.find(string.lower(t.Name), "vacuum", 1, true) then found = t return end
+										if t:IsA("Tool") and (string.find(string.lower(t.Name), "vacuum", 1, true) or t:GetAttribute("GhostVacuum") == true or t:GetAttribute("GhostBossVacuum") ~= nil) then found = t return end
 									end
 								end
 							end
@@ -23244,7 +24540,27 @@ do
 					end
 					local huntGhost = CTN_NO_VIRTUALIZE(function(tool, cancel)
 						local cam = workspace.CurrentCamera
+						local function visuals()
+							local folder, r = workspace:FindFirstChild("TrainGhostVisuals"), root()
+							if not (folder and r) then return nil end
+							local best, bestScore
+							for _, m in ipairs(folder:GetChildren()) do
+								local p = m:GetAttribute("TrainGhost") and posOf(m)
+								if p then
+									local d = (p - r.Position).Magnitude
+									local tier = string.find(m.Name, "Vengeful", 1, true) and 3 or string.find(m.Name, "Haunted", 1, true) and 2 or 1
+									local score = S.GhostTarget == "Closest" and -d or tier * 100000 - d
+									if not bestScore or score > bestScore then
+										best, bestScore = { pos = p, tier = m.Name, progress = math.clamp(tonumber(m:GetAttribute("ServerCaptureProgress")) or 0, 0, 1) }, score
+									end
+								end
+							end
+							return best
+						end
+						local function standoff(t) return (t.progress or 0) >= 0.75 and 7 or (t.progress or 0) >= 0.5 and 10 or 15 end
 						local function nearest()
+							local v = visuals()
+							if v then return v end
 							local gh, r = K.Ghosts, root()
 							if not (gh and r and os.clock() - gh.at < 3) then return nil end
 							local best, bestD
@@ -23257,16 +24573,16 @@ do
 						local target = nearest()
 						if not target then return end
 						say("Town: " .. tostring(target.tier or "ghost") .. " - closing in")
-						flyPath(target.pos + Vector3.new(0, 3, 0), 16, function() return not cancel() and K.inTown() end)
+						flyPath(target.pos + Vector3.new(0, 3, 0), standoff(target), function() return not cancel() and K.inTown() end)
 						local tEnd, activated = os.clock() + 6 + math.random() * 2, false
 						while not cancel() and K.inTown() and os.clock() < tEnd and tool.Parent == lp.Character do
 							target = nearest()
 							local r = root()
 							if not (target and r) then break end
 							local d = (target.pos - r.Position).Magnitude
-							if d > 22 then steerTo(r, target.pos + Vector3.new(0, 3, 0), 8) else r.AssemblyLinearVelocity = Vector3.zero end
+							if d > standoff(target) + 7 then steerTo(r, target.pos + Vector3.new(0, 3, 0), 8, 1 - 0.9 * (target.progress or 0)) else r.AssemblyLinearVelocity = Vector3.zero end
 							if cam then pcall(function() cam.CFrame = CFrame.lookAt(cam.CFrame.Position, target.pos) end) end
-							if not activated and d <= 24 then
+							if not activated and d <= standoff(target) + 9 then
 								activated = true
 								task.wait(0.15 + math.random() * 0.25)
 								pcall(tool.Activate, tool)
@@ -23443,11 +24759,23 @@ do
 						if on ~= true then return end
 						local g = gen.star
 						task.spawn(function()
-							local doneAt = -1
+							local doneAt, askAt = -1, 0
+							if S.StarMode ~= "Bat" then K.askStar() end
 							while K.alive and g == gen.star do
 								task.wait(0.5)
 								local pos, at = K.StarPos, K.StarAt
-								if pos and at and at ~= doneAt and os.clock() - at < 300 and not K.Fleeing then K.act(function() return not (K.alive and g == gen.star) end, CTN_NO_VIRTUALIZE(function()
+								local pl = K.StarPayload
+								if S.StarMode ~= "Bat" and not pl and os.clock() >= askAt then
+									askAt = os.clock() + 20
+									K.askStar()
+									pl = K.StarPayload
+								end
+								if S.StarMode ~= "Bat" and pl and pl.Id ~= nil and networking:FindFirstChild("RE/ShootingStar/Hold") and not K.Fleeing then
+									K.act(function() return not (K.alive and g == gen.star) end, function()
+										K.holdStar(pl, function() return K.alive and g == gen.star end)
+									end)
+									task.wait(1)
+								elseif pos and at and at ~= doneAt and os.clock() - at < 300 and not K.Fleeing then K.act(function() return not (K.alive and g == gen.star) end, CTN_NO_VIRTUALIZE(function()
 									say("Auto Star: flying to the shooting star")
 									if flyPath(pos + Vector3.new(0, 2, 0), 6, function() return K.alive and g == gen.star and K.StarPos ~= nil end) then
 										local n = firePromptsNear(pos, 20)
@@ -23742,6 +25070,508 @@ do
 							end
 							return best
 						end, "the Soul shop", false, nil, cancel)
+					end
+
+					K.Calls = {}
+					local saveData = CTN_JIT(function()
+						if not env.save then return nil end
+						local ok, d = pcall(env.save)
+						return ok and type(d) == "table" and d or nil
+					end)
+					K.saveData = saveData
+					local logCall = CTN_NO_VIRTUALIZE(function(kind, name, pack, ok, a, b)
+						local args = {}
+						for i = 1, pack.n do args[i] = ser(pack[i]) end
+						local c = K.Calls
+						c[#c + 1] = string.format("%7.1f %s %s(%s) -> %s %s %s", os.clock() % 100000, kind, name, table.concat(args, ", "), tostring(ok), ser(a), ser(b))
+						if #c > 40 then table.remove(c, 1) end
+					end)
+					local invoke = CTN_NO_VIRTUALIZE(function(name, ...)
+						local r = networking and networking:FindFirstChild(name)
+						if not (r and r:IsA("RemoteFunction")) then return false, nil, "missing " .. name end
+						local pack = table.pack(...)
+						local ok, a, b = pcall(r.InvokeServer, r, ...)
+						logCall("RF", name, pack, ok, a, b)
+						return ok, a, b
+					end)
+					local fireRemote = CTN_NO_VIRTUALIZE(function(name, ...)
+						local r = networking and networking:FindFirstChild(name)
+						if not (r and r:IsA("RemoteEvent")) then return false end
+						local pack = table.pack(...)
+						local ok = pcall(function() r:FireServer(table.unpack(pack, 1, pack.n)) end)
+						logCall("RE", name, pack, ok)
+						return ok
+					end)
+					K.invoke, K.fireRemote = invoke, fireRemote
+
+					function K.setBuy(on)
+						gen.buy += 1
+						if on ~= true then return end
+						local g = gen.buy
+						K.Bought = K.Bought or 0
+						task.spawn(function()
+							local nextAt = 0
+							while K.alive and g == gen.buy do
+								task.wait(1)
+								if os.clock() >= nextAt and not K.Fleeing then
+									nextAt = os.clock() + 5
+									local okp, price = pcall(function() return require(ReplicatedStorage.Data.HalloweenDimensionEgg).Price end)
+									price = okp and tonumber(price) or 2250
+									local data = saveData()
+									local have = tonumber(data and data.HalloweenTokens) or candy() or 0
+									if have < price then
+										say(string.format("Egg shop: %s of %s candy corn", fmt(have), fmt(price)))
+									else
+										local ok, res, info = invoke("RF/HalloweenDimension/AskBuyEgg")
+										if ok and res == true then
+											K.Bought += 1
+											say("Egg shop: bought a Halloween Dimension egg (" .. K.Bought .. ")")
+											if env.notify then pcall(env.notify, "Halloween", "Bought a Halloween Dimension egg") end
+										else
+											nextAt = os.clock() + 30
+											say("Egg shop: refused (" .. tostring(info or res or "no answer") .. ")")
+										end
+									end
+								end
+							end
+						end)
+					end
+
+					function K.tradeSouls(cancel)
+						local traded = 0
+						for _ = 1, 200 do
+							if cancel and cancel() then break end
+							local st = K.TrainState
+							if not (st and st.canTrade == true and (st.souls or 0) >= (st.cost or math.huge)) then break end
+							local ok, res, info = invoke("RF/TrainEvent/Action", "TradeSouls", st.cost)
+							if not (ok and res) then
+								say("Souls: the shop refused (" .. tostring(info or res or "no answer") .. ")")
+								break
+							end
+							traded += 1
+							local shop = type(info) == "table" and (info.SoulShop or (info.Souls ~= nil and info)) or nil
+							if type(shop) == "table" and shop.Souls ~= nil then
+								st.souls, st.cost, st.canTrade = tonumber(shop.Souls) or st.souls, tonumber(shop.Cost) or st.cost, shop.CanTrade == true
+							else
+								st.souls = (st.souls or 0) - (st.cost or 0)
+							end
+							task.wait(0.3 + math.random() * 0.2)
+						end
+						if traded > 0 then
+							K.Traded = (K.Traded or 0) + traded
+							say("Souls: traded " .. traded .. " time(s)")
+						end
+						return traded
+					end
+					function K.setSouls(on)
+						gen.souls += 1
+						if on ~= true then return end
+						local g = gen.souls
+						task.spawn(function()
+							local function cancel() return not (K.alive and g == gen.souls) end
+							local lastShop = -100
+							while not cancel() do
+								task.wait(2 + math.random())
+								local st = K.TrainState
+								if K.inTown() and not K.onTrain() and st and st.canTrade == true and (st.souls or 0) >= (st.cost or math.huge) and os.clock() - lastShop > 20 then
+									lastShop = os.clock()
+									K.act(cancel, function()
+										say("Souls: going to the Soul shop")
+										K.openSoulShop(cancel)
+										invoke("RF/TrainEvent/Action", "OpenSoulShop")
+										K.tradeSouls(cancel)
+									end, true)
+								end
+							end
+						end)
+					end
+
+					local bossState = CTN_NO_VIRTUALIZE(function()
+						local s = ReplicatedStorage:FindFirstChild("GhostBossState")
+						if not s then return nil end
+						local phase = s:GetAttribute("Phase")
+						if s:GetAttribute("BossId") ~= "" and (phase == "Alive" or phase == "Spawning") and s:GetAttribute("Realm") == "Town" then return s end
+						return nil
+					end)
+					function K.setGhouler(on)
+						gen.ghoul += 1
+						if on ~= true then return end
+						local g = gen.ghoul
+						task.spawn(function()
+							local cancel = CTN_NO_VIRTUALIZE(function() return not (K.alive and g == gen.ghoul) end)
+							local lastTip = -100
+							while not cancel() do
+								task.wait(0.5 + math.random() * 0.3)
+								local boss = bossState()
+								if K.inTown() and boss and not K.onTrain() and not K.Fleeing then
+									local tool = vacuumTool()
+									if not tool then
+										if os.clock() - lastTip > 25 then lastTip = os.clock() say("Ghouler: take the Ghost Vacuum first (Auto Quest > Phantom Board does it)") end
+									else
+										K.act(cancel, CTN_NO_VIRTUALIZE(function()
+											local h = hum()
+											if h and tool.Parent ~= lp.Character then pcall(function() h:EquipTool(tool) end) task.wait(0.3 + math.random() * 0.3) end
+											say("Ghouler: sucking the boss")
+											local tEnd, lastSuck = os.clock() + 25, 0
+											while not cancel() and K.inTown() and bossState() == boss and os.clock() < tEnd do
+												local ground, r = boss:GetAttribute("Ground"), root()
+												if typeof(ground) ~= "Vector3" or not r then break end
+												local vel = boss:GetAttribute("Velocity")
+												local movedAt = tonumber(boss:GetAttribute("MovedAt")) or workspace:GetServerTimeNow()
+												if typeof(vel) == "Vector3" then ground = ground + vel * math.clamp(workspace:GetServerTimeNow() - movedAt, 0, 0.3) end
+												local away = Vector3.new(r.Position.X - ground.X, 0, r.Position.Z - ground.Z)
+												local want = ground + (away.Magnitude > 0.5 and away.Unit or Vector3.new(1, 0, 0)) * 42 + Vector3.new(0, 3, 0)
+												steerTo(r, want, 6, 0.6)
+												r.CFrame = CFrame.lookAt(r.Position, Vector3.new(ground.X, r.Position.Y, ground.Z))
+												if os.clock() - lastSuck >= 0.25 then
+													lastSuck = os.clock()
+													local dir = ground + Vector3.new(0, 8, 0) - r.Position
+													fireRemote("RE/GhostBoss/Suction", true, dir.Magnitude > 0.1 and dir.Unit or Vector3.new(0, 0, 1))
+												end
+												RunService.Heartbeat:Wait()
+											end
+											fireRemote("RE/GhostBoss/Suction", false)
+											restoreControl()
+										end), true)
+									end
+								end
+							end
+						end)
+					end
+
+					local questMarker = CTN_NO_VIRTUALIZE(function(name)
+						local m = chain(workspace, "HalloweenDimension", "GhostDogQuest", "Markers", name)
+						return m and m:IsA("BasePart") and m or nil
+					end)
+					local flagOf = CTN_NO_VIRTUALIZE(function(module, name)
+						local ok, v = pcall(function() return require(ReplicatedStorage.Shared.Flags[module])[name]:Get() end)
+						return ok and v or nil
+					end)
+					local hasRod = CTN_NO_VIRTUALIZE(function()
+						for _, holder in ipairs({ lp.Character, lp.Backpack }) do
+							if holder then
+								for _, t in ipairs(holder:GetChildren()) do
+									if t:IsA("Tool") and t:GetAttribute("GhostDogRod") == true then return t end
+								end
+							end
+						end
+						return nil
+					end)
+					local questStage = CTN_JIT(function()
+						local d = saveData()
+						local q = d and d.GhostDogQuest
+						return type(q) == "table" and tonumber(q.Stage) or nil
+					end)
+					K.questChase = CTN_NO_VIRTUALIZE(function(seed, seconds, live)
+						local okm, data = pcall(function() return require(ReplicatedStorage.Data.GhostDogQuest) end)
+						local function frame(d)
+							local ok, cf = pcall(data.ChaseFrame, seed, d)
+							return ok and typeof(cf) == "CFrame" and cf or nil
+						end
+						if not (okm and type(data) == "table" and frame(0)) then return false end
+						K.Chasing = true
+						say("Echo: underwater chase")
+						local tilt = CFrame.Angles(-1.2566, 0, 0)
+						local ok, claimed = pcall(function()
+							local t0 = os.clock()
+							while live() and os.clock() - t0 < 8 do
+								local r, f0 = root(), frame(0)
+								if r and f0 and (r.Position - f0.Position).Magnitude < 40 then break end
+								task.wait(0.1)
+							end
+							local h = hum()
+							if h then h.PlatformStand = true end
+							local tHold = os.clock() + 4
+							while live() and os.clock() < tHold do
+								local r, f0 = root(), frame(0)
+								if r and f0 then r.CFrame = f0 * tilt end
+								RunService.Heartbeat:Wait()
+							end
+							local speed = tonumber(flagOf("GhostDogQuestFlags", "ChaseSpeed")) or 58
+							local total, tStart = seconds * speed, os.clock()
+							while live() and lp:GetAttribute("GhostDogChase") ~= nil do
+								local d = math.min((os.clock() - tStart) * speed, total)
+								local r, f = root(), frame(d)
+								if r and f then
+									r.CFrame = f * tilt
+									r.AssemblyLinearVelocity = Vector3.zero
+								end
+								if d >= total then break end
+								RunService.Heartbeat:Wait()
+							end
+							local got = false
+							for i = 1, 8 do
+								if not live() then break end
+								local okc, res = invoke("RF/GhostDogQuest/Claim")
+								if okc and res == true then got = true break end
+								if i == 4 then
+									local t1 = os.clock() + 5
+									while live() and os.clock() < t1 do
+										local r, f = root(), frame(total)
+										if r and f then r.CFrame = f * tilt end
+										RunService.Heartbeat:Wait()
+									end
+								else
+									task.wait(0.7)
+								end
+							end
+							if live() then task.wait(got and 3 or 0.5) end
+							for _ = 1, 3 do
+								if not live() then break end
+								local oks, res = invoke("RF/GhostDogQuest/Surface")
+								if oks and res == true then break end
+								task.wait(0.5)
+							end
+							local t2 = os.clock() + 6
+							while live() and os.clock() < t2 do
+								local r, spot = root(), questMarker("ReturnSpot")
+								if not spot or (r and (r.Position - spot.Position).Magnitude < 25) then break end
+								task.wait(0.2)
+							end
+							return got
+						end)
+						local h = hum()
+						if h then h.PlatformStand = false end
+						invoke("RF/GhostDogQuest/Abort")
+						K.Chasing = false
+						restoreControl()
+						if not ok then say("Echo: chase error " .. tostring(claimed)) end
+						return ok and claimed == true
+					end)
+					K.castQuest = CTN_NO_VIRTUALIZE(function(live)
+						local spot, target = questMarker("CastSpot"), questMarker("CastTarget")
+						if not (spot and target) then say("Echo: the cast markers are not loaded here") return false end
+						if not flyPath(spot.Position + Vector3.new(0, 3, 0), 4, live) then return false end
+						local rod = hasRod()
+						local h = hum()
+						if rod and h and rod.Parent ~= lp.Character then pcall(function() h:EquipTool(rod) end) task.wait(0.4) end
+						local charge = tonumber(flagOf("FishingFlags", "ChargeSeconds")) or 1.2
+						fireRemote("RE/Fishing/Hold")
+						local t0 = os.clock()
+						while live() and os.clock() - t0 < charge do RunService.Heartbeat:Wait() end
+						if not live() then fireRemote("RE/Fishing/Cancel") return false end
+						local okc, cast = invoke("RF/Fishing/Cast", charge, target.Position)
+						if not (okc and type(cast) == "table") then say("Echo: the cast was refused") return false end
+						if cast.Mode ~= "Quest" then
+							if cast.Id then fireRemote("RE/Fishing/Cancel", cast.Id) end
+							say("Echo: this cast is not the quest cast")
+							return false
+						end
+						task.wait((tonumber(cast.Wait) or 3) + 0.45)
+						if cast.Id then fireRemote("RE/Fishing/Cancel", cast.Id) end
+						local okq, seed = invoke("RF/GhostDogQuest/Cast")
+						if not (okq and type(seed) == "number") then
+							invoke("RF/GhostDogQuest/Abort")
+							say("Echo: the quest cast gave no chase")
+							return false
+						end
+						local until1 = os.clock() + 3.5
+						while live() and os.clock() < until1 do task.wait(0.1) end
+						if not live() then invoke("RF/GhostDogQuest/Abort") return false end
+						invoke("RF/GhostDogQuest/Dive")
+						return K.questChase(seed, tonumber(flagOf("GhostDogQuestFlags", "ChaseSeconds")) or 50, live)
+					end)
+					function K.setChase(on)
+						gen.chase += 1
+						if on ~= true then return end
+						local g = gen.chase
+						task.spawn(function()
+							local function live() return K.alive and g == gen.chase end
+							local lastTry = -100
+							while live() do
+								task.wait(2 + math.random())
+								if inDim() and not K.Fleeing and not K.inTown() and questStage() == 3 and hasRod() and os.clock() - lastTry > 20 then
+									lastTry = os.clock()
+									K.act(function() return not live() end, function()
+										say("Echo: stage 3, casting at the ripples")
+										K.castQuest(live)
+									end)
+								end
+							end
+						end)
+					end
+
+					local starPosition = CTN_NO_VIRTUALIZE(function(p)
+						local c = workspace:FindFirstChild("ShootingStarClient")
+						local b = c and c:FindFirstChild("Buddy")
+						local rp = b and (b:FindFirstChild("RootPart") or b.PrimaryPart)
+						if rp and rp:IsA("BasePart") then return rp.Position, nil end
+						local now, leg = workspace:GetServerTimeNow(), p.Leg
+						if type(leg) == "table" and typeof(leg.From) == "Vector3" and typeof(leg.To) == "Vector3" then
+							local t0 = tonumber(leg.StartAt) or now
+							local dur = (tonumber(leg.ArriveAt) or t0) - t0
+							local f = dur > 0 and math.clamp((now - t0) / dur, 0, 1) or 1
+							local d = leg.To - leg.From
+							return leg.From:Lerp(leg.To, f), (f < 1 and d.Magnitude > 0.5) and Vector3.new(d.X, 0, d.Z).Unit or nil
+						end
+						local L = p.Landing
+						if typeof(L) == "CFrame" then return L.Position, nil end
+						return typeof(L) == "Vector3" and L or nil, nil
+					end)
+					function K.askStar()
+						local ok, res = invoke("RF/ShootingStar/AskState")
+						if ok and type(res) == "table" and res.Id ~= nil then
+							if not (K.StarPayload and K.StarPayload.Id == res.Id) then K.StarSlips = 0 end
+							K.StarPayload = res
+						end
+					end
+					K.holdStar = CTN_NO_VIRTUALIZE(function(p, live)
+						local id = p.Id
+						local function ok() return live() and K.StarPayload == p end
+						local pos = starPosition(p)
+						if not pos then return false end
+						say("Star: flying to the shooting star")
+						if not flyPath(pos + Vector3.new(0, 3, 3), 8, ok) then return false end
+						local ping = 0.1
+						pcall(function() ping = lp:GetNetworkPing() end)
+						local t0 = os.clock()
+						while ok() and os.clock() - t0 < 0.5 + math.clamp(ping, 0, 1) * 2 do task.wait(0.05) end
+						local holdAt, caughtAt, tries = nil, nil, 0
+						while ok() do
+							if (tonumber(p.ExpiresAt) or math.huge) <= workspace:GetServerTimeNow() then break end
+							local sp, dir = starPosition(p)
+							local r = root()
+							if not (sp and r) then break end
+							if Vector3.new(sp.X - r.Position.X, 0, sp.Z - r.Position.Z).Magnitude > 60 then break end
+							steerTo(r, sp + Vector3.new(0, 3, 0) + (dir and dir * 2 or Vector3.new(0, 0, 3)), 8)
+							if K.StarHoldReset then K.StarHoldReset = false holdAt, caughtAt = nil, nil end
+							if not holdAt then
+								holdAt = os.clock()
+								fireRemote("RE/ShootingStar/Hold", id, true)
+								say("Star: holding the star" .. ((K.StarSlips or 0) > 0 and (" (slipped " .. K.StarSlips .. ")") or ""))
+							elseif not caughtAt then
+								if os.clock() - holdAt >= (tonumber(p.HoldSeconds) or 1.6) + 0.3 then
+									caughtAt, tries = os.clock(), tries + 1
+									fireRemote("RE/ShootingStar/Catch", id)
+									say("Star: catching the star (try " .. tries .. ")")
+								end
+							elseif os.clock() - caughtAt >= 2 then
+								holdAt, caughtAt = nil, nil
+								fireRemote("RE/ShootingStar/Hold", id, false)
+								if tries % 3 == 0 then K.askStar() end
+							end
+							RunService.Heartbeat:Wait()
+						end
+						if K.StarPayload == p then fireRemote("RE/ShootingStar/Hold", id, false) end
+						restoreControl()
+						return true
+					end)
+
+
+					local WARS_ACTIVE = { Prep = true, Match = true, SuddenDeath = true }
+					local WARS_FETCH = { Intro = true, Reveal = true, Prep = true, Match = true, SuddenDeath = true, Win = true, Outro = true }
+					local warsMe = CTN_JIT(function()
+						local snap = K.Wars.Snap
+						for _, e in ipairs(snap and type(snap.Entries) == "table" and snap.Entries or {}) do
+							if type(e) == "table" and e.UserId == lp.UserId then return e end
+						end
+						return nil
+					end)
+					local toolNamed = CTN_JIT(function(name)
+						for _, holder in ipairs({ lp.Character, lp.Backpack }) do
+							if holder then
+								for _, t in ipairs(holder:GetChildren()) do
+									if t:IsA("Tool") and t.Name == name then return t end
+								end
+							end
+						end
+						return nil
+					end)
+					local warsFetch = CTN_JIT(function()
+						local ok, snap = invoke("RF/IslandWars/Fetch")
+						if ok and type(snap) == "table" then K.Wars.Snap, K.Wars.At = snap, os.clock() end
+					end)
+					function K.setWars(on)
+						gen.wars += 1
+						if on ~= true then return end
+						local g = gen.wars
+						local iw = K.Wars
+						task.spawn(function()
+							local function live() return K.alive and g == gen.wars end
+							local fetchAt = 0
+							while live() do
+								task.wait(0.5 + math.random() * 0.3)
+								local snap, me = iw.Snap, warsMe()
+								if iw.Fetch or (snap and WARS_FETCH[snap.Phase] and os.clock() - fetchAt >= 5) then
+									iw.Fetch, fetchAt = false, os.clock()
+									warsFetch()
+									snap, me = iw.Snap, warsMe()
+								end
+								if not snap or os.clock() - iw.At > 30 then
+									say("Island Wars: waiting for Cursed Island Wars")
+								elseif not me then
+									say("Island Wars: watching, you are not on a team")
+								else
+									say(string.format("Island Wars: %s | Team %s | %s", tostring(snap.Phase), tostring(me.Team), tostring(me.State)))
+									if WARS_ACTIVE[snap.Phase] and me.State == "Alive" and not K.Fleeing then
+										K.act(function() return not live() end, function()
+											while live() do
+												snap, me = iw.Snap, warsMe()
+												local r = root()
+												if not (snap and me and r and WARS_ACTIVE[snap.Phase] and me.State == "Alive" and os.clock() - iw.At < 30) then break end
+												local enemy = me.Team == "Red" and "Blue" or "Red"
+												local now = workspace:GetServerTimeNow()
+												local centre = snap.Island and snap.Island:FindFirstChild("Centre")
+												local top = centre and posOf(centre:FindFirstChild("Top"))
+												local collapsing = false
+												if iw.Collapse and os.clock() - (iw.CollapseAt or 0) < 8 then
+													local rp = RaycastParams.new()
+													rp.FilterType = Enum.RaycastFilterType.Include
+													rp.FilterDescendantsInstances = iw.Collapse
+													collapsing = workspace:Raycast(r.Position, Vector3.new(0, -14, 0), rp) ~= nil
+												end
+												if top and (iw.Sudden or snap.Phase == "SuddenDeath" or collapsing) and (top - r.Position).Magnitude > 18 then
+													say("Island Wars: moving to the centre of the island")
+													local d = top - r.Position
+													r.AssemblyLinearVelocity = d.Unit * math.max(walkSpeed(), 30) + Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
+												end
+												local reach, target, targetRoot = S.WarsTarget == "Walls And Crystal" and 0 or 25, nil, nil
+												for _, e in ipairs(type(snap.Entries) == "table" and snap.Entries or {}) do
+													local er = type(e) == "table" and e.Team == enemy and e.State == "Alive" and typeof(e.Model) == "Instance" and e.Model:FindFirstChild("HumanoidRootPart")
+													local dist = er and (er.Position - r.Position).Magnitude
+													if dist and dist < reach then reach, targetRoot = dist, er end
+												end
+												if snap.Phase ~= "Prep" then
+													local bat, launcher = toolNamed("Bat"), toolNamed("PumpkinLauncher")
+													if targetRoot and reach <= 10 and bat and now >= (iw.Cooldowns.Bat or 0) then
+														say("Island Wars: hitting an enemy")
+														equip(bat)
+														r.CFrame = CFrame.lookAt(r.Position, Vector3.new(targetRoot.Position.X, r.Position.Y, targetRoot.Position.Z))
+														fireRemote("RE/IslandWars/Use", "Swing", targetRoot)
+														iw.Cooldowns.Bat = math.max(iw.Cooldowns.Bat or 0, now + 0.75)
+													elseif launcher and now >= (iw.Cooldowns.PumpkinLauncher or 0) then
+														local barrier = type(snap.Barriers) == "table" and snap.Barriers[enemy]
+														local crystal = type(snap.Crystals) == "table" and snap.Crystals[enemy]
+														local aim
+														if targetRoot then
+															aim = targetRoot.Position + targetRoot.AssemblyLinearVelocity * (reach / 110)
+														elseif barrier and (tonumber(barrier.Health) or 0) > 0 and typeof(barrier.Model) == "Instance" then
+															aim = posOf(barrier.Model:FindFirstChild("Hitbox") or barrier.Model)
+														elseif crystal and (tonumber(crystal.Health) or 0) > 0 and typeof(crystal.Model) == "Instance" then
+															aim = posOf(crystal.Model:FindFirstChild("Pivot", true) or crystal.Model)
+														end
+														if aim then
+															say(targetRoot and "Island Wars: shooting an enemy" or "Island Wars: shooting the enemy base")
+															equip(launcher)
+															r.CFrame = CFrame.lookAt(r.Position, Vector3.new(aim.X, r.Position.Y, aim.Z))
+															local handle = launcher:FindFirstChild("Handle")
+															local muzzle = handle and handle:FindFirstChild("Muzzle")
+															local from = muzzle and muzzle:IsA("Attachment") and muzzle.WorldPosition or r.Position + Vector3.new(0, 1.5, 0)
+															if (aim - from).Magnitude > 1 then
+																iw.Shot += 1
+																fireRemote("RE/IslandWars/Use", "Launch", iw.Shot, from, (aim - from).Unit)
+																iw.Cooldowns.PumpkinLauncher = math.max(iw.Cooldowns.PumpkinLauncher or 0, now + 1.25)
+															end
+														end
+													end
+												end
+												task.wait(0.1)
+											end
+										end)
+									end
+								end
+							end
+						end)
 					end
 
 					function K.setPilot(on)
@@ -24328,6 +26158,8 @@ do
 						end
 						if hits == 0 then add("FOUND nothing named artifact / _studs / echo in the loaded world") end
 						for _, t in ipairs(K.Trace) do add("TRACE " .. t) end
+						for _, t in ipairs(K.Calls or {}) do add("CALL " .. t) end
+						add(string.format("COUNTS bought=%s traded=%s starCaught=%s starSlips=%s", tostring(K.Bought or 0), tostring(K.Traded or 0), tostring(K.StarCaught or 0), tostring(K.StarSlips or 0)))
 						for i = math.max(1, #K.Log - 15), #K.Log do add("LOG " .. K.Log[i]) end
 						return table.concat(out, "\n")
 					end)
@@ -24475,7 +26307,7 @@ do
 						if not K.alive then return end
 						K.alive = false
 						pcall(function() if getgenv().YslemHubReport == hubReport then getgenv().YslemHubReport = nil end end)
-						gen.kill += 1; gen.steal += 1; gen.pilot += 1; gen.echo += 1; gen.fish += 1; gen.clicks += 1; gen.star += 1; gen.pumpkin += 1; gen.round += 1; gen.openEgg += 1; gen.board += 1; gen.ticket += 1; gen.full += 1; gen.pumpkinReturn += 1
+						gen.kill += 1; gen.steal += 1; gen.pilot += 1; gen.echo += 1; gen.fish += 1; gen.clicks += 1; gen.star += 1; gen.pumpkin += 1; gen.round += 1; gen.openEgg += 1; gen.board += 1; gen.ticket += 1; gen.full += 1; gen.pumpkinReturn += 1; gen.buy += 1; gen.souls += 1; gen.ghoul += 1; gen.chase += 1; gen.wars += 1
 						restoreHitboxes()
 						restoreControl()
 						for _, c in ipairs(listen.Conns) do pcall(c.Disconnect, c) end
@@ -24506,6 +26338,7 @@ do
 					notify = function(title, t) LinkhiveLib.Banner(title .. ": " .. t, 6) end,
 					copy = function(t) local fn = setclipboard or toclipboard if fn then fn(t) return true end return false end,
 					onCleanup = function(fn) addCleanup(fn) end,
+					save = function() return tbl.Save.Get() end,
 					data = { EggState = tbl.EggState, Assets = tbl.Assets, Mutations = tbl.Mutations, EggRecords = tbl.EggRecords },
 					walkTo = function(pos, reach, timeout, cancel) return saeApi.WalkTo(pos, reach, timeout, cancel) end,
 					hop = function(pos, reach, cancel, stepCap)
@@ -24610,6 +26443,30 @@ do
 				sec:CreateToggle({ Name = "Auto Pumpkin Boom", Default = false, NoRestore = true,
 					Note = "pumpkin boss: flies over the drops the server announces, then hands them in at the altar",
 					Callback = function(on) K.setPumpkin(on == true) end })
+				sec:CreateToggle({ Name = "Auto Buy Halloween Egg", Default = false, NoRestore = true,
+					Note = "buys a Halloween Dimension egg with your candy corn as soon as you have the price (the game's own price)",
+					Callback = function(on) K.setBuy(on == true) end })
+				sec:CreateToggle({ Name = "Auto Trade Souls", Default = false, NoRestore = true,
+					Note = "in the Phantom Express town: opens the Soul shop and trades while you have enough souls",
+					Callback = function(on) K.setSouls(on == true) end })
+				sec:CreateToggle({ Name = "Auto Vacuum Ghouler Boss", Default = false, NoRestore = true,
+					Note = "town boss: stands 42 studs from it with the Ghost Vacuum and sucks it (take the vacuum first)",
+					Callback = function(on) K.setGhouler(on == true) end })
+				sec:CreateToggle({ Name = "Echo Cast And Chase (Experimental)", Default = false, NoRestore = true,
+					Note = "last stage of Echo's quest: casts at the ripples and follows the chase path itself; off = you do it by hand",
+					Callback = function(on) K.setChase(on == true) end })
+				sec:CreateToggle({ Name = "Auto Play Cursed Island Wars", Default = false, NoRestore = true,
+					Note = "during the event: stays on your island, swings the bat at enemies in reach and fires the pumpkin launcher at them or at their base",
+					Callback = function(on) K.setWars(on == true) end })
+				sec:CreateDropdown({ Name = "Island Wars Target", Options = { "Enemies And Base", "Walls And Crystal" }, Default = S.WarsTarget,
+					Note = "Enemies And Base = players and bots first; Walls And Crystal = only the enemy barrier and crystal",
+					Callback = function(v) S.WarsTarget = tostring(v or "Enemies And Base") end })
+				sec:CreateDropdown({ Name = "Ghost Target", Options = { "Strongest", "Closest" }, Default = S.GhostTarget,
+					Note = "town ghosts: the strongest first (Vengeful, Haunted) or the closest",
+					Callback = function(v) S.GhostTarget = tostring(v or "Strongest") end })
+				sec:CreateDropdown({ Name = "Shooting Star Mode", Options = { "Hold", "Bat" }, Default = S.StarMode,
+					Note = "Hold = the game's hold and catch remotes; Bat = hits it with the bat",
+					Callback = function(v) S.StarMode = tostring(v or "Hold") end })
 				sec:CreateToggle({ Name = "Notify When Backpack Is Full", Default = false,
 					Note = "tells you once when the game's capacity label shows n/n",
 					Callback = function(on) K.setFull(on == true) end })
@@ -25232,6 +27089,11 @@ do
 		local rarityName = webhookState.carryRarityName or "Unknown"
 		webhookState.carryUid = nil
 		webhookState.carryName = nil
+
+		saeApi.StealHistory = saeApi.StealHistory or {}
+		local history = saeApi.StealHistory
+		history[#history + 1] = { Name = eggName, Rarity = rarityName, Ok = hadEgg, At = os.clock() }
+		if #history > 12 then table.remove(history, 1) end
 
 		if not saeApi.Toggle(webhookToggle, false) then return end
 
