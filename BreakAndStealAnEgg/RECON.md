@@ -97,6 +97,13 @@ produced no frames for 0.3-0.4 s right after `Carrying` in both captures.
 Fast Flags for physics/network replication read as stock values. Lumin's long jump is accepted by something these
 client-side variants don't reproduce; packet-level manipulation would fit but was out of scope (no RakNet).
 
+### Lumin's escape on a fresh account (181 speed power)
+Lumin loaded with AutoSteal off still escapes for any grab. One observed grab of a zone 4 drop (~520 studs):
+`Carrying` at 2.65 s, jump to (-16, 4, -14) at 2.95 s as `CarryCount`/`BeingChased` arrived, carry lost at 3.68 s with
+no bank, then Lumin reset the character. The client showed 0.15-0.38 s frame gaps throughout, so the "freeze" in the
+earlier captures was most likely just low FPS. Lumin's long jumps banked at 35M power and failed here at 181 power
+(zone 4 requires 750K); our own jumps at 35M power failed too, so speed power is not the whole explanation.
+
 ### Anti-cheat ban
 Right after these trials the account got "Banned for 1 day by the anti-cheat for repeated cheating". The server
 counts violations over time; rejected long jumps with a carry and frequent respawn teleports are the likely
