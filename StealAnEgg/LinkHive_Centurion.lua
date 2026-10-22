@@ -563,7 +563,7 @@ do
 			if type(inst.Image) == "string" and inst.Image:find(AIRFLOW_ICON_ID, 1, true) then return end
 			if inst:GetAttribute("AirflowNoTheme") then return end
 		else
-			if inst.Text == "" and inst.PlaceholderText == "" then
+			if inst.Text == "" and not (inst:IsA("TextBox") and inst.PlaceholderText ~= "") then
 				local waiting
 				waiting = inst:GetPropertyChangedSignal("Text"):Connect(function()
 					if inst.Text ~= "" then
