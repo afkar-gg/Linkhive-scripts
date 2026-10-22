@@ -539,11 +539,18 @@ local function glideTo(dest, speedFn)
 	return false
 end
 
+-- Lumin waits 6 s after a teleport before grabbing ("lowering the hold below
+-- 6 s can get you kicked or banned"); the jump home is only accepted after
+-- the character has stayed put that long. Our grabs 0.3-3 s after arriving all
+-- lost the carry.
+local lastTeleportAt = 0
+
 --!mv:omit
 local function teleportTo(dest)
 	local c = character()
 	local rp = c and c:FindFirstChild("HumanoidRootPart")
 	if not rp then return false end
+	if (dest - rp.Position).Magnitude > 20 then lastTeleportAt = now() end
 	return pcall(function()
 		c:PivotTo(CFrame.new(dest) * rp.CFrame.Rotation)
 		rp.AssemblyLinearVelocity = Vector3.zero
@@ -573,6 +580,7 @@ local function respawnTo(dest)
 		end)
 		RunService.Heartbeat:Wait()
 	end
+	lastTeleportAt = now()
 	spawned:WaitForChild("Humanoid", 3)
 	return true
 end
@@ -893,6 +901,12 @@ local function grabPickup(model)
 	local before = tonumber(attr("CarryCount")) or 0
 	moveTo(pivot.Position + Vector3.new(0, 2.5, 0))
 	task.wait(0.2)
+	local hold = math.clamp(tonumber(store["Slider>Farm>Drops>Hold after teleport"]) or 6, 0, 15)
+	while now() - lastTeleportAt < hold do
+		if not pickupLive(model) then return false end
+		setStatus(("waiting %.1fs before grabbing %s"):format(hold - (now() - lastTeleportAt), name))
+		task.wait(0.1)
+	end
 	for _ = 1, 5 do
 		if not pickupLive(model) then break end
 		local prompt = promptFor(model)
@@ -932,13 +946,10 @@ local function bankCarry()
 		RunService.Heartbeat:Wait()
 	end
 	if not carrying() then return false end
-	-- Live: jumps of ~130-160 studs banked 3 of 4; from 414 studs up every
-	-- client-side variant was lost (commit-timed, held prompt, guard far away,
-	-- frozen client). See RECON.md for what Lumin does instead.
-	local mode = store["Dropdown>Farm>Drops>Escape mode"] or "Auto"
-	local rp = rootPart()
-	local far = rp and (point - rp.Position).Magnitude > 200
-	if mode == "Glide" or (mode == "Auto" and far) then
+	-- The jump is accepted once the grab came after Hold after teleport
+	-- (grabPickup enforces it); without the hold every jump from 414 studs up
+	-- was lost.
+	if store["Dropdown>Farm>Drops>Escape mode"] == "Glide" then
 		glideTo(point)
 	else
 		teleportTo(point)
@@ -1672,7 +1683,8 @@ tabBuilders.Farm = function(tab)
 
 	tSection(tab, "Drops")
 	addToggle(tab, "Drops", "Steal dropped animals", "Grab animals lying on the field before breaking anything new", true)
-	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Auto jumps when the safe spot is within 200 studs (banked ~3 in 4 live) and glides otherwise. Long jumps were always lost", { "Auto", "Teleport", "Glide" }, "Auto")
+	addSlider(tab, "Drops", "Hold after teleport", "Seconds to stay put after a teleport or respawn before grabbing. Under ~6 s the jump home gets rejected, and repeated rejections get the account banned", 0, 15, 0.5, 6, " s")
+	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Teleport jumps to the nearest safe spot as soon as the carry is confirmed, which works after the hold above. Glide walks it home at Carry speed", { "Teleport", "Glide" }, "Teleport")
 	addToggle(tab, "Drops", "Only zones I can outrun","Skip eggs and drops in zones whose required speed power you don't have yet. Their guards catch every carry", true)
 	addToggle(tab, "Drops", "Only drops near me", "Ignore drops further away than the chain radius", false)
 	addToggle(tab, "Drops", "Fill satchel before banking", "With a bigger satchel, pick up nearby drops before heading home", true)

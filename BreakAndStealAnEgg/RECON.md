@@ -104,6 +104,14 @@ no bank, then Lumin reset the character. The client showed 0.15-0.38 s frame gap
 earlier captures was most likely just low FPS. Lumin's long jumps banked at 35M power and failed here at 181 power
 (zone 4 requires 750K); our own jumps at 35M power failed too, so speed power is not the whole explanation.
 
+### The real trick: hold after teleport
+Lumin's Instant Steal has a "Hold after teleport" slider (default 6 s): "Seconds to wait after a teleport before grabbing
+the pet. Lower is faster but riskier. Warning: lowering the hold below 6 s can get you kicked or banned by the
+anti-cheat." It also only breaks and steals in zones the account can handle, and places / equips best afterwards.
+On the fresh account: grab 0.9 s after a respawn teleport, Lumin's jump home lost the carry; grab 15.8 s after
+arriving (zone 2 egg, ~280 studs), the same jump banked 0.36 s later. Every failed escape in our trials grabbed within
+~0.3-3 s of arriving. The hub now waits `Hold after teleport` (default 6 s) before grabbing and teleports home.
+
 ### Anti-cheat ban
 Right after these trials the account got "Banned for 1 day by the anti-cheat for repeated cheating". The server
 counts violations over time; rejected long jumps with a carry and frequent respawn teleports are the likely
