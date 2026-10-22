@@ -68,6 +68,19 @@ Our code with Lumin's listener disabled, from zone 4: Lumin's exact spot banked 
 (465), `SpawnPoint + (0,3,0)` (494, 531) and the plot hitbox centre (547) failed. Small sample, and the session was
 kicked by the anti-cheat right after (many respawn teleports within a few minutes).
 
+Slow retest on a fresh server without Lumin (one trial per ~70 s, zone 4, pickaxe tier 12):
+
+| Target | Trials | Banked |
+|---|---|---|
+| Lumin's spot (`SpawnPoint + (-2, 3, -13.5)`), 474-488 studs | 4 | 1, after 3.2 s |
+| Safe-zone edge, 424 studs | 1 | 0 |
+
+The spot is not what makes Lumin work. Every miss lost the carry 2.6-3.3 s after the jump; the one hit banked 3.2 s
+after it, about 150 st/s over 485 studs (~2x the 72 walk speed). That fits a server copy of the position that walks
+toward the client at a capped speed: it banks if that copy reaches the safe zone before the guard reaches it.
+Lumin's carries banked 0.4-0.5 s after the jump, so its jump is accepted outright by something not yet identified.
+No hidden client anti-cheat scripts were running (25 normal scripts, no actors).
+
 ## Open issue (likely explained)
 The disappearing `PlayerScripts` seen earlier lines up with anti-cheat kicks: on the last occurrence the user saw a
 kick screen. A kicked client keeps the window but tears down its scripts, so egg hits and grabs get no reply.
