@@ -316,6 +316,7 @@ do
 	G.trails = sharedModule("TrailsConfig")
 	G.satchel = sharedModule("SatchelConfig")
 	G.speed = sharedModule("SpeedConfig")
+	G.safeZones = sharedModule("SafeZoneQuery")
 end
 
 function G.remote(name)
@@ -457,6 +458,17 @@ local function passes(set, value)
 	return set == nil or set[value] == true
 end
 
+-- A carry can't move faster than ~2x walk speed, and guards in a zone whose
+-- RequiredPower you lack chase at up to 4x their base speed, so every carry from
+-- there gets caught. Live: all drops from zones 6-9 were caught at 196K power.
+local function outrunnable(zone)
+	if store["Toggle>Farm>Drops>Only zones I can outrun"] == false then return true end
+	local index = tonumber(zone) or tonumber(tostring(zone or ""):match("%d+"))
+	local info = index and ZONES[index]
+	if not info or not tonumber(info.RequiredPower) then return true end
+	return (tonumber(attr("SpeedPower")) or 0) >= info.RequiredPower
+end
+
 local Stats = {
 	eggs = 0,
 	grabs = 0,
@@ -480,14 +492,13 @@ end
 
 local sendWebhook
 
--- The server validates movement against your own walk speed (which SpeedPower
--- raises). Measured live at 43 walk speed: 80 st/s passed, 150 st/s got pulled
--- back part way, 300 st/s and any instant jump over ~60 studs were reverted,
--- and a carry moved that fast is dropped. Gliding at ~1.7x stays inside it.
+-- Measured live: a carried animal is dropped when it moves much faster than your
+-- walk speed (1.6x banked every time, 2.6x and 4x lost it, a teleport lost it),
+-- so carries glide. Empty-handed moves are free: a fresh character can be put
+-- anywhere the moment it spawns, and the server keeps it there.
 local naturalSpeed = 18
 
-local function travelSpeed()
-	local mult = math.clamp(tonumber(store["Slider>Player>Movement>Travel speed"]) or 1.7, 1, 2.5)
+local function walkSpeed()
 	local base = naturalSpeed
 	if G.speed and type(G.speed.SpeedPowerToWalkSpeed) == "function" then
 		local ok, speed = pcall(G.speed.SpeedPowerToWalkSpeed, tonumber(attr("SpeedPower")))
@@ -499,20 +510,25 @@ local function travelSpeed()
 			end
 		end
 	end
-	return math.max(base, 16) * mult
+	return math.max(base, 16)
+end
+
+local function carrySpeed()
+	return walkSpeed() * math.clamp(tonumber(store["Slider>Player>Movement>Carry speed"]) or 1.6, 1, 2.5)
 end
 
 --!mv:omit
-local function glideTo(dest)
+local function glideTo(dest, speedFn)
 	local c = character()
 	local rp = c and c:FindFirstChild("HumanoidRootPart")
 	if not rp then return false end
-	local deadline = now() + (dest - rp.Position).Magnitude / travelSpeed() * 2.5 + 5
+	speedFn = speedFn or carrySpeed
+	local deadline = now() + (dest - rp.Position).Magnitude / speedFn() * 2.5 + 5
 	while c.Parent and now() < deadline do
 		local delta = dest - rp.Position
 		if delta.Magnitude <= 1.5 then return true end
 		local dt = RunService.Heartbeat:Wait()
-		local speed = travelSpeed()
+		local speed = speedFn()
 		local step = math.min(delta.Magnitude, speed * dt)
 		local ok = pcall(function()
 			c:PivotTo(CFrame.new(rp.Position + delta.Unit * step) * rp.CFrame.Rotation)
@@ -523,33 +539,58 @@ local function glideTo(dest)
 	return false
 end
 
--- Opt-in: fast, but the server pulls you back and refuses hits for a while after.
 --!mv:omit
-local function hopTo(dest)
+local function teleportTo(dest)
 	local c = character()
 	local rp = c and c:FindFirstChild("HumanoidRootPart")
 	if not rp then return false end
-	local step = math.clamp(tonumber(store["Slider>Player>Movement>Hop distance"]) or 55, 10, 600)
-	local gap = math.clamp(tonumber(store["Slider>Player>Movement>Hop delay"]) or 0.2, 0, 1)
-	while c.Parent do
-		local delta = dest - rp.Position
-		local last = delta.Magnitude <= step
-		local point = last and dest or rp.Position + delta.Unit * step
-		local ok = pcall(function()
-			c:PivotTo(CFrame.new(point) * rp.CFrame.Rotation)
+	return pcall(function()
+		c:PivotTo(CFrame.new(dest) * rp.CFrame.Rotation)
+		rp.AssemblyLinearVelocity = Vector3.zero
+	end)
+end
+
+-- Reset, then hold the new character on the target for its first frames so the
+-- server's spawn placement never wins. Costs about two seconds at any distance.
+--!mv:omit
+local function respawnTo(dest)
+	local h = humanoid()
+	if not h or carrying() then return false end
+	local spawned
+	local conn = LocalPlayer.CharacterAdded:Connect(function(char) spawned = char end)
+	h.Health = 0
+	local t0 = now()
+	while not spawned and now() - t0 < 8 do task.wait(0.05) end
+	conn:Disconnect()
+	if not spawned then return false end
+	local rp = spawned:WaitForChild("HumanoidRootPart", 5)
+	if not rp then return false end
+	local held = now()
+	while now() - held < 0.4 and spawned.Parent do
+		pcall(function()
+			spawned:PivotTo(CFrame.new(dest))
 			rp.AssemblyLinearVelocity = Vector3.zero
 		end)
-		if not ok then return false end
-		if last then return true end
-		task.wait(gap)
+		RunService.Heartbeat:Wait()
 	end
-	return false
+	spawned:WaitForChild("Humanoid", 3)
+	return true
 end
+
+local DIRECT_JUMP = 60
 
 --!mv:omit
 local function moveTo(dest)
-	if store["Dropdown>Player>Movement>Travel mode"] == "Hop" and not carrying() then return hopTo(dest) end
-	return glideTo(dest)
+	local rp = rootPart()
+	if not rp then return false end
+	if carrying() then return glideTo(dest) end
+	local distance = (dest - rp.Position).Magnitude
+	if distance <= DIRECT_JUMP then return teleportTo(dest) end
+	local mode = store["Dropdown>Player>Movement>Travel mode"] or "Respawn teleport"
+	if mode == "Teleport" then return teleportTo(dest) end
+	if mode == "Glide" then return glideTo(dest, function() return walkSpeed() * 1.6 end) end
+	if distance < walkSpeed() * 2.5 then return glideTo(dest, function() return walkSpeed() * 1.6 end) end
+	return respawnTo(dest)
 end
 
 --!mv:omit
@@ -633,6 +674,55 @@ local function pickaxeDamage()
 	return math.max(damage, 1)
 end
 
+--!mv:omit
+local function bankPoint()
+	local plot = ownPlot()
+	local hitbox = plot and plot:FindFirstChild("Hitbox")
+	if not hitbox then return nil end
+	local floor = groundBelow(hitbox.Position, { character(), plot:FindFirstChild("PlacedAnimals") })
+	return (floor or hitbox.Position - Vector3.new(0, hitbox.Size.Y / 2, 0)) + Vector3.new(0, 3, 0)
+end
+
+-- Any SafeZone part banks as well as your own plot (SafeZoneQuery.IsBankable),
+-- and the spawn SafeZone reaches out to x = -80, so the walk home stops at its edge.
+local function closestInside(part, from, margin)
+	local rel = part.CFrame:PointToObjectSpace(from)
+	local half = part.Size / 2
+	local x = math.clamp(rel.X, -half.X + margin, half.X - margin)
+	local z = math.clamp(rel.Z, -half.Z + margin, half.Z - margin)
+	return part.CFrame:PointToWorldSpace(Vector3.new(x, 0, z))
+end
+
+--!mv:omit
+local function homeFrom(position)
+	local parts = {}
+	local plot = ownPlot()
+	if plot and plot:FindFirstChild("Hitbox") then table.insert(parts, plot.Hitbox) end
+	if G.safeZones and type(G.safeZones.GetSafeParts) == "function" then
+		local ok, list = pcall(G.safeZones.GetSafeParts)
+		for _, part in ipairs(ok and list or {}) do
+			if part:IsA("BasePart") then table.insert(parts, part) end
+		end
+	end
+	local best, bestDistance
+	for _, part in ipairs(parts) do
+		local point = closestInside(part, position, 8)
+		local distance = (Vector3.new(point.X, 0, point.Z) - Vector3.new(position.X, 0, position.Z)).Magnitude
+		if not bestDistance or distance < bestDistance then best, bestDistance = point, distance end
+	end
+	return best, bestDistance or 0
+end
+
+--!mv:omit
+local function nearestBank()
+	local rp = rootPart()
+	if not rp then return bankPoint() end
+	local best = homeFrom(rp.Position)
+	if not best then return bankPoint() end
+	local floor = groundBelow(Vector3.new(best.X, rp.Position.Y, best.Z), { character() })
+	return (floor or Vector3.new(best.X, rp.Position.Y, best.Z)) + Vector3.new(0, 3, 0)
+end
+
 local eggBlacklist = {}
 
 local function eggLive(egg)
@@ -657,7 +747,7 @@ local function pickEgg()
 			local zone = tonumber(egg:GetAttribute("ZoneIndex")) or 0
 			local hits = math.ceil((tonumber(egg:GetAttribute("Health")) or 0) / damage)
 			local kg = tonumber(egg:GetAttribute("WeightKg")) or 0
-			if hits <= maxHits and kg >= minKg and passes(zones, ZONE_LABELS[zone]) and passes(types, egg:GetAttribute("EggType")) then
+			if hits <= maxHits and kg >= minKg and outrunnable(zone) and passes(zones, ZONE_LABELS[zone]) and passes(types, egg:GetAttribute("EggType")) then
 				local score
 				if mode == "Fewest hits" then
 					score = -hits
@@ -666,7 +756,7 @@ local function pickEgg()
 				elseif mode == "Nearest" then
 					score = -(egg.Position - here).Magnitude
 				else
-					score = zone * 1e6 - hits * 1e3 + kg
+					score = zone * 1e6 - hits * 1e3 + kg - select(2, homeFrom(egg.Position)) * 10
 				end
 				if score > bestScore then best, bestScore = egg, score end
 			end
@@ -748,6 +838,7 @@ local function pickupPasses(model)
 	local names = selection("Dropdown>Farm>Drops>Rarities")
 	local rarity = model:GetAttribute("Rarity")
 	return rarityRank(rarity) >= minRank and passes(names, rarity) and (tonumber(model:GetAttribute("WeightKg")) or 0) >= minKg
+		and outrunnable(model:GetAttribute("ZoneId"))
 end
 
 --!mv:omit
@@ -759,7 +850,8 @@ local function bestPickup(near, radius, ignoreFilters)
 			if ok then
 				local distance = near and (pivot.Position - near).Magnitude or 0
 				if not radius or distance <= radius then
-					local score = rarityRank(model:GetAttribute("Rarity")) * 1e7 + (tonumber(model:GetAttribute("WeightKg")) or 0) - distance
+					-- Shorter jumps home bank more often, so distance from home outweighs weight.
+					local score = rarityRank(model:GetAttribute("Rarity")) * 1e7 + (tonumber(model:GetAttribute("WeightKg")) or 0) - select(2, homeFrom(pivot.Position)) * 20
 					if score > bestScore then best, bestScore = model, score end
 				end
 			end
@@ -826,24 +918,26 @@ local function grabPickup(model)
 	return false
 end
 
---!mv:omit
-local function bankPoint()
-	local plot = ownPlot()
-	local hitbox = plot and plot:FindFirstChild("Hitbox")
-	if not hitbox then return nil end
-	local floor = groundBelow(hitbox.Position, { character(), plot:FindFirstChild("PlacedAnimals") })
-	return (floor or hitbox.Position - Vector3.new(0, hitbox.Size.Y / 2, 0)) + Vector3.new(0, 3, 0)
-end
 
 local bankedSignal = 0
 
 --!mv:omit
 local function bankCarry()
-	local point = bankPoint()
+	local point = nearestBank()
 	if not point then return false end
 	setStatus("carrying " .. tostring(attr("Carrying")) .. " home")
 	local before = bankedSignal
-	glideTo(point)
+	-- Live: a straight jump to the safe-zone edge banked 3 of 4 times at
+	-- ~130-160 studs and 0 of 5 at ~430, chained or not; a glide from 430
+	-- banked 1 of 2. Retrying a failed jump never helps.
+	local mode = store["Dropdown>Farm>Drops>Escape mode"] or "Auto"
+	local rp = rootPart()
+	local far = rp and (point - rp.Position).Magnitude > 200
+	if mode == "Glide" or (mode == "Auto" and far) then
+		glideTo(point)
+	else
+		teleportTo(point)
+	end
 	local t0 = now()
 	while carrying() and now() - t0 < 6 do task.wait(0.1) end
 	return bankedSignal > before
@@ -1558,6 +1652,8 @@ tabBuilders.Farm = function(tab)
 
 	tSection(tab, "Drops")
 	addToggle(tab, "Drops", "Steal dropped animals", "Grab animals lying on the field before breaking anything new", true)
+	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Auto jumps when the safe spot is within 200 studs (banked ~3 in 4 live) and glides otherwise. Long jumps were always lost", { "Auto", "Teleport", "Glide" }, "Auto")
+	addToggle(tab, "Drops", "Only zones I can outrun","Skip eggs and drops in zones whose required speed power you don't have yet. Their guards catch every carry", true)
 	addToggle(tab, "Drops", "Only drops near me", "Ignore drops further away than the chain radius", false)
 	addToggle(tab, "Drops", "Fill satchel before banking", "With a bigger satchel, pick up nearby drops before heading home", true)
 	addSlider(tab, "Drops", "Chain radius", "How far to look for another drop while carrying", 10, 400, 5, 60, " st")
@@ -1641,10 +1737,8 @@ end
 tabBuilders.Player = function(tab)
 	ensurePlayerLoop()
 	tSection(tab, "Movement")
-	addDropdown(tab, "Movement", "Travel mode", "Glide stays inside the server's speed check. Hop is faster but gets pulled back and has hits refused for a while", { "Glide", "Hop" }, "Glide")
-	addSlider(tab, "Movement", "Travel speed", "Glide speed, times your walk speed. Your walk speed grows with speed power. Above ~2x the server pulls you back and drops carries", 1, 2.5, 0.1, 1.7, "x")
-	addSlider(tab, "Movement", "Hop distance", "Studs per hop. Jumps over ~60 studs get reverted", 10, 600, 5, 55, " st")
-	addSlider(tab, "Movement", "Hop delay", "Pause between hops", 0, 1, 0.05, 0.2, " s")
+	addDropdown(tab, "Movement", "Travel mode", "Empty-handed trips. Respawn teleport resets and drops the new character on the target, about 2s anywhere on the map. Carries always glide", { "Respawn teleport", "Teleport", "Glide" }, "Respawn teleport")
+	addSlider(tab, "Movement", "Carry speed", "Speed home with an animal, times your walk speed (speed power raises it). From ~2x the server drops the animal", 1, 2.5, 0.1, 1.6, "x")
 	addToggle(tab, "Movement", "Custom walk speed", "Override the game walk speed. The server checks movement against your real speed, so keep it modest", false)
 	addSlider(tab, "Movement", "Walk speed", "Game base is 18", 16, 300, 1, 60, "")
 	addToggle(tab, "Movement", "Custom jump power", "Override jump power", false)
@@ -1782,7 +1876,7 @@ end
 
 tabBuilders.Updates = function(tab)
 	tSection(tab, "What's new")
-	tParagraph(tab, { Name = HUB_VERSION, Title = HUB_VERSION, Content = "First release for " .. GAME_NAME .. ".\n- Auto break & steal: break eggs, grab the hatch and any dropped animal, bank it at home\n- Zone, egg type, hits, weight and rarity filters\n- Glide travel that stays inside the server's speed check (hop mode optional)\n- Auto place, sell, equip best and plot upgrades\n- Treadmill training, treadmill / pickaxe / trail upgrades, free rewards\n- Drop ESP, movement tweaks, AFK protection\n- Webhook, shareable config" })
+	tParagraph(tab, { Name = HUB_VERSION, Title = HUB_VERSION, Content = "First release for " .. GAME_NAME .. ".\n- Auto break & steal: break eggs, grab the hatch and any dropped animal, bank it at home\n- Zone, egg type, hits, weight and rarity filters\n- Respawn teleport to any egg or drop in about 2s, carries glide to the nearest safe spot\n- Auto place, sell, equip best and plot upgrades\n- Treadmill training, treadmill / pickaxe / trail upgrades, free rewards\n- Drop ESP, movement tweaks, AFK protection\n- Webhook, shareable config" })
 end
 
 local TAB_ORDER = { "Home", "Farm", "Plot", "Progress", "Teleport", "Player", "Webhook", "Config", "Developer", "Updates" }

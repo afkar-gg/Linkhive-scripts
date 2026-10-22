@@ -34,6 +34,22 @@ Satchel: `SatchelCapacity` / `SatchelTier` player attrs (how to buy tiers is *un
 - `DropCarriedRemote:FireServer()`
 - `AntiAfkRejoinRemote:FireServer()` is sent by the game's own AntiAfkController after 18 min without input and moves you to another server.
 
+## Travel methods tested (2026-10-23)
+| Method | Result |
+|---|---|
+| Respawn teleport: `Humanoid.Health = 0`, then pivot the new character to the target during its first 0.4 s | Server keeps it there and accepts hits. Reliable, ~2 s at any distance. Dying drops a carry, so outbound only. |
+| Plain teleport, empty-handed | Accepted on a fresh server (300 studs); after many violations the server starts pulling you back. |
+| Carry, teleport to the safe-zone edge | ~130-160 studs: banked 3/4 (and 2/4 earlier). ~430 studs: 0/2. |
+| Carry, chained 120-stud jumps / glide to 150 then jump | 0/3 each from zone 4. |
+| Carry, glide (velocity zeroed) | Zone 2: mixed at every speed. Zone 4: 2x walk 1/2, 3x 0/1. A guard close at grab time made it fail more often. |
+| Carry, hover 60 studs up | Caught after 1.5 s, guard catch distance is flat (XZ). |
+| Anchored root / PlatformStand / Physics state during a jump | No change. |
+| Guards | One server-owned guard per zone (`Build.ZoneBuilds.ZoneN.<Guard>`), not network owned by the client. Bat only targets players. |
+| Speed | Walk speed comes from `SpeedConfig.SpeedPowerToWalkSpeed` (72 at 14M power); x1.25 WalkSpeed potion is Robux or Candy Corn only. |
+
+A failed escape always shows the same signature: the carry is lost ~2.3 s after the grab, the time a guard needs to
+reach a player standing still, so on a miss the server never accepted the move.
+
 ## Server movement check
 At 43 walk speed (from `SpeedConfig.SpeedPowerToWalkSpeed(SpeedPower)`): continuous movement at 80 st/s passed,
 150 st/s was pulled back part way, 300 st/s reverted; instant jumps of 60 studs passed, 120 reverted.
