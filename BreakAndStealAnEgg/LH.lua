@@ -927,9 +927,14 @@ local function bankCarry()
 	if not point then return false end
 	setStatus("carrying " .. tostring(attr("Carrying")) .. " home")
 	local before = bankedSignal
-	-- Live: a straight jump to the safe-zone edge banked 3 of 4 times at
-	-- ~130-160 studs and 0 of 5 at ~430, chained or not; a glide from 430
-	-- banked 1 of 2. Retrying a failed jump never helps.
+	local t0 = now()
+	while carrying() and attr("CarryCount") == nil and attr("BeingChased") == nil and now() - t0 < 1.5 do
+		RunService.Heartbeat:Wait()
+	end
+	if not carrying() then return false end
+	-- Live: jumps of ~130-160 studs banked 3 of 4; from 414 studs up every
+	-- client-side variant was lost (commit-timed, held prompt, guard far away,
+	-- frozen client). See RECON.md for what Lumin does instead.
 	local mode = store["Dropdown>Farm>Drops>Escape mode"] or "Auto"
 	local rp = rootPart()
 	local far = rp and (point - rp.Position).Magnitude > 200
@@ -1041,6 +1046,24 @@ local farmOn = false
 local lastWork = 0
 
 --!mv:omit
+local function bankAndStore()
+	bankCarry()
+	lastWork = now()
+	if store["Toggle>Plot>Placement>Auto place animals"] ~= false then placeAll() end
+	if store["Toggle>Plot>Sell>Auto sell animals"] then sellAnimals() end
+end
+
+-- Escape in the same breath as the grab once the satchel is full; the next
+-- cycle would cost up to a frame budget plus the 0.2 s worker tick.
+--!mv:omit
+local function grabAndMaybeBank(model)
+	if not grabPickup(model) then return false end
+	lastWork = now()
+	if (tonumber(attr("CarryCount")) or 0) >= (tonumber(attr("SatchelCapacity")) or 1) then bankAndStore() end
+	return true
+end
+
+--!mv:omit
 local function farmCycle()
 	if not alive() then return end
 	if attr("Jailed") or attr("CarryingJail") then
@@ -1057,10 +1080,7 @@ local function farmCycle()
 			local more = rp and bestPickup(rp.Position, tonumber(store["Slider>Farm>Drops>Chain radius"]) or 60)
 			if more and grabPickup(more) then return end
 		end
-		bankCarry()
-		lastWork = now()
-		if store["Toggle>Plot>Placement>Auto place animals"] ~= false then placeAll() end
-		if store["Toggle>Plot>Sell>Auto sell animals"] then sellAnimals() end
+		bankAndStore()
 		return
 	end
 
@@ -1070,7 +1090,7 @@ local function farmCycle()
 		local drop = bestPickup(rp and rp.Position, radius)
 		if drop then
 			leaveTreadmill()
-			if grabPickup(drop) then lastWork = now() end
+			grabAndMaybeBank(drop)
 			return
 		end
 	end
@@ -1106,7 +1126,7 @@ local function farmCycle()
 				local ok, pivot = pcall(model.GetPivot, model)
 				if ok and (pivot.Position - eggPosition).Magnitude < 40 then
 					if store["Toggle>Farm>Drops>Skip filtered hatches"] and not pickupPasses(model) then return end
-					grabPickup(model)
+					grabAndMaybeBank(model)
 					return
 				end
 			end

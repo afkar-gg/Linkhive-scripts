@@ -81,6 +81,29 @@ toward the client at a capped speed: it banks if that copy reaches the safe zone
 Lumin's carries banked 0.4-0.5 s after the jump, so its jump is accepted outright by something not yet identified.
 No hidden client anti-cheat scripts were running (25 normal scripts, no actors).
 
+### Frame captures of Lumin (no hooks, 2026-10-23)
+Two grabs: Lumin grabs from where it stands, then one teleport of 740-890 studs to the plot entrance (-16, 4, -38 on
+Base_1), banked 0.9-1.3 s after `Carrying`. No anchoring, humanoid state, ownership or velocity change. The client
+produced no frames for 0.3-0.4 s right after `Carrying` in both captures.
+
+### Trials replicating it (zone 4, Lumin not loaded) - all lost
+| Variant | Distance |
+|---|---|
+| Teleport on `CarryCount`/`BeingChased` (on our grabs all three attributes arrive in the same frame) | 414, 424 |
+| Guard 101 studs away at grab | 595 |
+| Real prompt hold (`InputHoldBegin`, HoldBegan -> Triggered after 0.33 s) | 1564 |
+| Teleport then 0.35 s Lua stall / 0.35 s stall then teleport | 434, 437 |
+
+Fast Flags for physics/network replication read as stock values. Lumin's long jump is accepted by something these
+client-side variants don't reproduce; packet-level manipulation would fit but was out of scope (no RakNet).
+
+### Anti-cheat ban
+Right after these trials the account got "Banned for 1 day by the anti-cheat for repeated cheating". The server
+counts violations over time; rejected long jumps with a carry and frequent respawn teleports are the likely
+contributors. Any hub mode that teleports carries far, or respawns every trip, should be treated as ban-risky.
+Lumin's own `AntiTamper` also kicks the client when another script calls `getnamecallmethod` ("AntiTamper:
+getnamecallmethod was called"), so never hook namecall while Lumin is loaded.
+
 ## Open issue (likely explained)
 The disappearing `PlayerScripts` seen earlier lines up with anti-cheat kicks: on the last occurrence the user saw a
 kick screen. A kicked client keeps the window but tears down its scripts, so egg hits and grabs get no reply.
