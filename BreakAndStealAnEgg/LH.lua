@@ -843,6 +843,7 @@ end
 
 -- Same price the game's backpack sell screen uses (BackpackSellConfig.PetValue).
 local incomeCache = setmetatable({}, { __mode = "k" })
+local dropTried = setmetatable({}, { __mode = "k" })
 local function pickupIncome(model)
 	local cached = incomeCache[model]
 	if cached then return cached end
@@ -877,7 +878,7 @@ local function bestPickup(near, radius, ignoreFilters)
 	for _, model in ipairs(CollectionService:GetTagged("AnimalPickup")) do
 		local despawnAt = model:GetAttribute("DespawnAtServerTime")
 		local inTime = typeof(despawnAt) ~= "number" or despawnAt - serverNow > needs
-		if model:IsA("Model") and inTime and pickupLive(model) and (ignoreFilters or pickupPasses(model)) then
+		if model:IsA("Model") and not dropTried[model] and inTime and pickupLive(model) and (ignoreFilters or pickupPasses(model)) then
 			local ok, pivot = pcall(model.GetPivot, model)
 			if ok then
 				local distance = near and (pivot.Position - near).Magnitude or 0
@@ -964,6 +965,19 @@ local function grabPickup(model)
 end
 
 
+-- Where Lumin lands: in the open gap beside your spawn pad, 14 studs off it.
+-- Live: hold + this spot banked 2/2 from 249 studs; hold + the safe-zone edge
+-- was pulled back 3/3.
+-- shortcut: the z direction (toward -27) only reproduces the two spots Lumin
+-- was seen using on Base_1 and Base_2; check other plots if escapes start failing.
+local function spawnSidePoint()
+	local plot = ownPlot()
+	local spawnPart = plot and plot:FindFirstChild("SpawnPoint")
+	if not spawnPart then return nil end
+	local p = spawnPart.Position
+	return p + Vector3.new(-2, 3, p.Z > -27 and -13.5 or 15.5)
+end
+
 local bankedSignal = 0
 
 --!mv:omit
@@ -977,15 +991,16 @@ local function bankCarry()
 		RunService.Heartbeat:Wait()
 	end
 	if not carrying() then return false end
-	-- The jump is accepted once the grab came after Hold after teleport
-	-- (grabPickup enforces it); without the hold every jump from 414 studs up
-	-- was lost.
-	if store["Dropdown>Farm>Drops>Escape mode"] == "Glide" then
+	-- The jump needs both the hold before the grab (grabPickup enforces it) and
+	-- a landing spot beside the spawn pad; see spawnSidePoint.
+	local mode = store["Dropdown>Farm>Drops>Escape mode"] or "Teleport"
+	if mode == "Glide" then
 		glideTo(point)
 	else
-		teleportTo(point)
+		local target = store["Dropdown>Farm>Drops>Escape target"] == "Nearest safe spot" and point or (spawnSidePoint() or point)
+		teleportTo(target)
 	end
-	local t0 = now()
+	t0 = now()
 	while carrying() and now() - t0 < 6 do task.wait(0.1) end
 	return bankedSignal > before
 end
@@ -1089,17 +1104,24 @@ local lastWork = 0
 
 --!mv:omit
 local function bankAndStore()
-	bankCarry()
+	local banked = bankCarry()
 	lastWork = now()
 	if store["Toggle>Plot>Placement>Auto place animals"] ~= false then placeAll() end
 	if store["Toggle>Plot>Sell>Auto sell animals"] then sellAnimals() end
+	return banked
 end
 
 -- Escape in the same breath as the grab once the satchel is full; the next
 -- cycle would cost up to a frame budget plus the 0.2 s worker tick.
 --!mv:omit
+-- One try per drop: retrying a lost carry only stacks anti-cheat violations
+-- (live, the snipe loop went back for the same T-Rex four times).
 local function grabAndMaybeBank(model)
-	if not grabPickup(model) then return false end
+	if not grabPickup(model) then
+		dropTried[model] = true
+		return false
+	end
+	dropTried[model] = true
 	lastWork = now()
 	if (tonumber(attr("CarryCount")) or 0) >= (tonumber(attr("SatchelCapacity")) or 1) then bankAndStore() end
 	return true
@@ -1716,9 +1738,10 @@ tabBuilders.Farm = function(tab)
 	addToggle(tab, "Drops", "Steal dropped animals", "Grab animals lying on the field before breaking anything new", true)
 	addDropdown(tab, "Drops", "Drop priority", "Which drop to go for first. Highest income uses the game's own cash per second for that animal", { "Highest income", "Rarest", "Closest to home" }, "Highest income")
 	addInput(tab, "Drops", "Min income/s", "Ignore drops earning less than this per second (5K, 2M ...)", "e.g. 5K", "")
-	addToggle(tab, "Drops", "Snipe in any zone", "Go for the best drop anywhere on the map, even in zones you can't outrun yet. Relies on the hold after teleport for the jump home", false)
+	addToggle(tab, "Drops", "Snipe in any zone", "Go for the best drop anywhere, even in zones you can't outrun yet. Live at 7K speed power every zone 6-7 snipe got pulled back and caught; only worth it once your power is high", false)
 	addSlider(tab, "Drops", "Hold after teleport", "Seconds to stay put after a teleport or respawn before grabbing. Under ~6 s the jump home gets rejected, and repeated rejections get the account banned", 0, 15, 0.5, 6, " s")
-	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Teleport jumps to the nearest safe spot as soon as the carry is confirmed, which works after the hold above. Glide walks it home at Carry speed", { "Teleport", "Glide" }, "Teleport")
+	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Teleport jumps home as soon as the carry is confirmed, which works after the hold above. Glide walks it home at Carry speed", { "Teleport", "Glide" }, "Teleport")
+	addDropdown(tab, "Drops", "Escape target", "Where Teleport lands. Beside spawn is where Lumin lands and banked 2/2 live; the nearest safe spot got pulled back 3/3", { "Beside spawn", "Nearest safe spot" }, "Beside spawn")
 	addToggle(tab, "Drops", "Only zones I can outrun", "Skip eggs and drops in zones whose required speed power you don't have yet. Their guards catch every carry", true)
 	addToggle(tab, "Drops", "Only drops near me", "Ignore drops further away than the chain radius", false)
 	addToggle(tab, "Drops", "Fill satchel before banking", "With a bigger satchel, pick up nearby drops before heading home", true)
