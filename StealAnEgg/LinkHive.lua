@@ -2776,6 +2776,8 @@ do
 				InstantSteal = true,
 				Teleport = true,
 				GoMethod = "Semi TP",
+				RedoAreas = 3,
+				PingExtra = 0,
 				StopMode = false,
 				LineDrop = true,
 				Stops = 3,
@@ -4821,6 +4823,71 @@ do
 			return calm >= need and steady >= 3
 		end)
 
+		-- seconds of extra patience for the current round trip, smoothed so a ping spike does not stretch every hop
+		saeApi.PingLag = MV_OMIT(function()
+			local now = os.clock()
+			if now - (saeApi.PingLagAt or 0) > 0.5 then
+				saeApi.PingLagAt = now
+				local rtt = 0
+				local ok, value = pcall(function()
+					return game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue() / 1000
+				end)
+				if ok and type(value) == "number" then
+					rtt = value
+				else
+					pcall(function()
+						rtt = localPlayer:GetNetworkPing() * 2
+					end)
+				end
+				saeApi.PingLagValue = (saeApi.PingLagValue or rtt) * 0.7 + rtt * 0.3
+			end
+			local extra = tonumber(saeApi.SafeCarry.PingExtra) or 0
+			return math.clamp((saeApi.PingLagValue or 0) - 0.1, 0, 0.8) + extra
+		end)
+
+		-- 0 is the safe zone, 1 the area next to it (Forest), counting outwards by where each area's guard stands
+		saeApi.AreaRank = MV_OMIT(function(x)
+			local now = os.clock()
+			if not saeApi.AreaGuardX or now - (saeApi.AreaGuardAt or 0) > 30 then
+				local list = {}
+				pcall(function()
+					local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+					local areas = world and world:FindFirstChild("Areas")
+					local guardAreas = areas and areas:FindFirstChild("GuardAreas")
+					for _, area in ipairs(guardAreas:GetChildren()) do
+						local guard = area:FindFirstChild("Guard")
+						if guard then
+							list[#list + 1] = guard:GetPivot().Position.X
+						end
+					end
+				end)
+				table.sort(list)
+				if #list > 0 then
+					saeApi.AreaGuardX = list
+					saeApi.AreaGuardAt = now
+				end
+			end
+			local list = saeApi.AreaGuardX
+			local lineX = 552.2
+			pcall(function()
+				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+				local line = world and world.Areas and world.Areas:FindFirstChild("SeparationLine")
+				if line and line:IsA("BasePart") then
+					lineX = line.Position.X
+				end
+			end)
+			if x <= lineX then
+				return 0
+			end
+			local rank = 1
+			for i = 1, (list and #list or 0) - 1 do
+				if x > (list[i] + list[i + 1]) / 2 then
+					rank = i + 1
+				end
+			end
+			return rank
+		end)
+
 		saeApi.SafeCarry.GoHandle = autoStealSection:CreateDropdown({
 			Name = "Go Method",
 			Note = "How you reach the egg: Run (on the ground), Fly (above the ground), Semi TP (the yslem clown goes through the Light Dark portal while you stay frozen; with Instant Steal as Delivery Method the Instant Steal way is used) or Smart Semi TP (only takes the Light Dark portal when the egg is much closer to it than to you, otherwise runs)",
@@ -4842,6 +4909,31 @@ do
 				if saeApi.MethodReady and table.find(saeApi.Method.Names, deliveryMethodName) and saeApi.Method.Current() ~= deliveryMethodName then
 					saeApi.Method.Apply(deliveryMethodName)
 				end
+			end,
+		})
+
+		saeApi.SafeCarry.RedoHandle = autoStealSection:CreateSlider({
+			Name = "Semi Redo Areas",
+			Note = "Semi TP: if the egg ends up this many areas or more away from the safe zone (the guard sent it back, someone took it), teleport to it again instead of trying to bring it home from there. 0 turns it off",
+			Min = 0,
+			Max = 8,
+			Default = 3,
+			Increment = 1,
+			Callback = function(areas)
+				saeApi.SafeCarry.RedoAreas = math.clamp(math.floor(tonumber(areas) or 3), 0, 8)
+			end,
+		})
+
+		saeApi.SafeCarry.PingHandle = autoStealSection:CreateSlider({
+			Name = "Extra Ping Delay",
+			Note = "Hops, landings and egg holds already wait longer when your ping is high. Raise this if deliveries still get pulled back or the egg is not taken; each 100 ms adds about 100 ms to every wait",
+			Min = 0,
+			Max = 500,
+			Default = 0,
+			Increment = 25,
+			Unit = "ms",
+			Callback = function(ms)
+				saeApi.SafeCarry.PingExtra = math.clamp((tonumber(ms) or 0) / 1000, 0, 0.5)
 			end,
 		})
 
@@ -7937,6 +8029,7 @@ do
 							local r = saeApi.Root()
 							return r ~= nil and r.Position.Y > 5000
 						end
+						local lag = saeApi.PingLag()
 						local stableRot = startRoot.CFrame.Rotation
 						pcall(function()
 							local flat = Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z)
@@ -8330,11 +8423,11 @@ do
 													rm.Anchored = true
 												end
 											end)
-											while os.clock() - midStart < 0.25 and not shouldCancelSteal(runToPlayer) do
+											while os.clock() - midStart < 0.25 + lag and not shouldCancelSteal(runToPlayer) do
 												placeAt(mid)
 												RunService.Heartbeat:Wait()
 												local cm = saeApi.Root()
-												if cm and not inBiome() and os.clock() - midStart > 0.12 then
+												if cm and not inBiome() and os.clock() - midStart > 0.12 + lag * 0.5 then
 													midOk = Vector3.new(cm.Position.X - mid.X, 0, cm.Position.Z - mid.Z).Magnitude <= 12
 													if midOk then
 														break
@@ -8353,7 +8446,7 @@ do
 									end
 								end
 								local since = os.clock()
-								while os.clock() - since < 1.2 and not shouldCancelSteal(runToPlayer) do
+								while os.clock() - since < 1.2 + lag and not shouldCancelSteal(runToPlayer) do
 									local egg = eggPos()
 									if math.abs(egg.X - land.X) > 6 or math.abs(egg.Z - land.Z) > 6 then
 										land = landFor(egg)
@@ -8365,7 +8458,7 @@ do
 										placeAt(land)
 										land = settle(land)
 										local holdStart = os.clock()
-										local limit = os.clock() + 3
+										local limit = os.clock() + 3 + lag * 2
 										pcall(function()
 											local r0 = saeApi.Root()
 											if r0 then
@@ -8373,7 +8466,7 @@ do
 											end
 										end)
 										pcall(function()
-											while os.clock() - holdStart < 1.4 and os.clock() < limit and not shouldCancelSteal(runToPlayer) do
+											while os.clock() - holdStart < 1.4 + lag * 1.5 and os.clock() < limit and not shouldCancelSteal(runToPlayer) do
 												local cur = saeApi.Root()
 												if not cur or inBiome() or Vector3.new(cur.Position.X - land.X, 0, cur.Position.Z - land.Z).Magnitude > 12 or cur.Position.Y < land.Y - 25 then
 													slog("pulled back after the exit, back on the egg")
@@ -8396,7 +8489,7 @@ do
 										end)
 										local hadIt = carried()
 										if hadIt then
-											holdPause(0.25)
+											holdPause(0.25 + lag)
 											local rf = saeApi.Root()
 											local still = carried() and rf ~= nil and not inBiome() and Vector3.new(rf.Position.X - land.X, 0, rf.Position.Z - land.Z).Magnitude <= 14
 											slog(string.format("on the egg, offset %.1f, in hand after 0.4 s = %s", rf and (rf.Position - land).Magnitude or -1, tostring(still)))
@@ -8537,7 +8630,7 @@ do
 						local function enterBiome()
 							local entered = inBiome()
 							local since = os.clock()
-							while not entered and os.clock() - since < 1.2 and not shouldCancelSteal(runToPlayer) do
+							while not entered and os.clock() - since < 1.2 + lag * 2 and not shouldCancelSteal(runToPlayer) do
 								placeAt(spot)
 								RunService.Heartbeat:Wait()
 								entered = inBiome()
@@ -8549,7 +8642,7 @@ do
 								placeAt(spot)
 								jumpNow()
 								local w = 0
-								while w < 0.7 and not entered do
+								while w < 0.7 + lag and not entered do
 									w += RunService.Heartbeat:Wait()
 									entered = inBiome()
 									if not entered and w < 0.5 then
@@ -9337,6 +9430,11 @@ do
 				end
 
 				if not sc.Teleport or (saeApi.AntiGuard.Enabled and not force) then
+					return false
+				end
+
+				if saeApi.EggTooFar and saeApi.EggTooFar(uid or saeApi.Steal.CarryUid) then
+					str2 = "Semi TP: the egg moved too far away, starting over"
 					return false
 				end
 
@@ -10400,6 +10498,9 @@ local CFG = {
 	HopGap = 0.06,
 	HopGapMin = 0.06,
 	HopGapMax = 0.2,
+	BaseGapMin = 0.06,
+	BaseGapMax = 0.2,
+	BaseSettle = 0.08,
 	HopRetries = 6,
 	HopLift = 42,
 	LandOffset = 14,
@@ -10881,9 +10982,29 @@ local function grab(uid, timeout)
 end
 
 --!mv:omit
+local function eggTooFar(uid)
+	local limit = tonumber(saeApi.SafeCarry.RedoAreas) or 0
+	if limit <= 0 or saeApi.GoMethod.Active() ~= "Semi TP" then
+		return false
+	end
+	local egg = eggNow(uid, { At = 0 })
+	if egg and saeApi.AreaRank(egg.X) >= limit then
+		saeApi.EggFarAt = os.clock()
+		saeApi.EggFarPos = egg
+		return true
+	end
+	return false
+end
+saeApi.EggTooFar = eggTooFar
+
+--!mv:omit
 local function regrab(uid)
 	if state.Carrying then
 		return true
+	end
+	if eggTooFar(uid) then
+		status("The egg moved too far away, starting over")
+		return false
 	end
 	local r = root()
 	local egg = eggNow(uid, { At = 0 })
@@ -11072,8 +11193,19 @@ local function runHome(lineX, laneZ)
 end
 
 --!mv:omit
+local function applyLag()
+	local lag = saeApi.PingLag()
+	CFG.HopGapMin = CFG.BaseGapMin + lag * 0.5
+	CFG.HopGapMax = math.max(CFG.BaseGapMax, CFG.HopGapMin + 0.14)
+	CFG.LandSettle = CFG.BaseSettle + lag * 0.6
+	CFG.HopGap = math.max(CFG.HopGap, CFG.HopGapMin)
+	return lag
+end
+
+--!mv:omit
 local function instantTP(uid)
 	local started = os.clock()
+	applyLag()
 	local lineX, lineY = lineInfo()
 	local r = root()
 	if not r then
@@ -11146,6 +11278,11 @@ local function instantTP(uid)
 				CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
 			end
 		end
+	end
+
+	if (saeApi.EggFarAt or 0) >= started then
+		fpsOff()
+		return false
 	end
 
 	if not hopFailed then
@@ -11634,6 +11771,7 @@ end
 				end
 
 				E.hop = MV_OMIT(function(target, reach, cancelFn, stepCap)
+					applyLag()
 					local r = root()
 					if not r then
 						return false
@@ -12523,8 +12661,28 @@ end
 					if runToResult then
 						saeApi.SemiSlowRun = semiTrip and saeApi.GoMethod.Active() == "Semi TP" and saeApi.SemiFreeze ~= false
 						if waitForCorrectEgg(targetEgg.Uid, stealGen) then
-							flag4 = deliverAttempt(stealGen)
-							saeApi.SemiSlowRun = nil
+							local redoEgg = targetEgg
+							local redos = 0
+							while true do
+								local attemptAt = os.clock()
+								flag4 = deliverAttempt(stealGen)
+								saeApi.SemiSlowRun = nil
+								if flag4 or redos >= 3 or (saeApi.EggFarAt or 0) < attemptAt or not saeApi.EggFarPos or shouldCancelSteal(stealGen) then
+									break
+								end
+								redos += 1
+								local copied, copy = pcall(table.clone, redoEgg)
+								redoEgg = copied and copy or redoEgg
+								redoEgg.CFrame = CFrame.new(saeApi.EggFarPos)
+								saeApi.EggFarAt = nil
+								str2 = "Semi TP: the egg moved too far away, teleporting to it again"
+								local again = saeApi.SafeCarry.RunTo(redoEgg, stealGen)
+								saeApi.SemiTrip = false
+								if not again or not waitForCorrectEgg(targetEgg.Uid, stealGen) then
+									break
+								end
+								saeApi.SemiSlowRun = semiTrip and saeApi.GoMethod.Active() == "Semi TP" and saeApi.SemiFreeze ~= false
+							end
 							runFailReason = nil
 						else
 							runFailReason = str2
@@ -22596,6 +22754,11 @@ do
 	end
 
 	--!mv:omit
+	local function semiLookCFrame(look)
+		return CFrame.new(look.Focus) * CFrame.fromEulerAnglesYXZ(look.Pitch, look.Yaw, 0) * CFrame.new(0, 0, look.Dist)
+	end
+
+	--!mv:omit
 	local function applyDisguise(disguiseCharacter, disguiseOffset, force, cameraCFrame)
 		local currentCamera = workspace.CurrentCamera
 		if not disguiseCharacter or not currentCamera or carryState.Disguise or not (force or saeApi.SafeCarry.Teleport) then
@@ -22706,7 +22869,7 @@ do
 						currentCamera.CameraType = Enum.CameraType.Scriptable
 					end
 
-					currentCamera.CFrame = disguise.CameraCFrame
+					currentCamera.CFrame = disguise.Look and semiLookCFrame(disguise.Look) or disguise.CameraCFrame
 				end
 			end)
 		end
@@ -22884,12 +23047,61 @@ do
 		end))
 	end
 
+	--!mv:omit
+	local function semiLookStart(disguise, character, offset, cameraCFrame)
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		if not root or not cameraCFrame then
+			return
+		end
+		local focus = root.Position + (offset or Vector3.zero)
+		local pitch, yaw = cameraCFrame:ToEulerAnglesYXZ()
+		local look = { Focus = focus, Yaw = yaw, Pitch = pitch, Dist = math.clamp((cameraCFrame.Position - focus).Magnitude, 5, 60) }
+		local input = game:GetService("UserInputService")
+		local pinchBase = look.Dist
+		local function turn(delta)
+			look.Yaw -= delta.X * 0.005
+			look.Pitch = math.clamp(look.Pitch - delta.Y * 0.005, -1.4, 1.4)
+		end
+		disguise.Look = look
+		disguise.LookConns = {
+			input.InputBegan:Connect(function(event)
+				if event.UserInputType == Enum.UserInputType.MouseButton2 then
+					look.Dragging = true
+					input.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition
+				end
+			end),
+			input.InputEnded:Connect(function(event)
+				if event.UserInputType == Enum.UserInputType.MouseButton2 and look.Dragging then
+					look.Dragging = false
+					input.MouseBehavior = Enum.MouseBehavior.Default
+				end
+			end),
+			input.InputChanged:Connect(function(event, processed)
+				local kind = event.UserInputType
+				if kind == Enum.UserInputType.MouseMovement and look.Dragging then
+					turn(event.Delta)
+				elseif kind == Enum.UserInputType.Touch and not processed then
+					turn(event.Delta)
+				elseif kind == Enum.UserInputType.MouseWheel then
+					look.Dist = math.clamp(look.Dist - event.Position.Z * 3, 5, 60)
+				end
+			end),
+			input.TouchPinch:Connect(function(_, scale, _, pinchState)
+				if pinchState == Enum.UserInputState.Begin then
+					pinchBase = look.Dist
+				end
+				look.Dist = math.clamp(pinchBase / math.max(scale, 0.1), 5, 60)
+			end),
+		}
+	end
+
 	LinkhiveLib.FreezeView = function(character, offset, cameraCFrame)
 		local had = carryState.Disguise ~= nil
 		applyDisguise(character, offset or Vector3.zero, true, cameraCFrame)
 		if not had and carryState.Disguise then
 			carryState.Disguise.Semi = true
 			semiControls(false)
+			pcall(semiLookStart, carryState.Disguise, character, offset, cameraCFrame)
 		end
 		return not had and carryState.Disguise ~= nil
 	end
@@ -22932,6 +23144,19 @@ do
 			pcall(function()
 				disguise.Beat:Disconnect()
 			end)
+		end
+
+		if disguise.LookConns then
+			for _, lookConn in ipairs(disguise.LookConns) do
+				pcall(function()
+					lookConn:Disconnect()
+				end)
+			end
+			if disguise.Look and disguise.Look.Dragging then
+				pcall(function()
+					game:GetService("UserInputService").MouseBehavior = Enum.MouseBehavior.Default
+				end)
+			end
 		end
 
 		for _, restoreHiddenPart in ipairs(disguise.Hidden) do
