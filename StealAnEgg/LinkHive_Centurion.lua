@@ -2696,7 +2696,7 @@ do
 				SlowUntil = 0,
 				SlowFactor = 0.3,
 				InstantSteal = true,
-				Teleport = false,
+				Teleport = true,
 				GoMethod = "Semi TP",
 				StopMode = false,
 				LineDrop = true,
@@ -2722,7 +2722,7 @@ do
 				HopStep = 350,
 				HopGap = 0.1,
 				HopLift = 42,
-				HopStop = 48,
+				HopStop = 14,
 				GetUp = true,
 				ShakeInside = 1,
 				CarryScale = 1,
@@ -4505,6 +4505,11 @@ do
 				sc.GoMethod = name
 				saeApi.GoEffective = nil
 				sc.RunHeight = (name == "Fly" or name == "Semi TP" or name == "Smart Semi TP") and 50 or 0
+
+				if sc.InstantSteal then
+					sc.Teleport = name == "Semi TP" or name == "Smart Semi TP"
+					sc.HopStop = sc.Teleport and 14 or 48
+				end
 				local handle = sc.GoHandle
 
 				if handle and type(handle.Set) == "function" then
@@ -4549,16 +4554,18 @@ do
 					name = "Normal"
 				end
 
-				if (sc.GoMethod == "Semi TP" or sc.GoMethod == "Smart Semi TP") and name ~= "Instant Steal" then
+				local semiGo = sc.GoMethod == "Semi TP" or sc.GoMethod == "Smart Semi TP"
+
+				if semiGo and name ~= "Instant Steal" then
 					name = "Instant TP"
 				end
 
 				saeApi.MethodApplying = true
 				sc.InstantSteal = name == "Instant Steal"
-				sc.Teleport = name == "Instant TP"
+				sc.Teleport = name == "Instant TP" or (name == "Instant Steal" and semiGo)
 				sc.StopMode = name == "Delivery Stop"
 				sc.LineDrop = name ~= "Normal"
-				sc.HopStop = name == "Instant TP" and 14 or 48
+				sc.HopStop = sc.Teleport and 14 or 48
 				sc.SnapPickup = false
 
 				if (name == "Instant TP" or name == "Instant Steal") and saeApi.GoMethod.Current() == "Fly" then
@@ -11736,6 +11743,25 @@ end)
 					return runStandalone(uid, cancelFn, true, true)
 				end
 
+				E.goTreadmill = CTN_NO_VIRTUALIZE(function(cancelFn)
+					if state.Busy then
+						return
+					end
+					state.Busy, state.Cancel = true, false
+					local watching = true
+					task.spawn(function()
+						while watching do
+							if cancelFn and cancelFn() then
+								state.Cancel = true
+							end
+							task.wait(0.05)
+						end
+					end)
+					pcall(goToTreadmill)
+					watching = false
+					state.Busy = false
+				end)
+
 				addCleanup(function()
 					alive = false
 					restoreAfterDecoy()
@@ -12211,7 +12237,7 @@ end)
 
 				saeApi.GoMethod.Pick(targetEgg)
 
-				if (saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal) and not (saeApi.GoMethod.Active() == "Semi TP" and not saeApi.SafeCarry.InstantSteal) then
+				if (saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal) and saeApi.GoMethod.Active() ~= "Semi TP" then
 					local isInstantSteal = saeApi.SafeCarry.InstantSteal == true
 					local instantOk, instantDelivered = pcall(function()
 						if isInstantSteal then
@@ -12343,6 +12369,12 @@ end)
 					saeApi.SemiLand = nil
 					saeApi.SemiHome = nil
 					semiNote("delivery " .. (flag4 and "DONE" or "NOT done") .. ", " .. tostring(runFailReason or str2))
+					local instantEngine = saeApi.InstantEngine
+					if flag4 and saeApi.SafeCarry.InstantSteal and instantEngine and instantEngine.goTreadmill then
+						pcall(instantEngine.goTreadmill, function()
+							return shouldCancelSteal(stealGen)
+						end)
+					end
 					if semiTrip then
 						if flag4 then
 							saeApi.SemiFails = 0
