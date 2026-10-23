@@ -2698,7 +2698,7 @@ do
 				InstantSteal = true,
 				Teleport = true,
 				GoMethod = "Semi TP",
-				RedoAreas = 3,
+				RedoStuds = 600,
 				PingExtra = 0,
 				StopMode = false,
 				LineDrop = true,
@@ -4671,12 +4671,12 @@ do
 			pcall(function()
 				fps = workspace:GetRealPhysicsFPS()
 			end)
-			return math.clamp(base + ping + 2 / math.max(fps, 10), base, 0.9)
+			return math.clamp(base + ping + 2 / math.max(fps, 10) + saeApi.PingLag(), base, 1.6)
 		end)
 		saeApi.HoldForServer = CTN_NO_VIRTUALIZE(function(base, keep, cancel)
 			local need = saeApi.ServerSyncDelay(base)
 			local waited, frames = 0, 0
-			while (waited < need or frames < 3) and waited < 1.2 do
+			while (waited < need or frames < 3) and waited < need + 0.3 do
 				if cancel and cancel() then
 					return
 				end
@@ -4699,7 +4699,7 @@ do
 		saeApi.HoldForDrop = CTN_NO_VIRTUALIZE(function(base, isOff, fix, cancel, keep)
 			local need = saeApi.ServerSyncDelay(base)
 			local total, calm, steady = 0, 0, 0
-			while total < 1.5 and (calm < need or steady < 3) do
+			while total < need + 0.8 and (calm < need or steady < 3) do
 				if cancel and cancel() then
 					return false
 				end
@@ -4748,49 +4748,6 @@ do
 			return math.clamp((saeApi.PingLagValue or 0) - 0.1, 0, 0.8) + extra
 		end)
 
-		-- 0 is the safe zone, 1 the area next to it (Forest), counting outwards by where each area's guard stands
-		saeApi.AreaRank = CTN_NO_VIRTUALIZE(function(x)
-			local now = os.clock()
-			if not saeApi.AreaGuardX or now - (saeApi.AreaGuardAt or 0) > 30 then
-				local list = {}
-				pcall(function()
-					local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
-					local areas = world and world:FindFirstChild("Areas")
-					local guardAreas = areas and areas:FindFirstChild("GuardAreas")
-					for _, area in ipairs(guardAreas:GetChildren()) do
-						local guard = area:FindFirstChild("Guard")
-						if guard then
-							list[#list + 1] = guard:GetPivot().Position.X
-						end
-					end
-				end)
-				table.sort(list)
-				if #list > 0 then
-					saeApi.AreaGuardX = list
-					saeApi.AreaGuardAt = now
-				end
-			end
-			local list = saeApi.AreaGuardX
-			local lineX = 552.2
-			pcall(function()
-				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
-				local line = world and world.Areas and world.Areas:FindFirstChild("SeparationLine")
-				if line and line:IsA("BasePart") then
-					lineX = line.Position.X
-				end
-			end)
-			if x <= lineX then
-				return 0
-			end
-			local rank = 1
-			for i = 1, (list and #list or 0) - 1 do
-				if x > (list[i] + list[i + 1]) / 2 then
-					rank = i + 1
-				end
-			end
-			return rank
-		end)
-
 		saeApi.SafeCarry.GoHandle = autoStealSection:CreateDropdown({
 			Name = "Go Method",
 			Note = "How you reach the egg: Run (on the ground), Fly (above the ground), Semi TP (the yslem clown goes through the Light Dark portal while you stay frozen; with Instant Steal as Delivery Method the Instant Steal way is used) or Smart Semi TP (only takes the Light Dark portal when the egg is much closer to it than to you, otherwise runs)",
@@ -4816,20 +4773,21 @@ do
 		})
 
 		saeApi.SafeCarry.RedoHandle = autoStealSection:CreateSlider({
-			Name = "Semi Redo Areas",
-			Note = "Semi TP: if the egg ends up this many areas or more away from the safe zone (the guard sent it back, someone took it), teleport to it again instead of trying to bring it home from there. 0 turns it off",
+			Name = "Semi Redo Distance",
+			Note = "Semi TP: if the egg ends up this many studs or more from the safe zone (the guard sent it back, someone took it), teleport to it again instead of trying to bring it home from there. 0 turns it off",
 			Min = 0,
-			Max = 8,
-			Default = 3,
-			Increment = 1,
-			Callback = function(areas)
-				saeApi.SafeCarry.RedoAreas = math.clamp(math.floor(tonumber(areas) or 3), 0, 8)
+			Max = 2500,
+			Default = 600,
+			Increment = 50,
+			Unit = " studs",
+			Callback = function(studs)
+				saeApi.SafeCarry.RedoStuds = math.clamp(tonumber(studs) or 600, 0, 2500)
 			end,
 		})
 
 		saeApi.SafeCarry.PingHandle = autoStealSection:CreateSlider({
 			Name = "Extra Ping Delay",
-			Note = "Hops, landings and egg holds already wait longer when your ping is high. Raise this if deliveries still get pulled back or the egg is not taken; each 100 ms adds about 100 ms to every wait",
+			Note = "The wait between the last hop to the safe zone and dropping the egg already grows with your ping, and so do hops and landings. Raise this if the egg still drops at the wrong spot or is not taken; it adds directly to those waits",
 			Min = 0,
 			Max = 500,
 			Default = 0,
@@ -10826,12 +10784,12 @@ local grab = CTN_NO_VIRTUALIZE(function(uid, timeout)
 end)
 
 local eggTooFar = CTN_NO_VIRTUALIZE(function(uid)
-	local limit = tonumber(saeApi.SafeCarry.RedoAreas) or 0
+	local limit = tonumber(saeApi.SafeCarry.RedoStuds) or 0
 	if limit <= 0 or saeApi.GoMethod.Active() ~= "Semi TP" then
 		return false
 	end
 	local egg = eggNow(uid, { At = 0 })
-	if egg and saeApi.AreaRank(egg.X) >= limit then
+	if egg and egg.X - (lineInfo()) >= limit then
 		saeApi.EggFarAt = os.clock()
 		saeApi.EggFarPos = egg
 		return true
@@ -11184,7 +11142,7 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 			for dropTry = 1, 3 do
 				dropEgg()
 				local waited = 0
-				while state.Carrying and waited < 0.8 and not state.Cancel do
+				while state.Carrying and waited < 0.8 + saeApi.PingLag() and not state.Cancel do
 					waited += RunService.Heartbeat:Wait()
 				end
 				if not state.Carrying or state.Cancel then
