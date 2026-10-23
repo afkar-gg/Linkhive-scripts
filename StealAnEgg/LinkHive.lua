@@ -104,6 +104,26 @@ do
 	local CONFIG_DIR = "Linkhive/StealAnEgg/Configs"
 	local STARTUP_FILE = "Linkhive/StealAnEgg/Linkhive_Startup.txt"
 	local store = {}
+	local movedControls = {
+		{ "Farm>Auto Steal>", "Farm>Steal Targets>", { "Target Areas", "Target Rarity", "Min Rarity", "Min Steal Value", "Target Specific Eggs", "Steal Missing Index Eggs" } },
+		{ "Farm>Auto Steal>", "Farm>Steal Tuning>", { "Tween Speed", "Carry Speed", "Delivery Steps" } },
+		{ "Misc>Performance>", "Farm>Steal Tuning>", { "FPS Dip on Instant TP trips", "FPS Dip High", "FPS Dip Low" } },
+		{ "Events>Halloween>", "Events>Halloween Steal>", { "Halloween Steal Priority", "Halloween Target Rarity", "Halloween Min Rarity", "Halloween Min Steal Value", "Halloween Target Eggs", "Halloween Max Carry Distance", "Halloween Carry Method", "Halloween Go Method", "Halloween Delivery Method" } },
+		{ "Events>Halloween>", "Events>Halloween Farming>", { "Mob To Hit", "Island Wars Target", "Shooting Star Mode" } },
+		{ "Events>Halloween>", "Events>Echo Quest & Phantom Express>", { "Echo Quest Extras", "Ghost Target", "Phantom Express Stay" } },
+		{ "Events>Halloween>", "Events>Travel & Shops>", { "Halloween Fly Speed", "Halloween Fly Height" } },
+		{ "Events>Halloween>", "Events>Alerts>", { "Notify When Backpack Is Full", "Event Alerts" } },
+	}
+	--!mv:omit
+	local function migrateKeys(t)
+		for _, move in ipairs(movedControls) do
+			for _, name in ipairs(move[3]) do
+				local old, new = move[1] .. name, move[2] .. name
+				if t[new] == nil and t[old] ~= nil then t[new] = t[old] end
+			end
+		end
+		return t
+	end
 	pcall(function()
 		if isfile and isfile(CONFIG_FILE) then
 			local d = HttpService:JSONDecode(readfile(CONFIG_FILE))
@@ -124,6 +144,7 @@ do
 			end
 		end
 	end)
+	migrateKeys(store)
 	--!mv:omit
 	local function saveNamed(name)
 		local out = {}
@@ -573,24 +594,50 @@ do
 	lib.YslemGold = lib.DarkPanels and goldLight or goldTextDark
 	lib.YslemOutline = lib.DarkPanels and goldLight or goldOutlineDark
 	local spinEntries, spinRunning = {}, false
+	local clipMemo = {}
+	--!mv:omit
+	local function clipRange(clip)
+		local range = clipMemo[clip]
+		if not range then
+			local top = clip.AbsolutePosition.Y
+			range = { top, top + clip.AbsoluteSize.Y }
+			clipMemo[clip] = range
+		end
+		return range
+	end
+	-- rotating a gradient re-renders its label; the tab's scroll list holds hundreds, only a screenful is visible
+	--!mv:omit
+	local function onScreen(e)
+		local host = e.g.Parent
+		if host and host:IsA("UIStroke") then host = host.Parent end
+		if not (host and host:IsA("GuiObject")) then return true end
+		if e.clip == nil then e.clip = host:FindFirstAncestorWhichIsA("ScrollingFrame") or false end
+		if not e.clip then return true end
+		local range = clipRange(e.clip)
+		local y = host.AbsolutePosition.Y
+		return y + host.AbsoluteSize.Y >= range[1] and y <= range[2]
+	end
 	lib.YslemSpin = MV_OMIT(function(gradient, isOn, isDead)
 		spinEntries[#spinEntries + 1] = { g = gradient, on = isOn, dead = isDead }
 		if spinRunning then return end
 		spinRunning = true
 		task.spawn(function()
-			local angle = 0
+			local angle, beat = 0, 0
 			while true do
 				while UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
 					task.wait(0.1)
 				end
 				angle = (angle + 10) % 360
+				beat += 1
+				local sweep = beat % 10 == 0
 				table.clear(visibleMemo)
+				table.clear(clipMemo)
 				local active = false
 				for i = #spinEntries, 1, -1 do
 					local e = spinEntries[i]
-					if (e.dead and e.dead()) or not e.g.Parent then
+					if not e.g.Parent or (sweep and e.dead and e.dead()) then
 						table.remove(spinEntries, i)
-					elseif not lib.NoAnim and e.on() then
+					elseif not lib.NoAnim and e.on() and onScreen(e) then
 						e.g.Rotation = angle
 						active = true
 					end
@@ -1272,6 +1319,49 @@ do
 		return h
 	end)
 
+	Section.CreateColorPicker = MV_OMIT(function(self, cfg)
+		local key = pathKey(self, cfg.Name)
+		local value = typeof(cfg.Default) == "Color3" and cfg.Default or Color3.new(1, 1, 1)
+		local restored = false
+		if type(store[key]) == "string" then
+			local ok, c = pcall(Color3.fromHex, store[key])
+			if ok then value, restored = c, true end
+		end
+		local h = {Name = cfg.Name, Kind = "ColorPicker"}
+
+		queueAf(self, function()
+			if not self.afTab then return end
+			local af = self.afTab:CreateColorPicker({
+				Name = cfg.Name, Desc = afNote(cfg), Color = value,
+				Callback = function(c)
+					if typeof(c) ~= "Color3" or c == value then return end
+					value = c
+					setStored(key, c:ToHex())
+					if cfg.Callback then task.spawn(cfg.Callback, c) end
+				end,
+			})
+			h._af = af
+			if h._applyVis then h._applyVis() end
+		end)
+
+		h.Set = function(_, c, fire)
+			if type(c) == "string" then
+				local ok, parsed = pcall(Color3.fromHex, c)
+				c = ok and parsed or nil
+			end
+			if typeof(c) ~= "Color3" then return end
+			value = c
+			if h._af then pcall(function() h._af:Set(c, true) end) end
+			setStored(key, c:ToHex())
+			if fire ~= false and cfg.Callback then task.spawn(cfg.Callback, c) end
+		end
+		h.Get = function() return value end
+		h.GetValue = h.Get
+		register(self, cfg, h, "ColorPicker")
+		if cfg.Callback and restored then table.insert(fireSelectionsAtFinalize, function() cfg.Callback(value) end) end
+		return h
+	end)
+
 	local FORCE_SECTIONS_OPEN = true
 	--!mv:omit
 	local function sectionStartsOpen(cfg)
@@ -1651,6 +1741,7 @@ do
 		local body = text:match("^LHCFG1:(.+)$") or text:match("^SHCFG1:(.+)$") or text
 		local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
 		if not ok or type(data) ~= "table" then return nil, "That is not a valid config" end
+		migrateKeys(data)
 		local n = 0
 		for key, v in pairs(data) do
 			if type(key) == "string" and key ~= "GuideSeen" and key ~= "Dock>Locked" and key ~= "Theme" then
@@ -2491,6 +2582,8 @@ do
 		end
 
 		local autoStealSection = defaultTab:CreateSection({ Name = "Auto Steal", Expanded = true })
+		local stealTargetSection = defaultTab:CreateSection({ Name = "Steal Targets", Expanded = true })
+		local stealTuningSection = defaultTab:CreateSection({ Name = "Steal Tuning", Expanded = false })
 		local autoPlaceEggSection = defaultTab:CreateSection({ Name = "Auto Place Egg", Expanded = false })
 		local autoTreadmillSection = defaultTab:CreateSection({ Name = "Auto Treadmill", Expanded = false })
 		local autoHatchEquipSection = defaultTab:CreateSection({ Name = "Auto Hatch & Equip", Expanded = false })
@@ -2668,6 +2761,7 @@ do
 		local batToolNames = { "bat", "katana", "axe", "staff", "club", "hammer", "sword", "blade" }
 
 		saeApi = {
+			StealTuningSection = stealTuningSection,
 			Steal = { Active = false, LastFinishedAt = 0, Carrying = false },
 			SafeCarry = {
 				Enabled = true,
@@ -4024,7 +4118,7 @@ do
 				enabledAreas[areaNameLoop] = true
 			end
 
-			fixNoneLabel(autoStealSection:CreateMultiDropdown({
+			fixNoneLabel(stealTargetSection:CreateMultiDropdown({
 				Name = "Target Areas",
 				Options = areaList,
 				Default = areaList,
@@ -4057,7 +4151,7 @@ do
 			table.insert(targetRarityList, minRarityOptions[i])
 		end
 
-		fixNoneLabel(autoStealSection:CreateMultiDropdown({
+		fixNoneLabel(stealTargetSection:CreateMultiDropdown({
 			Name = "Target Rarity",
 			Note = "Only steal eggs of the chosen rarities (empty = all)",
 			Options = targetRarityList,
@@ -4077,7 +4171,7 @@ do
 			end,
 		}))
 
-		autoStealSection:CreateDropdown({
+		stealTargetSection:CreateDropdown({
 			Name = "Min Rarity",
 			Note = "Steal eggs of the chosen rarity and every rarity above it",
 			Options = minRarityOptions,
@@ -4087,7 +4181,7 @@ do
 			end,
 		})
 
-		createValueSlider(autoStealSection, {
+		createValueSlider(stealTargetSection, {
 			Name = "Min Steal Value",
 			Note = "Skip eggs worth less than this. Drag or type 250k, 50m, 1.5b",
 			Legacy = "Min Value To Steal",
@@ -4147,7 +4241,7 @@ do
 
 			saeApi.EggOptions, saeApi.EggOptionCategory = eggOptions, optionCategory
 
-			fixNoneLabel(autoStealSection:CreateMultiDropdown({
+			fixNoneLabel(stealTargetSection:CreateMultiDropdown({
 				Name = "Target Specific Eggs",
 				Note = "Only steal these eggs (empty = all)",
 				Options = eggOptions,
@@ -4382,7 +4476,7 @@ do
 				return false
 			end)
 
-			indexToggle = autoStealSection:CreateToggle({
+			indexToggle = stealTargetSection:CreateToggle({
 				Name = "Steal Missing Index Eggs",
 				Note = "Also steal eggs missing from your index, highest area first",
 				Default = false,
@@ -4419,7 +4513,7 @@ do
 			end,
 		})
 
-		saeApi.SafeCarry.RunHandle = autoStealSection:CreateSlider({
+		saeApi.SafeCarry.RunHandle = stealTuningSection:CreateSlider({
 			Name = "Tween Speed",
 			Note = "Over 100% may glitch",
 			Min = 50,
@@ -4432,7 +4526,7 @@ do
 			end,
 		})
 
-		saeApi.SafeCarry.CarryHandle = autoStealSection:CreateSlider({
+		saeApi.SafeCarry.CarryHandle = stealTuningSection:CreateSlider({
 			Name = "Carry Speed",
 			Min = 80,
 			Max = 115,
@@ -4444,7 +4538,7 @@ do
 			end,
 		})
 
-		saeApi.SafeCarry.StopsHandle = autoStealSection:CreateSlider({
+		saeApi.SafeCarry.StopsHandle = stealTuningSection:CreateSlider({
 			Name = "Delivery Steps",
 			Note = "Delivery Stop: stops on the way home. 3 is recommended; fewer steps is possible but the chance it works drops (1 = no stop)",
 			Min = 1,
@@ -4653,6 +4747,38 @@ do
 			local user = tonumber(saeApi.UserFpsCap)
 			local normal = user ~= nil and math.clamp(math.floor(user), 0, 1000) or 240
 			pcall(setfpscap, normal)
+		end)
+		-- the server only sees the landing a round trip plus a couple of client frames later; dropping sooner drops at the previous hop
+		saeApi.ServerSyncDelay = MV_OMIT(function(base)
+			local ping, fps = 0.1, 60
+			pcall(function()
+				ping = localPlayer:GetNetworkPing()
+			end)
+			pcall(function()
+				fps = workspace:GetRealPhysicsFPS()
+			end)
+			return math.clamp(base + ping + 2 / math.max(fps, 10), base, 0.9)
+		end)
+		saeApi.HoldForServer = MV_OMIT(function(base, keep, cancel)
+			local need = saeApi.ServerSyncDelay(base)
+			local waited, frames = 0, 0
+			while (waited < need or frames < 3) and waited < 1.2 do
+				if cancel and cancel() then
+					return
+				end
+				local r = saeApi.Root()
+				if r then
+					pcall(function()
+						r.AssemblyLinearVelocity = Vector3.zero
+						r.AssemblyAngularVelocity = Vector3.zero
+					end)
+				end
+				if keep then
+					keep()
+				end
+				waited += RunService.Heartbeat:Wait()
+				frames += 1
+			end
 		end)
 
 		saeApi.SafeCarry.GoHandle = autoStealSection:CreateDropdown({
@@ -9666,10 +9792,15 @@ do
 				end
 
 				if safeCarry.Hops and steal.Carrying then
-					local hopWait = 0
-
-					while hopWait < (safeCarry.Teleport and 0.05 or safeCarry.DropDelay) and steal.Carrying and not shouldCancelSteal(lineDropPlayer) do
-						hopWait += RunService.Heartbeat:Wait()
+					if safeCarry.Teleport then
+						saeApi.HoldForServer(0.05, nil, function()
+							return not steal.Carrying or shouldCancelSteal(lineDropPlayer)
+						end)
+					else
+						local hopWait = 0
+						while hopWait < safeCarry.DropDelay and steal.Carrying and not shouldCancelSteal(lineDropPlayer) do
+							hopWait += RunService.Heartbeat:Wait()
+						end
 					end
 
 					if steal.Carrying then
@@ -10794,6 +10925,11 @@ local function tpHome(lineX, laneZ, started)
 			status("Safe zone: not on the base, the egg stays in hand")
 			return false
 		end
+		saeApi.HoldForServer(0.05, function()
+			place(home)
+		end, function()
+			return state.Cancel or not state.Carrying
+		end)
 		status("Safe zone: dropping the egg on the base")
 		dropEgg()
 		local confirm = 0
@@ -10874,7 +11010,9 @@ local function runHome(lineX, laneZ)
 	end
 	local inside = root()
 	if state.Carrying and state.Delivered < started and not state.Cancel and inside and inside.Position.X < lineX - 2 then
-		task.wait(0.2)
+		saeApi.HoldForServer(0.1, nil, function()
+			return state.Cancel or not state.Carrying
+		end)
 		dropEgg()
 		local waited = 0
 		while state.Delivered < started and waited < 1 do
@@ -10999,10 +11137,9 @@ local function instantTP(uid)
 	dropClone()
 
 	if state.Carrying and not state.Cancel and not hopFailed then
-		local delay = 0
-		while delay < CFG.DropDelay do
-			delay += RunService.Heartbeat:Wait()
-		end
+		saeApi.HoldForServer(CFG.DropDelay, nil, function()
+			return state.Cancel or not state.Carrying
+		end)
 		if state.Carrying and not state.Cancel and not onSpot() then
 			land()
 			local settle = 0
@@ -13823,7 +13960,7 @@ end
 					end
 				end
 
-				local speed = maxRunSpeed * math.clamp(tonumber(speedScale) or 1, 0.5, 2)
+				local speed = maxRunSpeed * math.clamp(tonumber(speedScale) or 1, 0.5, 3)
 				saeApi.Shield(trackOwner or "rally", true)
 				saeApi.Driving = saeApi.Driving + 1
 
@@ -14358,7 +14495,9 @@ end
 			--!mv:vm skid
 			local function isMovementBusy()
 				local movement = saeApi.Movement
-				return movement.PlaceWanted or movement.ScrambleWanted or movement.MutationWanted or movement.FracturedWanted or movement.Owner ~= nil and movement.Owner ~= "treadmill" or saeApi.Steal.Active or saeApi.Steal.Carrying
+				-- auto steal outranks the treadmill: ride only while it is enabled-but-idle (no target), never between back-to-back steals
+				local stealPending = saeApi.Steal.Wanted and saeApi.Toggle(autoStealToggle, false)
+				return movement.PlaceWanted or movement.ScrambleWanted or movement.MutationWanted or movement.FracturedWanted or movement.Owner ~= nil and movement.Owner ~= "treadmill" or saeApi.Steal.Active or saeApi.Steal.Carrying or stealPending
 			end
 
 			--!mv:vm skid
@@ -14411,7 +14550,20 @@ end
 					return false
 				end
 
-				if flag4 or isMovementBusy() then
+				if flag4 then
+					return false
+				end
+
+				if isMovementBusy() then
+					if treadmill.Riding and saeApi.Steal.Wanted and saeApi.Toggle(autoStealToggle, false) and saeApi.OnBelt() then
+						flag4 = true
+						task.spawn(function()
+							pcall(saeApi.ExitBelt)
+							treadmill.Riding = false
+							treadmill.NextTry = 0
+							flag4 = false
+						end)
+					end
 					return false
 				end
 
@@ -20913,15 +21065,77 @@ do
 			LinkhiveLib.NotifyOn = on == true
 		end,
 	})
+	local themeBase = "Linkhive"
+	local colorOverrides = {}
+	local colorPending = false
+	--!mv:omit
+	local function applyColors()
+		if colorPending then return end
+		colorPending = true
+		-- the picker fires every drag frame and SetTheme recolours the whole window, so coalesce
+		task.delay(0.12, function()
+			colorPending = false
+			if not lib.Airflow then return end
+			local theme = themeBase
+			if next(colorOverrides) then
+				theme = { Base = themeBase }
+				for k, v in pairs(colorOverrides) do theme[k] = v end
+			end
+			pcall(function() lib.Airflow:SetTheme(theme) end)
+		end)
+	end
 	interfaceSection:CreateDropdown({
 		Name = "Theme",
-		Note = "Linkhive = the original yellow with a living dark-gold outline and text (default); Yslem = black with gold; Premium = black with electric yellow. Relaunch the script after changing",
+		Note = "Linkhive = the original yellow with a living dark-gold outline and text (default); Yslem = black with gold; Premium = black with electric yellow. Your custom colors stay on top of it. The floating panels follow after a relaunch",
 		Options = {"Linkhive", "Yslem", "Premium"},
 		Default = "Linkhive",
 		Callback = function(themeName)
-			if lib.Airflow and type(themeName) == "string" then
-				pcall(function() lib.Airflow:SetTheme(themeName) end)
+			if type(themeName) == "string" then
+				themeBase = themeName
+				applyColors()
 			end
+		end,
+	})
+	local colorSection = miscTab:CreateSection({ Name = "Colors", Expanded = false })
+	local colorPickers = {}
+	local colorKeys = {
+		{ "Accent", "Accent", "Highlights, toggles, sliders and primary buttons" },
+		{ "AccentDark", "Text On Accent", "Text and icons drawn on the accent colour" },
+		{ "Background", "Background", "Window fill" },
+		{ "Surface", "Surface", "Chips, text boxes and dropdown rows" },
+		{ "Surface2", "Cards", "Element cards and the selected tab" },
+		{ "Surface3", "Tracks", "Toggle pill when off and slider tracks" },
+		{ "Stroke", "Outline", "Outlines at rest" },
+		{ "StrokeHover", "Outline Hover", "Outlines on hover and focus" },
+		{ "Text", "Text", "Primary text" },
+		{ "Muted", "Muted Text", "Secondary text and notes" },
+	}
+	for _, entry in ipairs(colorKeys) do
+		local themeKey = entry[1]
+		local current = lib.Airflow and lib.Airflow.Theme and lib.Airflow.Theme[themeKey]
+		colorPickers[themeKey] = colorSection:CreateColorPicker({
+			Name = entry[2],
+			Note = entry[3],
+			Default = typeof(current) == "Color3" and current or Color3.new(1, 1, 1),
+			Callback = function(c)
+				colorOverrides[themeKey] = c
+				applyColors()
+			end,
+		})
+	end
+	colorSection:CreateButton({
+		Name = "Reset Colors",
+		Note = "Drop every custom colour and go back to the selected theme",
+		Callback = function()
+			table.clear(colorOverrides)
+			applyColors()
+			task.delay(0.2, function()
+				local theme = lib.Airflow and lib.Airflow.Theme
+				for themeKey, picker in pairs(colorPickers) do
+					if theme and typeof(theme[themeKey]) == "Color3" then picker:Set(theme[themeKey], false) end
+					lib.UIConfig.setStored(lib.UIConfig.pathKey(colorSection, picker.Name), nil)
+				end
+			end)
 		end,
 	})
 	interfaceSection:CreateToggle({
@@ -21866,14 +22080,14 @@ do
 			end,
 		})
 
-		performanceSection:CreateToggle({
+		saeApi.StealTuningSection:CreateToggle({
 			Name = "FPS Dip on Instant TP trips",
 			Default = true,
 			Callback = function(on)
 				saeApi.SafeCarry.TpFpsCap = on == true
 			end,
 		})
-		performanceSection:CreateSlider({
+		saeApi.StealTuningSection:CreateSlider({
 			Name = "FPS Dip High",
 			Min = 30,
 			Max = 240,
@@ -21884,7 +22098,7 @@ do
 				saeApi.SafeCarry.DipHigh = tonumber(v) or 50
 			end,
 		})
-		performanceSection:CreateSlider({
+		saeApi.StealTuningSection:CreateSlider({
 			Name = "FPS Dip Low",
 			Min = 5,
 			Max = 120,
@@ -24681,8 +24895,22 @@ do
 									end
 									return lp:GetAttribute("HalloweenCarrying") == true
 								end
+								local function zoneAt(p)
+									local zones = chain(workspace, "HalloweenDimension", "Zones")
+									if not (zones and p) then return nil end
+									for _, z in ipairs(zones:GetChildren()) do
+										if z:IsA("BasePart") then
+											local lp = z.CFrame:PointToObjectSpace(p)
+											if math.abs(lp.X) <= z.Size.X / 2 and math.abs(lp.Z) <= z.Size.Z / 2 then return z end
+										end
+									end
+									return nil
+								end
 								local r0 = root()
-								if door and r0 and Vector3.new(door.X - r0.Position.X, 0, door.Z - r0.Position.Z).Magnitude > 160 then
+								local doorZone = zoneAt(door)
+								local sameArea = doorZone ~= nil and zoneAt(K.PickPos or (r0 and r0.Position)) == doorZone
+								if sameArea then say("The nest is in the safe zone's area: carrying straight in, no drop") end
+								if door and r0 and not sameArea and Vector3.new(door.X - r0.Position.X, 0, door.Z - r0.Position.Z).Magnitude > 160 then
 									local picked = false
 									for attempt = 1, 3 do
 										pcall(env.hop, door, 8, function() return not alive() end, stepCap)
@@ -24805,6 +25033,7 @@ do
 								K.Fleeing = false
 								if inDim() then
 									if K.deliverInDim(cancel) then K.Delivered += 1 end
+									K.PickPos = nil
 									return
 								end
 								say("Delivering the egg")
@@ -24837,6 +25066,7 @@ do
 										task.wait(1)
 									else
 										say("Going for " .. target.name .. (target.value and (" (" .. fmt(target.value) .. ")") or ""))
+										K.PickPos = target.pos
 										local pr = target.prompt
 										local reach = math.max(3, math.min(pr.MaxActivationDistance or 10, 10) - 2)
 										if approach(target.pos, reach, function() return not cancel() and inDim() and pr.Parent ~= nil and not K.Fleeing end) then
@@ -26821,7 +27051,11 @@ do
 					end,
 				})
 				local S = K.S
-				local sec = halloweenTab:CreateSection({ Name = "Halloween", Expanded = true })
+				local sec = halloweenTab:CreateSection({ Name = "Halloween Steal", Expanded = true })
+				local farmSec = halloweenTab:CreateSection({ Name = "Halloween Farming", Expanded = true })
+				local questSec = halloweenTab:CreateSection({ Name = "Echo Quest & Phantom Express", Expanded = false })
+				local travelSec = halloweenTab:CreateSection({ Name = "Travel & Shops", Expanded = false })
+				local alertSec = halloweenTab:CreateSection({ Name = "Alerts", Expanded = false })
 				local statusRow = sec:CreateText({ Name = "Halloween Status", Text = "Loading..." })
 				K.env.onTick = function()
 					statusRow:Set(K.StatusLine .. "\n" .. (K.Status or ""))
@@ -26894,82 +27128,82 @@ do
 					end)
 					addCleanup(function() saeApi.Method.Apply = baseApply end)
 				end
-				sec:CreateToggle({ Name = "Auto Hit Mobs", Default = false, NoRestore = true,
+				farmSec:CreateToggle({ Name = "Auto Hit Mobs", Default = false, NoRestore = true,
 					Note = "flies to the monsters of the dimension and swings the best bat of your backpack at them",
 					Callback = function(on) K.setKill(on == true) end })
-				sec:CreateDropdown({ Name = "Mob To Hit", Options = K.MONSTERS, Default = S.Monster,
+				farmSec:CreateDropdown({ Name = "Mob To Hit", Options = K.MONSTERS, Default = S.Monster,
 					Callback = function(v) if table.find(K.MONSTERS, v) then S.Monster = v end end })
-				sec:CreateToggle({ Name = "Auto Return Pumpkin Event", Default = false, NoRestore = true,
+				farmSec:CreateToggle({ Name = "Auto Return Pumpkin Event", Default = false, NoRestore = true,
 					Note = "Pumpkin Moon only: catches the walking pumpkins and carries them to the pumpkin deposit area, enters the dimension when the event starts",
 					Callback = function(on) K.setPumpkinReturn(on == true) end })
-				sec:CreateToggle({ Name = "Auto Farm Halloween Egg", Default = false, NoRestore = true,
+				farmSec:CreateToggle({ Name = "Auto Farm Halloween Egg", Default = false, NoRestore = true,
 					Note = "opens the Halloween egg at your base every few seconds; can run together with Auto Steal Halloween Egg",
 					Callback = function(on) K.setOpenEgg(on == true) end })
-				sec:CreateToggle({ Name = "Auto Fish", Default = false, NoRestore = true,
+				farmSec:CreateToggle({ Name = "Auto Fish", Default = false, NoRestore = true,
 					Note = "needs the Haunted Rod (finish Auto Echo Quest first): casts with a perfect charge at the Ghost Fisherman's ripples, clicks through the reel and dodges the ghost fish chase",
 					Callback = function(on) K.setFish(on == true) end })
 				local questOn, questPick = false, {}
-				sec:CreateToggle({ Name = "Auto Echo Quest", Default = false, NoRestore = true,
+				questSec:CreateToggle({ Name = "Auto Echo Quest", Default = false, NoRestore = true,
 					Note = "plays through Echo the ghostly dog's quest (talk, memories, fishing spot, Phantom Express ticket); the extras selected below run along with it",
 					Callback = function(on) questOn = on == true; K.setQuest(questOn, questPick) end })
-				sec:CreateMultiDropdown({ Name = "Echo Quest Extras", Default = {}, Options = K.QUEST_FARMS,
+				questSec:CreateMultiDropdown({ Name = "Echo Quest Extras", Default = {}, Options = K.QUEST_FARMS,
 					Callback = function(picked) questPick = picked; if questOn then K.setQuest(true, picked) end end })
-				sec:CreateToggle({ Name = "Auto Pumpkin Boom", Default = false, NoRestore = true,
+				farmSec:CreateToggle({ Name = "Auto Pumpkin Boom", Default = false, NoRestore = true,
 					Note = "pumpkin boss: flies over the drops the server announces, then hands them in at the altar",
 					Callback = function(on) K.setPumpkin(on == true) end })
-				sec:CreateToggle({ Name = "Auto Buy Halloween Egg", Default = false, NoRestore = true,
+				farmSec:CreateToggle({ Name = "Auto Buy Halloween Egg", Default = false, NoRestore = true,
 					Note = "buys a Halloween Dimension egg with your candy corn as soon as you have the price (the game's own price)",
 					Callback = function(on) K.setBuy(on == true) end })
-				sec:CreateToggle({ Name = "Auto Trade Souls", Default = false, NoRestore = true,
+				questSec:CreateToggle({ Name = "Auto Trade Souls", Default = false, NoRestore = true,
 					Note = "in the Phantom Express town: opens the Soul shop and trades while you have enough souls",
 					Callback = function(on) K.setSouls(on == true) end })
-				sec:CreateToggle({ Name = "Auto Vacuum Ghouler Boss", Default = false, NoRestore = true,
+				questSec:CreateToggle({ Name = "Auto Vacuum Ghouler Boss", Default = false, NoRestore = true,
 					Note = "town boss: stands 42 studs from it with the Ghost Vacuum and sucks it (take the vacuum first)",
 					Callback = function(on) K.setGhouler(on == true) end })
-				sec:CreateToggle({ Name = "Echo Cast And Chase (Experimental)", Default = false, NoRestore = true,
+				questSec:CreateToggle({ Name = "Echo Cast And Chase (Experimental)", Default = false, NoRestore = true,
 					Note = "last stage of Echo's quest: casts at the ripples and follows the chase path itself; off = you do it by hand",
 					Callback = function(on) K.setChase(on == true) end })
-				sec:CreateToggle({ Name = "Auto Play Cursed Island Wars", Default = false, NoRestore = true,
+				farmSec:CreateToggle({ Name = "Auto Play Cursed Island Wars", Default = false, NoRestore = true,
 					Note = "during the event: stays on your island, swings the bat at enemies in reach and fires the pumpkin launcher at them or at their base",
 					Callback = function(on) K.setWars(on == true) end })
-				sec:CreateDropdown({ Name = "Island Wars Target", Options = { "Enemies And Base", "Walls And Crystal" }, Default = S.WarsTarget,
+				farmSec:CreateDropdown({ Name = "Island Wars Target", Options = { "Enemies And Base", "Walls And Crystal" }, Default = S.WarsTarget,
 					Note = "Enemies And Base = players and bots first; Walls And Crystal = only the enemy barrier and crystal",
 					Callback = function(v) S.WarsTarget = tostring(v or "Enemies And Base") end })
-				sec:CreateDropdown({ Name = "Ghost Target", Options = { "Strongest", "Closest" }, Default = S.GhostTarget,
+				questSec:CreateDropdown({ Name = "Ghost Target", Options = { "Strongest", "Closest" }, Default = S.GhostTarget,
 					Note = "town ghosts: the strongest first (Vengeful, Haunted) or the closest",
 					Callback = function(v) S.GhostTarget = tostring(v or "Strongest") end })
-				sec:CreateDropdown({ Name = "Shooting Star Mode", Options = { "Hold", "Bat" }, Default = S.StarMode,
+				farmSec:CreateDropdown({ Name = "Shooting Star Mode", Options = { "Hold", "Bat" }, Default = S.StarMode,
 					Note = "Hold = the game's hold and catch remotes; Bat = hits it with the bat",
 					Callback = function(v) S.StarMode = tostring(v or "Hold") end })
-				sec:CreateToggle({ Name = "Notify When Backpack Is Full", Default = false,
+				alertSec:CreateToggle({ Name = "Notify When Backpack Is Full", Default = false,
 					Note = "tells you once when the game's capacity label shows n/n",
 					Callback = function(on) K.setFull(on == true) end })
 				sec:CreateToggle({ Name = "Run To Safezone When Chased", Default = false, NoRestore = true,
 					Note = "a monster chases you in the dimension: flies to the dimension spawn (an egg in your hands is never dropped)",
 					Callback = function(on) K.escapeOn = on == true end })
-				sec:CreateToggle({ Name = "Event Alerts", Default = true,
+				alertSec:CreateToggle({ Name = "Event Alerts", Default = true,
 					Note = "Phantom Express arrival, Blood Moon, shooting star, portal state",
 					Callback = function(on) K.alertsOn = on == true end })
 
-				sec:CreateButton({ Name = "Halloween Shop", ButtonText = "Fly", Callback = function()
+				travelSec:CreateButton({ Name = "Halloween Shop", ButtonText = "Fly", Callback = function()
 					task.spawn(function()
 						if game:GetService("Players").LocalPlayer:GetAttribute("InHalloweenDimension") ~= true then K.enter() end
 						K.openShop()
 					end)
 				end })
-				sec:CreateButton({ Name = "Soul Shop (Spirit Guardian)", ButtonText = "Fly", Callback = function() task.spawn(K.openSoulShop) end })
-				sec:CreateButton({ Name = "Enter Halloween Dimension", ButtonText = "Tween", Callback = function() task.spawn(K.enter, nil, "tween") end })
-				sec:CreateButton({ Name = "Back To The World", ButtonText = "Tween", Callback = function() task.spawn(K.leave, nil, "tween") end })
+				travelSec:CreateButton({ Name = "Soul Shop (Spirit Guardian)", ButtonText = "Fly", Callback = function() task.spawn(K.openSoulShop) end })
+				travelSec:CreateButton({ Name = "Enter Halloween Dimension", ButtonText = "Tween", Callback = function() task.spawn(K.enter, nil, "tween") end })
+				travelSec:CreateButton({ Name = "Back To The World", ButtonText = "Tween", Callback = function() task.spawn(K.leave, nil, "tween") end })
 
-				sec:CreateSlider({ Name = "Halloween Fly Speed", Min = 50, Max = 115, Default = S.SpeedPct, Increment = 1, AllowDecimals = false,
+				travelSec:CreateSlider({ Name = "Halloween Fly Speed", Min = 50, Max = 115, Default = S.SpeedPct, Increment = 1, AllowDecimals = false,
 					Note = "% of your walk speed; 115 is the maximum (faster = the server rewinds you)",
 					Callback = function(v) S.SpeedPct = math.min(tonumber(v) or 110, 115) end })
-				sec:CreateSlider({ Name = "Halloween Fly Height", Min = 5, Max = 120, Default = S.FlyHeight, Increment = 5, AllowDecimals = false,
+				travelSec:CreateSlider({ Name = "Halloween Fly Height", Min = 5, Max = 120, Default = S.FlyHeight, Increment = 5, AllowDecimals = false,
 					Callback = function(v) S.FlyHeight = tonumber(v) or 30 end })
-				sec:CreateSlider({ Name = "Phantom Express Stay", Min = 20, Max = 600, Default = S.TrainStay, Increment = 10, AllowDecimals = false,
+				questSec:CreateSlider({ Name = "Phantom Express Stay", Min = 20, Max = 600, Default = S.TrainStay, Increment = 10, AllowDecimals = false,
 					Note = "seconds spent in the train town before Auto Board uses Return to Halloween (only when the game enables the prompt)",
 					Callback = function(v) S.TrainStay = tonumber(v) or 90 end })
-				sec:CreateButton({ Name = "Copy Quest State", ButtonText = "Copy", ConfirmText = "Copied",
+				questSec:CreateButton({ Name = "Copy Quest State", ButtonText = "Copy", ConfirmText = "Copied",
 					Callback = function() K.copyScan() end })
 				K.HubReady = true
 			end)
@@ -26983,14 +27217,14 @@ do
 	do
 		local eventsTab = lib.eventsTab
 		if eventsTab then
-			local rallyRaceSection = eventsTab:CreateSection({ Name = "Rally Race", Expanded = true })
-			local rallyStatus = rallyRaceSection:CreateText({ Name = "Status", Text = "Idle" })
+			local hollowSection = eventsTab:CreateSection({ Name = "The Hollow", Expanded = true })
+			local rallyStatus = hollowSection:CreateText({ Name = "Status", Text = "Idle" })
 
 			local autoRally = false
 			local autoJoin = false
-			local raceSpeedScale = 1.0
+			local raceSpeedScale = 1.5
 
-			local eventShopSection = eventsTab:CreateSection({ Name = "Event Shop", Expanded = true })
+			local eventShopSection = eventsTab:CreateSection({ Name = "Event Shop", Expanded = false })
 			local shopStatus = eventShopSection:CreateText({ Name = "Status", Text = "Idle" })
 			local autoBuyShop = false
 			local eventOffers = { "MutationToken", "CashBooster", "SpeedBoost", "TreadmillBoost", "RacingBat" }
@@ -27008,76 +27242,40 @@ do
 			end)
 			local selectedShopTarget = eventOffers[1] or "MutationToken"
 
-			local function racePhase()
-				local track = workspace:FindFirstChild("RaceTrack")
-				return track and track:GetAttribute("RacePhase") or nil
-			end
-
-			local function raceLive()
-				if localPlayer:GetAttribute("RaceId") ~= nil then return true end
-				if racePhase() ~= nil then return true end
-				return workspace:GetAttribute("RaceRallyRunning") == true
-			end
-
 			local function raceJoined()
 				return localPlayer:GetAttribute("RaceId") ~= nil
 			end
 
-			local function raceStage()
-				local phase = racePhase()
-				if raceJoined() then return "Racing" end
-				return phase or "Idle"
+			local function joinOpen()
+				local endsAt = workspace:GetAttribute("TheHollowJoinEndsAt")
+				return type(endsAt) == "number" and endsAt > workspace:GetServerTimeNow()
 			end
 
-			local function findRallyArea()
-				local raceTrack = workspace:FindFirstChild("RaceTrack")
-				if raceTrack then return raceTrack end
-				local portal = workspace:FindFirstChild("RaceRallyPortal", true)
-				if portal then return portal end
-				for _, name in ipairs({ "RaceTrack", "RaceRallyPortal", "RaceRally", "MountRace", "Rally", "RallyEvent", "RaceArea", "Course", "Track", "Race" }) do
-					local area = workspace:FindFirstChild(name)
-					if area then return area end
-				end
-				local eventsFolder = workspace:FindFirstChild("Events")
-				if eventsFolder then
-					for _, name in ipairs({ "RaceTrack", "RaceRallyPortal", "RaceRally", "MountRace", "Rally", "Race", "Course", "Track" }) do
-						local area = eventsFolder:FindFirstChild(name)
-						if area then return area end
+			local function findTrack()
+				local raceId = localPlayer:GetAttribute("RaceId")
+				if type(raceId) == "string" then
+					for _, track in ipairs(CollectionService:GetTagged("RaceTrack")) do
+						if track.Name == raceId then return track end
 					end
 				end
-				return nil
+				return workspace:FindFirstChild("TheHollowTrack")
+			end
+
+			local function goAt(track)
+				local heats = track and track:FindFirstChild("RaceHeats")
+				local heat = heats and heats:FindFirstChild(tostring(localPlayer:GetAttribute("RaceHeat")))
+				return heat and tonumber(heat:GetAttribute("RaceGoAt")) or nil
 			end
 
 			--!mv:vm skid
-			local function getCheckpoints(rallyArea)
-				if not rallyArea then return {} end
+			local function getCheckpoints(track)
 				local points = {}
-				local attTrack = rallyArea:FindFirstChild("AttachmentTrack")
-				if attTrack then
-					for _, att in ipairs(attTrack:GetChildren()) do
-						local n = tonumber(att.Name)
-						if n and (att:IsA("Attachment") or att:IsA("BasePart")) then
-							table.insert(points, {
-								inst = att,
-								order = n,
-								pos = att:IsA("Attachment") and att.WorldPosition or att.Position,
-							})
-						end
-					end
-					table.sort(points, function(a, b) return a.order < b.order end)
-					return points
-				end
-				local cpFolder = rallyArea:FindFirstChild("Checkpoints") or rallyArea:FindFirstChild("Gates") or rallyArea
-				for _, child in ipairs(cpFolder:GetChildren()) do
-					if child:IsA("BasePart") or child:IsA("Model") then
-						local n = child.Name:match("(%d+)")
-						if n or child.Name:find("CP") or child.Name:find("Point") or child.Name:find("Gate") then
-							table.insert(points, {
-								inst = child,
-								order = tonumber(n) or 999,
-								pos = child:IsA("BasePart") and child.Position or (child:FindFirstChildWhichIsA("BasePart") and child:FindFirstChildWhichIsA("BasePart").Position),
-							})
-						end
+				local attTrack = track and track:FindFirstChild("AttachmentTrack")
+				if not attTrack then return points end
+				for _, att in ipairs(attTrack:GetChildren()) do
+					local n = tonumber(att.Name)
+					if n and (att:IsA("Attachment") or att:IsA("BasePart")) then
+						points[#points + 1] = { order = n, pos = att:IsA("Attachment") and att.WorldPosition or att.Position }
 					end
 				end
 				table.sort(points, function(a, b) return a.order < b.order end)
@@ -27085,28 +27283,11 @@ do
 			end
 
 			local function findEventRemotes()
-				local remotes = { Buy = nil, Join = nil, State = nil, Claim = nil, Equip = nil }
+				local remotes = {}
 				local net = ReplicatedStorage:FindFirstChild("Packages") and ReplicatedStorage.Packages:FindFirstChild("Networking")
 				if net then
 					remotes.Buy = net:FindFirstChild("RF/RaceRally/AskBuy")
-					remotes.Claim = net:FindFirstChild("RF/RaceRally/AskClaimMilestone")
-					remotes.Equip = net:FindFirstChild("RF/RaceRally/AskEquipRacer")
-					remotes.Leave = net:FindFirstChild("RE/MountRace/AskLeave")
-					remotes.PowerUp = net:FindFirstChild("RE/MountRace/PowerUp")
-					if not remotes.Buy then
-						for _, child in ipairs(net:GetChildren()) do
-							local lower = child.Name:lower()
-							if lower:find("rally") or lower:find("race") or lower:find("eventshop") then
-								if lower:find("buy") or lower:find("purchase") then
-									remotes.Buy = child
-								elseif lower:find("join") or lower:find("enter") or lower:find("queue") then
-									remotes.Join = child
-								elseif lower:find("state") or lower:find("info") or lower:find("data") then
-									remotes.State = child
-								end
-							end
-						end
-					end
+					remotes.Enter = net:FindFirstChild("RF/TheHollow/AskEnter")
 				end
 				return remotes
 			end
@@ -27116,55 +27297,64 @@ do
 				local remotes = findEventRemotes()
 				if remotes.Buy and remotes.Buy:IsA("RemoteFunction") then
 					local ok, res = pcall(remotes.Buy.InvokeServer, remotes.Buy, itemId or "MutationToken")
-					if ok then
-						shopStatus:Set("Purchased: " .. tostring(itemId or "MutationToken"))
-						return true
-					else
-						shopStatus:Set("Purchase failed: " .. tostring(res))
-						return false
-					end
-				elseif remotes.Buy and remotes.Buy:IsA("RemoteEvent") then
-					pcall(remotes.Buy.FireServer, remotes.Buy, itemId or "MutationToken")
-					shopStatus:Set("Purchase requested")
-					return true
+					shopStatus:Set(ok and ("Purchased: " .. tostring(itemId or "MutationToken")) or ("Purchase failed: " .. tostring(res)))
+					return ok
 				end
 				shopStatus:Set("Event buy remote not detected")
 				return false
 			end
 
-			rallyRaceSection:CreateToggle({
-				Name = "Auto Rally Race",
-				Note = "Automatically navigate to the race area and complete rally checkpoints",
+			--!mv:vm skid
+			local function enterHollow()
+				local enter = findEventRemotes().Enter
+				if not (enter and enter:IsA("RemoteFunction")) then
+					return "join remote not found"
+				end
+				local ok, joined, reason = pcall(enter.InvokeServer, enter)
+				if ok and joined then
+					return nil
+				end
+				return ok and tostring(reason or "refused") or tostring(joined)
+			end
+
+			local rallyGen = 0
+			local rallyRun = false
+			local nextJoinAt = 0
+			local nextBuyAt = 0
+
+			hollowSection:CreateToggle({
+				Name = "Auto Race",
+				Note = "Rides every lap of The Hollow on the track spline as soon as the race starts",
 				Default = false,
 				Callback = function(enabled)
 					autoRally = enabled == true
 					if not autoRally then
+						rallyGen += 1
 						rallyRun = false
-						lapCooldownUntil = 0
 						saeApi.ReleaseMovement("rally")
 						rallyStatus:Set("Idle")
 					end
 				end,
 			})
 
-			rallyRaceSection:CreateToggle({
-				Name = "Auto Join Race",
-				Note = "Interact with prompts and queue zones to enter the race",
+			hollowSection:CreateToggle({
+				Name = "Auto Join",
+				Note = "Enters The Hollow whenever its join window is open",
 				Default = false,
 				Callback = function(enabled)
 					autoJoin = enabled == true
 				end,
 			})
 
-			rallyRaceSection:CreateSlider({
-				Name = "Race Speed Multiplier",
+			hollowSection:CreateSlider({
+				Name = "Race Speed",
 				Min = 50,
-				Max = 200,
-				Default = 100,
-				Increment = 5,
+				Max = 300,
+				Default = 150,
+				Increment = 10,
 				Unit = "%",
 				Callback = function(val)
-					raceSpeedScale = math.clamp((tonumber(val) or 100) / 100, 0.5, 2.0)
+					raceSpeedScale = math.clamp((tonumber(val) or 150) / 100, 0.5, 3)
 				end,
 			})
 
@@ -27194,16 +27384,9 @@ do
 				end,
 			})
 
-			local rallyGen = 0
-			local rallyRun = false
-			local joinRun = false
-			local lapCooldownUntil = 0
 			scheduler.Add(function()
-				if not autoRally and not autoJoin and not autoBuyShop then
-					return false
-				end
-
-				if autoBuyShop then
+				if autoBuyShop and os.clock() >= nextBuyAt then
+					nextBuyAt = os.clock() + 5
 					pcall(buyEventItem, selectedShopTarget)
 				end
 
@@ -27211,105 +27394,45 @@ do
 					return false
 				end
 
-				if not raceLive() then
-					rallyStatus:Set("Waiting for a rally event to start")
-					rallyRun = false
-					joinRun = false
-					lapCooldownUntil = 0
+				if not raceJoined() then
 					if saeApi.Movement.Owner == "rally" then
+						rallyGen += 1
+						rallyRun = false
 						saeApi.ReleaseMovement("rally")
 					end
-					return false
-				end
-
-				local rallyArea = findRallyArea()
-				if not rallyArea then
-					rallyStatus:Set("Rally is live - looking for the track...")
-					return false
-				end
-
-				local stage = raceStage()
-
-				if autoJoin and not raceJoined() then
-					local portal = workspace:FindFirstChild("RaceRallyPortal", true)
-					if not portal then
-						rallyStatus:Set("Rally is live (" .. stage .. ") - join window not open")
+					if not joinOpen() then
+						rallyStatus:Set("Waiting for The Hollow join window")
 						return false
 					end
-
-					local char = localPlayer.Character
-					local root = char and char:FindFirstChild("HumanoidRootPart")
-					local prompt, promptPart
-					for _, desc in ipairs(portal:GetDescendants()) do
-						local pPart = desc:IsA("ProximityPrompt") and desc.Enabled and desc.Parent
-						if pPart and pPart:IsA("BasePart") then
-							prompt, promptPart = desc, pPart
-							break
-						end
-					end
-
-					if prompt and root and (root.Position - promptPart.Position).Magnitude <= prompt.MaxActivationDistance + 4 then
-						pcall(fireproximityprompt, prompt)
-						rallyStatus:Set("Rally is live (" .. stage .. ") - entering")
+					if not autoJoin then
+						rallyStatus:Set("Join window open - enable Auto Join to enter")
 						return false
 					end
-
-					local joinTarget = promptPart or portal:FindFirstChildWhichIsA("BasePart", true)
-					if not (joinTarget and root) then
-						rallyStatus:Set("Rally is live (" .. stage .. ") - waiting for the join portal")
-						return false
-					end
-
 					if saeApi.Steal and (saeApi.Steal.Active or saeApi.Steal.Carrying) then
+						rallyStatus:Set("Join window open - waiting for Auto Steal")
 						return false
 					end
-
-					if joinRun then
-						rallyStatus:Set("Rally is live (" .. stage .. ") - walking to the join portal")
-						return false
-					end
-
-					if saeApi.ClaimMovement("rally") then
-						local joinGen = rallyGen + 1
-						rallyGen = joinGen
-						joinRun = true
-						local joinDest = joinTarget.Position + Vector3.new(0, 3, 0)
+					if os.clock() >= nextJoinAt then
+						nextJoinAt = os.clock() + 3
+						rallyStatus:Set("Entering The Hollow")
 						task.spawn(function()
-							local function joinCancelled()
-								return not autoJoin or rallyGen ~= joinGen or saeApi.Movement.Owner ~= "rally" or raceJoined() or not raceLive()
+							local refused = enterHollow()
+							if refused then
+								rallyStatus:Set("Join refused: " .. refused)
 							end
-							if saeApi.FlyDirect then
-								saeApi.FlyDirect(joinDest, joinCancelled, "rally")
-							elseif saeApi.FlyTo then
-								saeApi.FlyTo(joinDest, joinCancelled, "rally")
-							end
-							joinRun = false
-							saeApi.ReleaseMovement("rally")
 						end)
 					end
-
-					rallyStatus:Set("Rally is live (" .. stage .. ") - walking to the join portal")
 					return false
 				end
 
-				if not autoRally then
+				if not autoRally or rallyRun then
 					return false
 				end
 
-				if not raceJoined() then
-					rallyStatus:Set("Rally is live (" .. stage .. ") - enable Auto Join Race to enter")
-					return false
-				end
-
-				if saeApi.Steal and (saeApi.Steal.Active or saeApi.Steal.Carrying) then
-					return false
-				end
-
-				if rallyRun then
-					return false
-				end
-
-				if tick() < lapCooldownUntil then
+				local track = findTrack()
+				local start = goAt(track)
+				if start and workspace:GetServerTimeNow() < start then
+					rallyStatus:Set(string.format("On the grid, go in %.0fs", start - workspace:GetServerTimeNow()))
 					return false
 				end
 
@@ -27323,74 +27446,37 @@ do
 
 				task.spawn(function()
 					local function isCancelled()
-						return not autoRally or rallyGen ~= curGen or saeApi.Movement.Owner ~= "rally" or not raceLive()
+						return not autoRally or rallyGen ~= curGen or saeApi.Movement.Owner ~= "rally" or not raceJoined()
 					end
 
-					local checkpoints = getCheckpoints(rallyArea)
-					if #checkpoints == 0 then
-						rallyStatus:Set("In the race - waiting for the track spline")
-						local centerPart = rallyArea:FindFirstChild("PlayerLineUpArea") or rallyArea:FindFirstChild("FinishLine")
-						if centerPart and not isCancelled() then
-							local targetPos = centerPart.Position + Vector3.new(0, 3, 0)
-							if saeApi.FlyDirect then
-								saeApi.FlyDirect(targetPos, isCancelled, "rally")
-							elseif saeApi.FlyTo then
-								saeApi.FlyTo(targetPos, isCancelled, "rally")
-							end
-						end
-						rallyRun = false
-						lapCooldownUntil = tick() + 2
-						saeApi.ReleaseMovement("rally")
-						return
-					end
-
-					local lapFailed = false
 					local trackPoints = {}
-					for _, cp in ipairs(checkpoints) do
-						local cpPos = cp.pos or (cp.inst and (cp.inst:IsA("Attachment") and cp.inst.WorldPosition or (cp.inst:IsA("BasePart") and cp.inst.Position)))
-						if cpPos then
-							trackPoints[#trackPoints + 1] = cpPos + Vector3.new(0, 1.5, 0)
+					for _, cp in ipairs(getCheckpoints(track)) do
+						trackPoints[#trackPoints + 1] = cp.pos + Vector3.new(0, 1.5, 0)
+					end
+
+					if #trackPoints == 0 then
+						rallyStatus:Set("In the race - track spline not found")
+					else
+						local fails = 0
+						while not isCancelled() and fails < 3 do
+							local lap = tonumber(localPlayer:GetAttribute("RaceLap")) or 1
+							local reached = saeApi.FlyTrack(trackPoints, isCancelled, "rally", raceSpeedScale, function(done, total)
+								rallyStatus:Set(string.format("Lap %d - %d/%d", lap, done, total))
+							end)
+							fails = reached and 0 or fails + 1
+						end
+						if not isCancelled() and fails >= 3 then
+							rallyStatus:Set("Could not finish the lap, retrying")
 						end
 					end
 
-					if #trackPoints > 0 and not isCancelled() then
-						local reached = true
-						local char = localPlayer.Character
-						local hrp = char and char:FindFirstChild("HumanoidRootPart")
-						if hrp and (hrp.Position - trackPoints[1]).Magnitude > 120 and saeApi.FlyDirect then
-							rallyStatus:Set("Racing - heading to the start")
-							reached = saeApi.FlyDirect(trackPoints[1], isCancelled, "rally")
-						end
-						if reached and not isCancelled() then
-							if saeApi.FlyTrack then
-								reached = saeApi.FlyTrack(trackPoints, isCancelled, "rally", raceSpeedScale, function(done, total)
-									rallyStatus:Set(string.format("Racing (%d/%d)", done, total))
-								end)
-							else
-								for idx, target in ipairs(trackPoints) do
-									if isCancelled() then break end
-									rallyStatus:Set(string.format("Racing (%d/%d)", idx, #trackPoints))
-									reached = saeApi.FlyDirect(target, isCancelled, "rally")
-									if not reached then break end
-								end
-							end
-						end
-						if not reached and not isCancelled() then
-							lapFailed = true
-						end
-					end
-
-					if not isCancelled() then
-						if lapFailed then
-							rallyStatus:Set("Rally - could not reach a checkpoint, retrying")
-							lapCooldownUntil = tick() + 3
-						else
-							rallyStatus:Set("Lap finished")
-							lapCooldownUntil = tick() + 2.5
-						end
+					if not raceJoined() then
+						local place = localPlayer:GetAttribute("RaceFinishPlace")
+						rallyStatus:Set(place and ("Finished, place " .. tostring(place)) or "Race over")
 					end
 					rallyRun = false
 					saeApi.ReleaseMovement("rally")
+					scheduler.Wake()
 				end)
 
 				return false
