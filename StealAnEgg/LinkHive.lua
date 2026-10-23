@@ -3039,6 +3039,7 @@ do
 			local gateState = { Gate = false, Pending = false, Died = false, BodyAt = 0, RigAt = 0 }
 			local gateLinks = {}
 			do
+				--!mv:vm skid
 				local function watch(character)
 					gateState.Died = false
 					if not character then
@@ -4412,6 +4413,7 @@ do
 				},
 			}
 
+			--!mv:vm skid
 			local function claimIndexEggs()
 				local saveData2 = getSaveData()
 				if not saveData2 then
@@ -4779,6 +4781,37 @@ do
 				waited += RunService.Heartbeat:Wait()
 				frames += 1
 			end
+		end)
+
+		-- the server drops the egg where it last saw the root; only drop once the root stayed on the spot for the sync time
+		saeApi.HoldForDrop = MV_OMIT(function(base, isOff, fix, cancel, keep)
+			local need = saeApi.ServerSyncDelay(base)
+			local total, calm, steady = 0, 0, 0
+			while total < 1.5 and (calm < need or steady < 3) do
+				if cancel and cancel() then
+					return false
+				end
+				local r = saeApi.Root()
+				if r then
+					if isOff(r) then
+						calm, steady = 0, 0
+						pcall(fix)
+					else
+						steady += 1
+					end
+					pcall(function()
+						r.AssemblyLinearVelocity = Vector3.zero
+						r.AssemblyAngularVelocity = Vector3.zero
+					end)
+				end
+				if keep then
+					keep()
+				end
+				local dt = RunService.Heartbeat:Wait()
+				total += dt
+				calm += dt
+			end
+			return calm >= need and steady >= 3
 		end)
 
 		saeApi.SafeCarry.GoHandle = autoStealSection:CreateDropdown({
@@ -9667,12 +9700,19 @@ do
 										stepRoot.AssemblyAngularVelocity = Vector3.zero
 									end)
 
-									local settle = 0
+									local stepSpot = ground + Vector3.new(0, 3.5, 0)
 
-									while settle < 0.12 and not shouldCancelSteal(lineDropPlayer) do
-										settle += RunService.Heartbeat:Wait()
-										tripStop()
-									end
+									saeApi.HoldForDrop(0.12, function(r)
+										local off = r.Position - stepSpot
+										return Vector3.new(off.X, 0, off.Z).Magnitude > 4 or math.abs(off.Y) > 8
+									end, function()
+										local r = saeApi.Root()
+										if r then
+											r.CFrame = CFrame.new(stepSpot) * CFrame.Angles(0, 1.5707963267948966, 0)
+										end
+									end, function()
+										return shouldCancelSteal(lineDropPlayer)
+									end, tripStop)
 
 									str2 = string.format("Delivery step %d/%d: dropping the egg", hopStops, hopStopsWanted + 1)
 									pcall(function()
@@ -9792,16 +9832,18 @@ do
 				end
 
 				if safeCarry.Hops and steal.Carrying then
-					if safeCarry.Teleport then
-						saeApi.HoldForServer(0.05, nil, function()
-							return not steal.Carrying or shouldCancelSteal(lineDropPlayer)
-						end)
-					else
-						local hopWait = 0
-						while hopWait < safeCarry.DropDelay and steal.Carrying and not shouldCancelSteal(lineDropPlayer) do
-							hopWait += RunService.Heartbeat:Wait()
+					local teleporting = safeCarry.Teleport
+					saeApi.HoldForDrop(teleporting and 0.05 or safeCarry.DropDelay, function(r)
+						if r.Position.Y < vector.Y - 25 then
+							return true
 						end
-					end
+						if teleporting then
+							return r.Position.X - vector.X > 6
+						end
+						return Vector3.new(r.Position.X - vector.X, 0, r.Position.Z - vector.Z).Magnitude > 6
+					end, landAtLine, function()
+						return not steal.Carrying or shouldCancelSteal(lineDropPlayer)
+					end)
 
 					if steal.Carrying then
 						str2 = "Line Drop: dropping the egg next to the line"
@@ -18151,6 +18193,7 @@ end
 			end
 		end)
 
+		--!mv:vm skid
 		local function stopAntiRagdoll()
 			flag4 = false
 			ragdollGeneration += 1
@@ -18170,6 +18213,7 @@ end
 			humanoid = nil
 		end
 
+		--!mv:vm skid
 		local function startAntiRagdoll()
 			stopAntiRagdoll()
 			flag4 = true
@@ -18452,6 +18496,7 @@ end
 			return prompt2.HoldDuration
 		end
 
+		--!mv:vm skid
 		local function startPromptWatcher()
 			if connection then
 				return
@@ -18486,6 +18531,7 @@ end
 			end)
 		end
 
+		--!mv:vm skid
 		local function stopPromptWatcher()
 			for k, holdDuration in pairs(promptHoldDurations) do
 				if k and k.Parent then
@@ -19866,6 +19912,7 @@ end
 			return quickPaths
 		end
 
+		--!mv:vm skid
 		local function areHitsPinned()
 			local pinnedFeaturesState, pinGroupsState = getQuickPinStates()
 			if not pinnedFeaturesState or not pinGroupsState then
@@ -19896,6 +19943,7 @@ end
 			end
 		end
 
+		--!mv:vm skid
 		local function toggleHitsOnQuickBar()
 			local pinnedFeaturesSnapshot, pinGroupsSnapshot = getQuickPinStates()
 			if not pinnedFeaturesSnapshot or not pinGroupsSnapshot then
@@ -26980,6 +27028,7 @@ do
 							end
 						end
 					end
+					--!mv:vm skid
 					local function hubReport()
 						local out = {}
 						local on = {}
@@ -27283,10 +27332,24 @@ do
 				local speed = topSpeed * speedScale
 				local heat = goHeat(track)
 				local character = localPlayer.Character
-				local mount = character and character:FindFirstChild("RaceMount")
 				local root = character and character:FindFirstChild("HumanoidRootPart")
-				if not (MountRace and TrackPath and mount and root and track and track:FindFirstChild("AttachmentTrack")) then
+				if not (character and root and track and track:FindFirstChild("AttachmentTrack")) then
 					return "race mount or track path not found"
+				end
+				local function readyMount()
+					local found = character:FindFirstChild("RaceMount")
+					if found and found:FindFirstChild("HumanoidRootPart") and found:FindFirstChild("Hitbox") then
+						return found
+					end
+				end
+				local mount = readyMount()
+				local mountWaitEnds = os.clock() + 10
+				while not mount and os.clock() < mountWaitEnds and not isCancelled() do
+					task.wait(0.1)
+					mount = readyMount()
+				end
+				if not mount then
+					return "race mount not found"
 				end
 				local ok, path = pcall(TrackPath.new, track.AttachmentTrack)
 				if not ok then
@@ -27306,6 +27369,7 @@ do
 				local finishedAt = localPlayer:GetAttribute("RaceFinishTime")
 				local distance = path:Project(root.Position, 0, path.Length, path.Length)
 				local lastReport = 0
+				local lostSince
 				while not isCancelled() do
 					local dt = math.min(RunService.Heartbeat:Wait(), 0.25)
 					if localPlayer:GetAttribute("RaceFinishTime") ~= finishedAt or (heat and heat:GetAttribute("RacePhase") == "Results") then
@@ -27314,6 +27378,15 @@ do
 					if not root.Parent then
 						return "character gone"
 					end
+					mount = readyMount()
+					if not mount then
+						lostSince = lostSince or os.clock()
+						if os.clock() - lostSince > 10 then
+							return "race mount lost"
+						end
+						continue
+					end
+					lostSince = nil
 					distance += speed * dt
 					local frame = MountRace.RiderFrame(mount, path:FrameAt(distance))
 					if controller then
