@@ -5241,7 +5241,7 @@ do
 				local args = { ... }
 				local first = args[1]
 
-				if type(first) == "table" and first.Action == "Relocate" then
+				if (type(first) == "table" and first.Action == "Relocate") or (type(first) == "string" and first:find('"Action":"Relocate"', 1, true)) then
 					A.RelocateAt = os.clock()
 				end
 
@@ -9236,7 +9236,7 @@ do
 
 				pcall(function()
 					connection = networking["RE/RigSync/Refresh"].OnClientEvent:Connect(function(rigSyncAction)
-						if type(rigSyncAction) == "table" and rigSyncAction.Action == "Relocate" then
+						if (type(rigSyncAction) == "table" and rigSyncAction.Action == "Relocate") or (type(rigSyncAction) == "string" and rigSyncAction:find('"Action":"Relocate"', 1, true)) then
 							flag3 = true
 						end
 					end)
@@ -10262,7 +10262,7 @@ end)
 
 pcall(function()
 	conns[#conns + 1] = remote("RE/RigSync/Refresh").OnClientEvent:Connect(function(rigRefreshAction)
-		if type(rigRefreshAction) == "table" and rigRefreshAction.Action == "Relocate" then
+		if (type(rigRefreshAction) == "table" and rigRefreshAction.Action == "Relocate") or (type(rigRefreshAction) == "string" and rigRefreshAction:find('"Action":"Relocate"', 1, true)) then
 			state.PulledAt = os.clock()
 		end
 	end)
@@ -24126,7 +24126,7 @@ do
 					end)
 					local hasRelocate; hasRelocate = CTN_JIT(function(v, d)
 						d = d or 0
-						if v == "Relocate" then return true end
+						if v == "Relocate" or (type(v) == "string" and v:find('"Action":"Relocate"', 1, true)) then return true end
 						if d < 3 and type(v) == "table" then
 							if v.Action == "Relocate" then return true end
 							for _, x in pairs(v) do if hasRelocate(x, d + 1) then return true end end
@@ -26755,32 +26755,80 @@ do
 			local function findTrack()
 				local raceId = localPlayer:GetAttribute("RaceId")
 				if type(raceId) == "string" then
-					for _, track in ipairs(CollectionService:GetTagged("RaceTrack")) do
+					for _, track in ipairs(game:GetService("CollectionService"):GetTagged("RaceTrack")) do
 						if track.Name == raceId then return track end
 					end
 				end
 				return workspace:FindFirstChild("TheHollowTrack")
 			end
 
-			local function goAt(track)
+			local function goHeat(track)
 				local heats = track and track:FindFirstChild("RaceHeats")
-				local heat = heats and heats:FindFirstChild(tostring(localPlayer:GetAttribute("RaceHeat")))
-				return heat and tonumber(heat:GetAttribute("RaceGoAt")) or nil
+				return heats and heats:FindFirstChild(tostring(localPlayer:GetAttribute("RaceHeat")))
 			end
 
-			local getCheckpoints = CTN_JIT(function(track)
-				local points = {}
-				local attTrack = track and track:FindFirstChild("AttachmentTrack")
-				if not attTrack then return points end
-				for _, att in ipairs(attTrack:GetChildren()) do
-					local n = tonumber(att.Name)
-					if n and (att:IsA("Attachment") or att:IsA("BasePart")) then
-						points[#points + 1] = { order = n, pos = att:IsA("Attachment") and att.WorldPosition or att.Position }
+			-- rides the game's own track path (straight segments + up vectors) in the exact pose its respawner uses;
+			-- the mount controller's Place keeps it grounded, so it never counts as falling off the map
+			local driveRace = CTN_NO_VIRTUALIZE(function(track, speed, isCancelled, onProgress)
+				local RunService = game:GetService("RunService")
+				local okRace, MountRace = pcall(require, ReplicatedStorage.Data.MountRace)
+				local okPath, TrackPath = pcall(require, ReplicatedStorage.Shared.Modules.RaceTrackPath)
+				if not (okRace and okPath) then
+					return "race modules not found"
+				end
+				local character = localPlayer.Character
+				local mount = character and character:FindFirstChild("RaceMount")
+				local root = character and character:FindFirstChild("HumanoidRootPart")
+				if not (MountRace and TrackPath and mount and root and track and track:FindFirstChild("AttachmentTrack")) then
+					return "race mount or track path not found"
+				end
+				local ok, path = pcall(TrackPath.new, track.AttachmentTrack)
+				if not ok then
+					return "track path: " .. tostring(path)
+				end
+				local controller
+				if type(filtergc) == "function" then
+					pcall(function()
+						for _, t in ipairs(filtergc("table", { Keys = { "AirSeconds", "Launched", "Rig" } }, false)) do
+							if type(t.Rig) == "table" and t.Rig.Root == root then
+								controller = t
+								break
+							end
+						end
+					end)
+				end
+				local finishedAt = localPlayer:GetAttribute("RaceFinishTime")
+				local distance = path:Project(root.Position, 0, path.Length, path.Length)
+				local lastReport = 0
+				while not isCancelled() do
+					local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
+					if localPlayer:GetAttribute("RaceFinishTime") ~= finishedAt then
+						return "finished"
+					end
+					if not root.Parent then
+						return "character gone"
+					end
+					distance += speed * dt
+					local frame = MountRace.RiderFrame(mount, path:FrameAt(distance))
+					if controller then
+						controller:Place(frame)
+					else
+						root.CFrame = frame
+						root.AssemblyLinearVelocity = Vector3.zero
+						root.AssemblyAngularVelocity = Vector3.zero
+					end
+					if os.clock() - lastReport > 0.4 then
+						lastReport = os.clock()
+						pcall(onProgress, distance, path.Length)
 					end
 				end
-				table.sort(points, function(a, b) return a.order < b.order end)
-				return points
+				return "cancelled"
 			end)
+
+			local function goAt(track)
+				local heat = goHeat(track)
+				return heat and tonumber(heat:GetAttribute("RaceGoAt")) or nil
+			end
 
 			local function findEventRemotes()
 				local remotes = {}
@@ -26837,7 +26885,7 @@ do
 
 			hollowSection:CreateToggle({
 				Name = "Auto Join",
-				Note = "Enters The Hollow whenever its join window is open",
+				Note = "Presses Teleport To Race for you whenever you are not in a race",
 				Default = false,
 				Callback = function(enabled)
 					autoJoin = enabled == true
@@ -26898,21 +26946,17 @@ do
 						rallyRun = false
 						saeApi.ReleaseMovement("rally")
 					end
-					if not joinOpen() then
-						rallyStatus:Set("Waiting for The Hollow join window")
-						return false
-					end
 					if not autoJoin then
-						rallyStatus:Set("Join window open - enable Auto Join to enter")
+						rallyStatus:Set("Not in a race - enable Auto Join to enter")
 						return false
 					end
 					if saeApi.Steal and (saeApi.Steal.Active or saeApi.Steal.Carrying) then
-						rallyStatus:Set("Join window open - waiting for Auto Steal")
+						rallyStatus:Set("Waiting for Auto Steal before entering")
 						return false
 					end
 					if os.clock() >= nextJoinAt then
 						nextJoinAt = os.clock() + 3
-						rallyStatus:Set("Entering The Hollow")
+						rallyStatus:Set(joinOpen() and "Entering The Hollow (race forming)" or "Entering The Hollow")
 						task.spawn(function()
 							local refused = enterHollow()
 							if refused then
@@ -26947,25 +26991,14 @@ do
 						return not autoRally or rallyGen ~= curGen or saeApi.Movement.Owner ~= "rally" or not raceJoined()
 					end
 
-					local trackPoints = {}
-					for _, cp in ipairs(getCheckpoints(track)) do
-						trackPoints[#trackPoints + 1] = cp.pos + Vector3.new(0, 1.5, 0)
-					end
-
-					if #trackPoints == 0 then
-						rallyStatus:Set("In the race - track spline not found")
-					else
-						local fails = 0
-						while not isCancelled() and fails < 3 do
-							local lap = tonumber(localPlayer:GetAttribute("RaceLap")) or 1
-							local reached = saeApi.FlyTrack(trackPoints, isCancelled, "rally", raceSpeedScale, function(done, total)
-								rallyStatus:Set(string.format("Lap %d - %d/%d", lap, done, total))
-							end)
-							fails = reached and 0 or fails + 1
-						end
-						if not isCancelled() and fails >= 3 then
-							rallyStatus:Set("Could not finish the lap, retrying")
-						end
+					local heat = goHeat(track)
+					local laps = tonumber(heat and heat:GetAttribute("RaceLaps")) or 3
+					local result = driveRace(track, 400 * raceSpeedScale, isCancelled, function(distance, length)
+						local lap = tonumber(localPlayer:GetAttribute("RaceLap")) or 1
+						rallyStatus:Set(string.format("Lap %d/%d - %d%%", lap, laps, math.floor((distance % length) / length * 100)))
+					end)
+					if result ~= "finished" and not isCancelled() then
+						rallyStatus:Set("Race drive stopped: " .. tostring(result))
 					end
 
 					if not raceJoined() then
