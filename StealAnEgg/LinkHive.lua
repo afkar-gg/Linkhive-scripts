@@ -2773,7 +2773,7 @@ do
 				BeatGuard = false,
 				SlowUntil = 0,
 				SlowFactor = 0.3,
-				InstantSteal = true,
+				InstantSteal = false,
 				Teleport = true,
 				GoMethod = "Semi TP",
 				RedoStuds = 150,
@@ -4861,7 +4861,7 @@ do
 			Name = "Delivery Method",
 			Note = "Normal (walk) / Instant TP (standalone: run to the egg, take it, hop home with instantTP) / Delivery Stop (hops with stops) / Instant Steal (standalone: decoy, run to the egg, instantTP home, then the treadmill)",
 			Options = saeApi.Method.Names,
-			Default = "Instant Steal",
+			Default = "Instant TP",
 			Callback = function(deliveryMethodName)
 				if saeApi.MethodReady and table.find(saeApi.Method.Names, deliveryMethodName) and saeApi.Method.Current() ~= deliveryMethodName then
 					saeApi.Method.Apply(deliveryMethodName)
