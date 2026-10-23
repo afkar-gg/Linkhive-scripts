@@ -27222,7 +27222,7 @@ do
 
 			local autoRally = false
 			local autoJoin = false
-			local raceSpeedScale = 1.5
+			local raceSpeedScale = 1.4
 
 			local eventShopSection = eventsTab:CreateSection({ Name = "Event Shop", Expanded = false })
 			local shopStatus = eventShopSection:CreateText({ Name = "Status", Text = "Idle" })
@@ -27261,6 +27261,7 @@ do
 				return workspace:FindFirstChild("TheHollowTrack")
 			end
 
+			--!mv:omit
 			local function goHeat(track)
 				local heats = track and track:FindFirstChild("RaceHeats")
 				return heats and heats:FindFirstChild(tostring(localPlayer:GetAttribute("RaceHeat")))
@@ -27268,13 +27269,19 @@ do
 
 			-- rides the game's own track path (straight segments + up vectors) in the exact pose its respawner uses;
 			-- the mount controller's Place keeps it grounded, so it never counts as falling off the map
-			local driveRace = MV_OMIT(function(track, speed, isCancelled, onProgress)
+			local driveRace = MV_OMIT(function(track, speedScale, isCancelled, onProgress)
 				local RunService = game:GetService("RunService")
 				local okRace, MountRace = pcall(require, ReplicatedStorage.Data.MountRace)
 				local okPath, TrackPath = pcall(require, ReplicatedStorage.Shared.Modules.RaceTrackPath)
 				if not (okRace and okPath) then
 					return "race modules not found"
 				end
+				local topSpeed = 120
+				pcall(function()
+					topSpeed = require(ReplicatedStorage.Shared.Flags.MountRaceFlags).TopSpeed:Get()
+				end)
+				local speed = topSpeed * speedScale
+				local heat = goHeat(track)
 				local character = localPlayer.Character
 				local mount = character and character:FindFirstChild("RaceMount")
 				local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -27300,8 +27307,8 @@ do
 				local distance = path:Project(root.Position, 0, path.Length, path.Length)
 				local lastReport = 0
 				while not isCancelled() do
-					local dt = math.min(RunService.Heartbeat:Wait(), 0.1)
-					if localPlayer:GetAttribute("RaceFinishTime") ~= finishedAt then
+					local dt = math.min(RunService.Heartbeat:Wait(), 0.25)
+					if localPlayer:GetAttribute("RaceFinishTime") ~= finishedAt or (heat and heat:GetAttribute("RacePhase") == "Results") then
 						return "finished"
 					end
 					if not root.Parent then
@@ -27395,13 +27402,14 @@ do
 
 			hollowSection:CreateSlider({
 				Name = "Race Speed",
-				Min = 50,
-				Max = 300,
-				Default = 150,
-				Increment = 10,
+				Note = "% of the mount's top speed; 160 is a boost pad, faster and the server stops counting your laps",
+				Min = 100,
+				Max = 160,
+				Default = 140,
+				Increment = 5,
 				Unit = "%",
 				Callback = function(val)
-					raceSpeedScale = math.clamp((tonumber(val) or 150) / 100, 0.5, 3)
+					raceSpeedScale = math.clamp((tonumber(val) or 140) / 100, 1, 1.6)
 				end,
 			})
 
@@ -27473,9 +27481,17 @@ do
 				end
 
 				local track = findTrack()
+				local heat = goHeat(track)
+				local phase = heat and heat:GetAttribute("RacePhase")
 				local start = goAt(track)
-				if start and workspace:GetServerTimeNow() < start then
-					rallyStatus:Set(string.format("On the grid, go in %.0fs", start - workspace:GetServerTimeNow()))
+				if phase ~= "Racing" or not start or workspace:GetServerTimeNow() < start then
+					if heat and heat:GetAttribute("RaceWaitForOthers") == true or phase == "Joining" then
+						rallyStatus:Set("Waiting for players...")
+					elseif start then
+						rallyStatus:Set(string.format("On the grid, go in %.0fs", math.max(0, start - workspace:GetServerTimeNow())))
+					else
+						rallyStatus:Set("On the grid - " .. tostring(phase or "waiting for the start"))
+					end
 					return false
 				end
 
@@ -27494,7 +27510,7 @@ do
 
 					local heat = goHeat(track)
 					local laps = tonumber(heat and heat:GetAttribute("RaceLaps")) or 3
-					local result = driveRace(track, 400 * raceSpeedScale, isCancelled, function(distance, length)
+					local result = driveRace(track, raceSpeedScale, isCancelled, function(distance, length)
 						local lap = tonumber(localPlayer:GetAttribute("RaceLap")) or 1
 						rallyStatus:Set(string.format("Lap %d/%d - %d%%", lap, laps, math.floor((distance % length) / length * 100)))
 					end)
