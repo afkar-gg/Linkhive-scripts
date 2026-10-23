@@ -2698,7 +2698,7 @@ do
 				InstantSteal = true,
 				Teleport = true,
 				GoMethod = "Semi TP",
-				RedoStuds = 600,
+				RedoStuds = 150,
 				PingExtra = 0,
 				StopMode = false,
 				LineDrop = true,
@@ -4671,7 +4671,7 @@ do
 			pcall(function()
 				fps = workspace:GetRealPhysicsFPS()
 			end)
-			return math.clamp(base + ping + 2 / math.max(fps, 10) + saeApi.PingLag(), base, 1.6)
+			return math.clamp(base + ping + 2 / math.max(fps, 10) + saeApi.PingLag() + (saeApi.DropExtra or 0), base, 1.8)
 		end)
 		saeApi.HoldForServer = CTN_NO_VIRTUALIZE(function(base, keep, cancel)
 			local need = saeApi.ServerSyncDelay(base)
@@ -4777,11 +4777,11 @@ do
 			Note = "Semi TP: if the egg ends up this many studs or more from the safe zone (the guard sent it back, someone took it), teleport to it again instead of trying to bring it home from there. 0 turns it off",
 			Min = 0,
 			Max = 2500,
-			Default = 600,
-			Increment = 50,
+			Default = 150,
+			Increment = 10,
 			Unit = " studs",
 			Callback = function(studs)
-				saeApi.SafeCarry.RedoStuds = math.clamp(tonumber(studs) or 600, 0, 2500)
+				saeApi.SafeCarry.RedoStuds = math.clamp(tonumber(studs) or 150, 0, 2500)
 			end,
 		})
 
@@ -10783,12 +10783,22 @@ local grab = CTN_NO_VIRTUALIZE(function(uid, timeout)
 	return state.Carrying and state.Uid == uid
 end)
 
-local eggTooFar = CTN_NO_VIRTUALIZE(function(uid)
+local droppedEgg = CTN_NO_VIRTUALIZE(function(uid)
+	local egg = eggNow(uid, { At = 0 })
+	local waited, limit = 0, 0.4 + saeApi.PingLag()
+	while not egg and waited < limit and not state.Cancel do
+		waited += RunService.Heartbeat:Wait()
+		egg = eggNow(uid, { At = 0 })
+	end
+	return egg
+end)
+
+local eggTooFar = CTN_NO_VIRTUALIZE(function(uid, known)
 	local limit = tonumber(saeApi.SafeCarry.RedoStuds) or 0
 	if limit <= 0 or saeApi.GoMethod.Active() ~= "Semi TP" then
 		return false
 	end
-	local egg = eggNow(uid, { At = 0 })
+	local egg = known or eggNow(uid, { At = 0 })
 	if egg and egg.X - (lineInfo()) >= limit then
 		saeApi.EggFarAt = os.clock()
 		saeApi.EggFarPos = egg
@@ -11117,7 +11127,12 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 	dropClone()
 
 	if state.Carrying and not state.Cancel and not hopFailed then
-		saeApi.HoldForServer(CFG.DropDelay, nil, function()
+		saeApi.HoldForServer(CFG.DropDelay, function()
+			local current = root()
+			if current and (current.Position - landing).Magnitude > 1.5 then
+				place(landing)
+			end
+		end, function()
 			return state.Cancel or not state.Carrying
 		end)
 		if state.Carrying and not state.Cancel and not onSpot() then
@@ -11167,10 +11182,20 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 				pcall(LinkhiveLib.ReleaseCamera)
 			end
 			dropClone()
+			local dropped = not state.Carrying and not state.Cancel and droppedEgg(uid) or nil
+			if dropped then
+				local miss = dropped.X - landing.X
+				saeApi.DropExtra = miss > 25 and math.min((saeApi.DropExtra or 0) + 0.12, 0.8) or math.max((saeApi.DropExtra or 0) - 0.02, 0)
+			end
+			if eggTooFar(uid, dropped) then
+				fpsOff()
+				status("Instant TP: the egg dropped too far from the safe zone, starting over")
+				return false
+			end
 			status("Instant TP: taking the egg back")
 			local tookBack = grab(uid, 3) or regrab(uid)
 			for round = 1, 4 do
-				if tookBack or state.Cancel then
+				if tookBack or state.Cancel or (saeApi.EggFarAt or 0) >= started then
 					break
 				end
 				status("Instant TP: the egg is not in the hands yet, trying again")
