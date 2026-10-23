@@ -10747,7 +10747,6 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 	local x = r.Position.X
 	local retries = 0
 	local shrinks = 0
-	local firstStep = hopStep
 	local hopFailed = false
 	local releaseCamera = semiFrozen and function() end or frozenCamera()
 	state.ReleaseCamera = releaseCamera
@@ -10781,17 +10780,16 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 			if pulled and state.Carrying and not state.Cancel then
 				retries += 1
 				CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
-				hopStep = math.max(hopStep * 0.8, CFG.HopMin * 0.4)
 				if retries > CFG.HopRetries then
-					if shrinks >= 3 then
+					if shrinks >= 2 then
 						hopFailed = true
 						break
 					end
 					shrinks += 1
 					retries = 0
-					hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.4)
+					hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.5)
 					CFG.HopGap = CFG.HopGapMax
-					status(string.format("Instant TP: pulled back too often, shorter hops (%d/3)", shrinks))
+					status(string.format("Instant TP: pulled back too often, shorter hops (%d/2)", shrinks))
 				end
 				status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
 				local settle = 0
@@ -10801,8 +10799,6 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 				end
 			else
 				x = nextX
-				retries = math.max(0, retries - 1)
-				hopStep = math.min(firstStep, hopStep * 1.08)
 				CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
 			end
 		end
@@ -11474,6 +11470,90 @@ end)
 					return ok and delivered == true
 				end)
 
+				E.returnFront = CTN_NO_VIRTUALIZE(function(cancelFn)
+					if state.Busy then
+						return false
+					end
+					state.Busy = true
+					local function cancelled()
+						return alive == false or (type(cancelFn) == "function" and cancelFn() == true)
+					end
+					local reached = false
+					local ok = pcall(function()
+						local waited = 0
+						while root() and root().Position.Y > 5000 and waited < 8 and not cancelled() do
+							waited += RunService.Heartbeat:Wait()
+						end
+						local r = root()
+						if not r or cancelled() then
+							return
+						end
+						local character = localPlayer.Character
+						local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+						if humanoid then
+							humanoid.PlatformStand = false
+						end
+						local lineX = lineInfo()
+						local home = homePoint()
+						local hopZ = math.clamp(r.Position.Z, -425, -300)
+						local frontX = lineX - 7
+						local hopStep = math.max(walkSpeed() * CFG.HopRatio * 0.85, CFG.HopMin)
+						local hopY = r.Position.Y + CFG.HopLift
+						local x = r.Position.X
+						local gap = CFG.HopGap
+						local retries, shrinks = 0, 0
+						status("Going back to the front")
+						while x - frontX > hopStep and not cancelled() do
+							local nextX = x - hopStep
+							local pulledBefore = state.PulledAt
+							local held = 0
+							while held < gap and not cancelled() do
+								place(Vector3.new(nextX, hopY, hopZ))
+								held += RunService.Heartbeat:Wait()
+							end
+							local check = root()
+							local pulled = state.PulledAt > pulledBefore or (check ~= nil and check.Position.X - nextX > 10)
+							if pulled then
+								retries += 1
+								gap = math.min(CFG.HopGapMax, gap + 0.02)
+								if retries > CFG.HopRetries then
+									if shrinks >= 2 then
+										break
+									end
+									shrinks += 1
+									retries = 0
+									hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.5)
+								end
+								local settle = 0
+								while settle < 0.12 and not cancelled() do
+									place(Vector3.new(x, hopY, hopZ))
+									settle += RunService.Heartbeat:Wait()
+								end
+							else
+								x = nextX
+							end
+						end
+						if cancelled() then
+							return
+						end
+						for _, target in ipairs({ Vector3.new(frontX, home.Y, hopZ), home }) do
+							local held = 0
+							while held < math.max(gap, 0.1) and not cancelled() do
+								place(target)
+								held += RunService.Heartbeat:Wait()
+							end
+						end
+						local settle = 0
+						while settle < 0.4 and not cancelled() do
+							settle += RunService.Heartbeat:Wait()
+						end
+						local at = root()
+						reached = at ~= nil and Vector3.new(at.Position.X - home.X, 0, at.Position.Z - home.Z).Magnitude <= 20
+					end)
+					state.Busy = false
+					return ok and reached
+				end)
+
 				function E.instantTPRun(uid, cancelFn)
 					return runStandalone(uid, cancelFn, false, false)
 				end
@@ -12097,6 +12177,32 @@ end)
 							local untilAt = os.clock() + 1.5
 							while os.clock() < untilAt and not shouldCancelSteal(stealGen) do
 								RunService.Heartbeat:Wait()
+							end
+						end
+					end
+					if saeApi.GoMethod.Active() == "Semi TP" then
+						if flag4 then
+							saeApi.SemiHintFails = 0
+							saeApi.SemiResetDone = false
+						elseif not shouldCancelSteal(stealGen) then
+							local why = tostring(runFailReason or str2 or "unknown")
+							if not saeApi.SemiResetDone then
+								saeApi.SemiResetDone = true
+								if LinkhiveLib.Banner then
+									pcall(LinkhiveLib.Banner, string.format("Semi TP failed (%s). Going back to the front", why), 5)
+								end
+								local engine = saeApi.InstantEngine
+								if engine and engine.returnFront then
+									pcall(engine.returnFront, function()
+										return shouldCancelSteal(stealGen)
+									end)
+								end
+							else
+								saeApi.SemiHintFails = (saeApi.SemiHintFails or 0) + 1
+								if os.clock() - (saeApi.SemiHintAt or 0) > 8 and LinkhiveLib.Banner then
+									saeApi.SemiHintAt = os.clock()
+									pcall(LinkhiveLib.Banner, string.format("Semi TP failed again (%s). Turn Auto Steal OFF, then ON again", why), 7)
+								end
 							end
 						end
 					end
