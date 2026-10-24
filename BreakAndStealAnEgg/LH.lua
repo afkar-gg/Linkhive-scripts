@@ -679,7 +679,15 @@ local function leaveTreadmill()
 	return not inTreadmill()
 end
 
--- A teleport onto the belt does not start a session; the server wants to see you walk on.
+local function waitTreadmill(seconds)
+	local t0 = now()
+	while not inTreadmill() and now() - t0 < seconds do task.wait(0.1) end
+	return inTreadmill()
+end
+
+-- A teleport onto the belt does not start a session; the server wants to see you
+-- walk on. The board or the fence can sit right beside the belt (Base_3's board
+-- is 10.5 studs in front), so each side is tried from a spot with a clear line in.
 --!mv:omit
 local function enterTreadmill()
 	if inTreadmill() then return true end
@@ -690,17 +698,33 @@ local function enterTreadmill()
 	local hitbox = treadmill.Hitbox
 	local h = humanoid()
 	if not h then return false end
-	setStatus("walking onto the treadmill")
-	moveTo(hitbox.Position + hitbox.CFrame.LookVector * 12 + Vector3.new(0, 1, 0))
-	task.wait(0.25)
-	h:MoveTo(hitbox.Position)
-	local t0 = now()
-	while not inTreadmill() and now() - t0 < 8 do
-		if (rootPart().Position - hitbox.Position).Magnitude < 2 and now() - t0 > 3 then h:MoveTo(hitbox.Position + hitbox.CFrame.LookVector * 0.5) end
-		task.wait(0.1)
+	local ignore = { character(), treadmill }
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignore
+	local center = hitbox.Position
+	local reach = math.max(hitbox.Size.X, hitbox.Size.Z) / 2 + 6
+	local cf = hitbox.CFrame
+	for _, dir in ipairs({ cf.LookVector, -cf.LookVector, -cf.RightVector, cf.RightVector }) do
+		local flat = Vector3.new(dir.X, 0, dir.Z).Unit
+		local floor = groundBelow(center + flat * reach, ignore)
+		if floor and not workspace:Raycast(center + Vector3.new(0, 1, 0), flat * (reach + 2), params) then
+			setStatus("walking onto the treadmill")
+			moveTo(floor + Vector3.new(0, 3, 0))
+			task.wait(0.25)
+			h:MoveTo(center)
+			if not waitTreadmill(3) then
+				local rp = rootPart()
+				if rp then glideTo(Vector3.new(center.X, rp.Position.Y, center.Z), walkSpeed) end
+				waitTreadmill(2)
+			end
+			if inTreadmill() then
+				setStatus("training on the treadmill")
+				return true
+			end
+		end
 	end
-	if inTreadmill() then setStatus("training on the treadmill") end
-	return inTreadmill()
+	return false
 end
 
 --!mv:omit
@@ -1012,17 +1036,17 @@ local function grabPickup(model)
 end
 
 
--- Where Lumin lands: in the open gap beside your spawn pad, 14 studs off it.
--- Live: hold + this spot banked 2/2 from 249 studs; hold + the safe-zone edge
--- was pulled back 3/3.
--- shortcut: the z direction (toward -27) only reproduces the two spots Lumin
--- was seen using on Base_1 and Base_2; check other plots if escapes start failing.
-local function spawnSidePoint()
-	local plot = ownPlot()
-	local spawnPart = plot and plot:FindFirstChild("SpawnPoint")
-	if not spawnPart then return nil end
-	local p = spawnPart.Position
-	return p + Vector3.new(-2, 3, p.Z > -27 and -13.5 or 15.5)
+-- Teleport escapes land outside the red line (the SafeZone part's edge, x = -80
+-- on the zone side) and walk the carry across it, so the jump never ends in the zone.
+local function lineApproach(from)
+	local inside = nearestBank()
+	if not inside then return nil end
+	local out = Vector3.new(from.X - inside.X, 0, from.Z - inside.Z)
+	if out.Magnitude < 1 then return nil end
+	local walkIn = math.clamp(tonumber(store["Slider>Farm>Drops>Walk in from"]) or 20, 10, 30)
+	local land = inside + out.Unit * math.min(walkIn + 8, out.Magnitude)
+	local floor = groundBelow(land, { character() })
+	return floor and floor + Vector3.new(0, 3, 0) or land
 end
 
 local bankedSignal = 0
@@ -1038,18 +1062,14 @@ local function bankCarry()
 		RunService.Heartbeat:Wait()
 	end
 	if not carrying() then return false end
-	-- The jump needs both the hold before the grab (grabPickup enforces it) and
-	-- a landing spot beside the spawn pad; see spawnSidePoint.
-	if not teleportEscape() then
-		glideTo(point)
-	else
-		local target = store["Dropdown>Farm>Drops>Escape target"] == "Nearest safe spot" and point or (spawnSidePoint() or point)
-		if select(2, homeFrom(target)) > 10 then target = point end
-		teleportTo(target)
-		task.wait(0.3)
+	-- The jump needs the hold before the grab (grabPickup enforces it). The glide
+	-- after it reads the live position, so a pulled-back jump just walks home from there.
+	if teleportEscape() then
 		local rp = rootPart()
-		if rp and (rp.Position - target).Magnitude > 30 then glideTo(nearestBank() or point) end
+		local land = rp and lineApproach(rp.Position)
+		if land then teleportTo(land) end
 	end
+	glideTo(nearestBank() or point)
 	t0 = now()
 	while carrying() and now() - t0 < 6 do task.wait(0.1) end
 	if carrying() and bankedSignal == before and attr("BeingChased") == nil then
@@ -1815,8 +1835,8 @@ tabBuilders.Farm = function(tab)
 	addToggle(tab, "Drops", "Snipe in any zone", "Go for the best drop anywhere, even in zones you can't outrun yet. Live at 7K speed power every zone 6-7 snipe got pulled back and caught; only worth it once your power is high", false)
 	addSlider(tab, "Drops", "Hold after teleport", "Teleport escape only: seconds to stay put after a teleport or respawn before grabbing. Under ~6 s the jump home gets rejected, and repeated rejections get the account banned", 0, 15, 0.5, 6, " s")
 	addSlider(tab, "Drops", "Max home distance", "Only take drops this close to a safe zone. Live, a jump home banked at 167 studs and was pulled back at 1500. 0 = any distance", 0, 2000, 50, 0, " st")
-	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Glide walks it home at Carry speed and never gets pulled back; with Only zones I can outrun on, the guard is always slower. Teleport jumps home after the hold above, and the server often rejects it", { "Glide", "Teleport" }, "Glide")
-	addDropdown(tab, "Drops", "Escape target", "Where Teleport lands. Beside spawn is where Lumin lands and banked 2/2 live; the nearest safe spot got pulled back 3/3", { "Beside spawn", "Nearest safe spot" }, "Beside spawn")
+	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Glide walks it home at Carry speed and never gets pulled back; with Only zones I can outrun on, the guard is always slower. Teleport waits the hold above, jumps to just before the red line and walks across; if the server pulls the jump back it walks home from there", { "Glide", "Teleport" }, "Glide")
+	addSlider(tab, "Drops", "Walk in from", "Teleport escape lands this many studs before the red safe-zone line and walks the animal across it", 10, 30, 1, 20, " st")
 	addToggle(tab, "Drops", "Only zones I can outrun", "Skip eggs and drops whose guard would be faster than you, using the game's own chase math (rare and big animals need more speed power)", true)
 	addToggle(tab, "Drops", "Only drops near me", "Ignore drops further away than the chain radius", false)
 	addToggle(tab, "Drops", "Fill satchel before banking", "With a bigger satchel, pick up nearby drops before heading home", true)
