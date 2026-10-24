@@ -536,16 +536,13 @@ local function travelSpeed()
 	return walkSpeed() * 1.6
 end
 
--- Live: the new character exists 1.35 s after the reset, then it is pinned.
--- Fast only respawns for long trips: respawning for every zone 2 egg made the
--- server ignore egg hits, and the farm reset 11 times in 90 s without a grab.
-local RESPAWN_TRIP = 1.6
-local FAST_RESPAWN_AFTER = 4
+-- Live: the new character exists 1.35-1.55 s after the reset (RespawnTime is 1 s
+-- on the server), then it is pinned for 0.25 s. Animal tools survive the reset.
+local RESPAWN_TRIP = 1.8
 
+-- Respawning only pays off when gliding would take longer.
 local function respawnTrip(distance)
-	local mode = store["Dropdown>Player>Movement>Travel mode"] or "Glide"
-	if mode == "Fast" then return distance / travelSpeed() > FAST_RESPAWN_AFTER end
-	return mode == "Respawn teleport"
+	return store["Dropdown>Player>Movement>Travel mode"] == "Respawn teleport" and distance / travelSpeed() > RESPAWN_TRIP
 end
 
 local function tripTime(distance)
@@ -601,19 +598,24 @@ local function teleportTo(dest)
 end
 
 -- Reset, then hold the new character on the target for its first frames so the
--- server's spawn placement never wins. Costs about two seconds at any distance.
+-- server's spawn placement never wins. The first pivot happens inside
+-- CharacterAdded, and the hold before a grab counts from the spawn.
 --!mv:omit
 local function respawnTo(dest)
 	local h = humanoid()
 	if not h or carrying() then return false end
 	local spawned
-	local conn = LocalPlayer.CharacterAdded:Connect(function(char) spawned = char end)
+	local conn = LocalPlayer.CharacterAdded:Connect(function(char)
+		spawned = char
+		lastTeleportAt = now()
+		pcall(char.PivotTo, char, CFrame.new(dest))
+	end)
 	h.Health = 0
 	local t0 = now()
-	while not spawned and now() - t0 < 8 do task.wait(0.05) end
+	while not spawned and now() - t0 < 8 do RunService.Heartbeat:Wait() end
 	conn:Disconnect()
 	if not spawned then return false end
-	local rp = spawned:WaitForChild("HumanoidRootPart", 5)
+	local rp = spawned:FindFirstChild("HumanoidRootPart") or spawned:WaitForChild("HumanoidRootPart", 5)
 	if not rp then return false end
 	local held = now()
 	while now() - held < 0.25 and spawned.Parent do
@@ -623,12 +625,8 @@ local function respawnTo(dest)
 		end)
 		RunService.Heartbeat:Wait()
 	end
-	lastTeleportAt = now()
-	spawned:WaitForChild("Humanoid", 3)
 	return true
 end
-
-local DIRECT_JUMP = 60
 
 --!mv:omit
 local function moveTo(dest)
@@ -636,16 +634,9 @@ local function moveTo(dest)
 	if not rp then return false end
 	if carrying() then return glideTo(dest) end
 	local distance = (dest - rp.Position).Magnitude
-	local mode = store["Dropdown>Player>Movement>Travel mode"] or "Glide"
-	if mode == "Fast" or mode == "Glide" then
-		if distance <= 8 then return teleportTo(dest) end
-		if respawnTrip(distance) then return respawnTo(dest) end
-		return glideTo(dest, travelSpeed)
-	end
-	if distance <= DIRECT_JUMP then return teleportTo(dest) end
-	if mode == "Teleport" then return teleportTo(dest) end
-	if distance < walkSpeed() * 2.5 then return glideTo(dest, travelSpeed) end
-	return respawnTo(dest)
+	if store["Dropdown>Player>Movement>Travel mode"] == "Teleport" or distance <= 8 then return teleportTo(dest) end
+	if respawnTrip(distance) then return respawnTo(dest) end
+	return glideTo(dest, travelSpeed)
 end
 
 --!mv:omit
@@ -1938,7 +1929,7 @@ end
 tabBuilders.Player = function(tab)
 	ensurePlayerLoop()
 	tSection(tab, "Movement")
-	addDropdown(tab, "Movement", "Travel mode", "Empty-handed trips. Glide moves at 1.6x walk speed (faster gets snapped back by the server). Fast also respawn-teleports (about 1.6 s anywhere) for trips that would glide over 4 s; frequent resets make the server ignore hits. Carries always glide at Carry speed", { "Glide", "Fast", "Respawn teleport", "Teleport" }, "Glide")
+	addDropdown(tab, "Movement", "Travel mode", "Empty-handed trips. Glide moves at 1.6x walk speed (faster gets snapped back by the server). Respawn teleport resets onto the target (about 1.8 s anywhere) whenever that beats gliding, and glides shorter hops. Carries always glide at Carry speed", { "Glide", "Respawn teleport", "Teleport" }, "Glide")
 	addSlider(tab, "Movement", "Carry speed", "Speed home with an animal, times your walk speed. The server moves a carrier at its own pace and banks when that copy arrives; above ~1.6x the gap grows on long trips until the animal is dropped and the anti-cheat kicks (live: 2x over 260 studs lost 3/3, then a kick)", 1, 2, 0.1, 1.6, "x")
 	addToggle(tab, "Movement", "Custom walk speed", "Override the game walk speed. The server checks movement against your real speed, so keep it modest", false)
 	addSlider(tab, "Movement", "Walk speed", "Game base is 18", 16, 300, 1, 60, "")
