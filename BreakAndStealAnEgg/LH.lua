@@ -873,6 +873,7 @@ local function bestPickup(near, radius, ignoreFilters)
 	local mode = store["Dropdown>Farm>Drops>Drop priority"] or "Highest income"
 	-- Travel (respawn ~2 s) plus the hold must fit before the drop despawns.
 	local needs = (tonumber(store["Slider>Farm>Drops>Hold after teleport"]) or 6) + 4
+	local maxHome = tonumber(store["Slider>Farm>Drops>Max distance from safe zone"]) or 150
 	local serverNow = workspace:GetServerTimeNow()
 	local best, bestScore = nil, -math.huge
 	for _, model in ipairs(CollectionService:GetTagged("AnimalPickup")) do
@@ -882,8 +883,8 @@ local function bestPickup(near, radius, ignoreFilters)
 			local ok, pivot = pcall(model.GetPivot, model)
 			if ok then
 				local distance = near and (pivot.Position - near).Magnitude or 0
-				if not radius or distance <= radius then
-					local home = select(2, homeFrom(pivot.Position))
+				local home = select(2, homeFrom(pivot.Position))
+				if (not radius or distance <= radius) and (maxHome <= 0 or home <= maxHome) then
 					local score
 					if mode == "Rarest" then
 						score = rarityRank(model:GetAttribute("Rarity")) * 1e7 + (tonumber(model:GetAttribute("WeightKg")) or 0) - home * 20
@@ -1760,6 +1761,7 @@ tabBuilders.Farm = function(tab)
 	addInput(tab, "Drops", "Min income/s", "Ignore drops earning less than this per second (5K, 2M ...)", "e.g. 5K", "")
 	addToggle(tab, "Drops", "Snipe in any zone", "Go for the best drop anywhere, even in zones you can't outrun yet. Live at 7K speed power every zone 6-7 snipe got pulled back and caught; only worth it once your power is high", false)
 	addSlider(tab, "Drops", "Hold after teleport", "Seconds to stay put after a teleport or respawn before grabbing. Under ~6 s the jump home gets rejected, and repeated rejections get the account banned", 0, 15, 0.5, 6, " s")
+	addSlider(tab, "Drops", "Max distance from safe zone", "Skip drops further from a safe zone than this. Live, jumps home with a carry banked at 130-160 studs and failed at 430. 0 = no limit", 0, 500, 10, 150, " st")
 	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Teleport jumps home as soon as the carry is confirmed, which works after the hold above. Glide walks it home at Carry speed", { "Teleport", "Glide" }, "Teleport")
 	addDropdown(tab, "Drops", "Escape target", "Where Teleport lands. Beside spawn is where Lumin lands and banked 2/2 live; the nearest safe spot got pulled back 3/3", { "Beside spawn", "Nearest safe spot" }, "Beside spawn")
 	addToggle(tab, "Drops", "Only zones I can outrun", "Skip eggs and drops in zones whose required speed power you don't have yet. Their guards catch every carry", true)
