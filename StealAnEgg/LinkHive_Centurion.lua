@@ -465,7 +465,6 @@ do
 			C.TEXT = Color3.fromHex("#5C4200")
 		end
 	end
-	-- the spin loop clears this every tick so hundreds of gradients share one ancestor walk
 	local visibleMemo = {}
 	local hostVisible; hostVisible = CTN_NO_VIRTUALIZE(function(inst)
 		local known = visibleMemo[inst]
@@ -573,7 +572,6 @@ do
 		end
 		return range
 	end)
-	-- rotating a gradient re-renders its label; the tab's scroll list holds hundreds, only a screenful is visible
 	local onScreen = CTN_NO_VIRTUALIZE(function(e)
 		local host = e.g.Parent
 		if host and host:IsA("UIStroke") then host = host.Parent end
@@ -4668,7 +4666,6 @@ do
 			local normal = user ~= nil and math.clamp(math.floor(user), 0, 1000) or 240
 			pcall(setfpscap, normal)
 		end)
-		-- the server only sees the landing a round trip plus a couple of client frames later; dropping sooner drops at the previous hop
 		saeApi.ServerSyncDelay = CTN_NO_VIRTUALIZE(function(base)
 			local ping, fps = 0.1, 60
 			pcall(function()
@@ -4701,7 +4698,6 @@ do
 			end
 		end)
 
-		-- the server drops the egg where it last saw the root; only drop once the root stayed on the spot for the sync time
 		saeApi.HoldForDrop = CTN_NO_VIRTUALIZE(function(base, isOff, fix, cancel, keep)
 			local need = saeApi.ServerSyncDelay(base)
 			local total, calm, steady = 0, 0, 0
@@ -4732,7 +4728,6 @@ do
 			return calm >= need and steady >= 3
 		end)
 
-		-- seconds of extra patience for the current round trip, smoothed so a ping spike does not stretch every hop
 		saeApi.PingLag = CTN_NO_VIRTUALIZE(function()
 			local now = os.clock()
 			if now - (saeApi.PingLagAt or 0) > 0.5 then
@@ -14509,7 +14504,6 @@ end)
 
 			local isMovementBusy = CTN_NO_VIRTUALIZE(function()
 				local movement = saeApi.Movement
-				-- auto steal outranks the treadmill: ride only while it is enabled-but-idle (no target), never between back-to-back steals
 				local stealPending = saeApi.Steal.Wanted and saeApi.Toggle(autoStealToggle, false)
 				return movement.PlaceWanted or movement.ScrambleWanted or movement.MutationWanted or movement.FracturedWanted or movement.Owner ~= nil and movement.Owner ~= "treadmill" or saeApi.Steal.Active or saeApi.Steal.Carrying or stealPending
 			end)
@@ -20939,7 +20933,6 @@ do
 	local applyColors = CTN_NO_VIRTUALIZE(function()
 		if colorPending then return end
 		colorPending = true
-		-- the picker fires every drag frame and SetTheme recolours the whole window, so coalesce
 		task.delay(0.12, function()
 			colorPending = false
 			if not lib.Airflow then return end
@@ -23259,10 +23252,6 @@ do
 
 	local weldScanTimer = 0
 
-	-- Cached guard options for the per-frame guard heartbeat. buildGuardOptions()
-	-- allocates a fresh table on every call; calling it twice per Heartbeat while
-	-- busy creates heavy GC churn and adds VM dispatch cost in the obfuscated build.
-	-- Refresh at most once per second (config UI changes do not need frame-rate latency).
 	local guardOptionsCache = nil
 	local guardOptionsCacheT = 0
 	local cachedGuardOptions = CTN_NO_VIRTUALIZE(function()
@@ -27048,8 +27037,6 @@ do
 				return heats and heats:FindFirstChild(tostring(localPlayer:GetAttribute("RaceHeat")))
 			end)
 
-			-- rides the game's own track path (straight segments + up vectors) in the exact pose its respawner uses;
-			-- the mount controller's Place keeps it grounded, so it never counts as falling off the map
 			local driveRace = CTN_NO_VIRTUALIZE(function(track, speedScale, isCancelled, onProgress)
 				local RunService = game:GetService("RunService")
 				local okRace, MountRace = pcall(require, ReplicatedStorage.Data.MountRace)
