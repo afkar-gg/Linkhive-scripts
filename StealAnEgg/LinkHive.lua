@@ -2088,13 +2088,13 @@ do
 			end})
 		end)()
 
-		safeRequire = function(moduleGetter)
+		safeRequire = MV_OMIT(function(moduleGetter)
 			local ok, result = pcall(function()
 				return require(moduleGetter())
 			end)
 
 			return ok and result or nil
-		end
+		end)
 
 		tbl = {
 			EggState = safeRequire(function()
@@ -2193,18 +2193,17 @@ do
 		do
 			local cleanupCallbacks = {}
 
-			addCleanup = function(cleanupFn)
+			addCleanup = MV_OMIT(function(cleanupFn)
 				table.insert(cleanupCallbacks, cleanupFn)
-			end
+			end)
 
 			legacySliders = {}
 
-			createValueSlider = function(sliderParent, sliderCfg)
+			createValueSlider = MV_OMIT(function(sliderParent, sliderCfg)
 				local n = 1000
 				local minExponent = 3
 				local maxExponent = 12
 
-				--!mv:vm skid
 				local function roundSig(roundValue)
 					if roundValue <= 0 then
 						return 0
@@ -2213,7 +2212,6 @@ do
 					return math.floor(roundValue / roundUnit + 0.5) * roundUnit
 				end
 
-				--!mv:vm skid
 				local function sliderToValue(sliderPosA)
 					local clampedPos = math.clamp(tonumber(sliderPosA) or 0, 0, 1000)
 					if clampedPos <= 0 then
@@ -2222,7 +2220,6 @@ do
 					return roundSig(10 ^ (minExponent + (maxExponent - minExponent) * clampedPos / n))
 				end
 
-				--!mv:vm skid
 				local function valueToSlider(sliderRawValue)
 					local sliderNum = tonumber(sliderRawValue) or 0
 					if sliderNum <= 0 then
@@ -2232,7 +2229,6 @@ do
 					return math.clamp(math.floor((math.log10(sliderNum) - minExponent) / exponentRange * n * 100 + 0.5) / 100, 0, 1000)
 				end
 
-				--!mv:vm skid
 				local function formatNumber(formatValue)
 					local str = string.format(formatValue >= 100 and "%.0f" or (formatValue >= 10 and "%.1f" or "%.2f"), formatValue)
 
@@ -2243,7 +2239,6 @@ do
 					return str
 				end
 
-				--!mv:vm skid
 				local function formatRate(rateSliderPos)
 					local rateRawValue = sliderToValue(rateSliderPos)
 					if rateRawValue <= 0 then
@@ -2260,7 +2255,6 @@ do
 					return formatNumber(rateRawValue / 1e9) .. " B/s"
 				end
 
-				--!mv:vm skid
 				local function formatShort(shortSliderPos)
 					local shortRawValue = sliderToValue(shortSliderPos)
 					if shortRawValue <= 0 then
@@ -2275,7 +2269,6 @@ do
 
 				local suffixMultipliers = { k = 1000, m = 1000000, b = 1e9, t = 1e12 }
 
-				--!mv:vm skid
 				local function parseValue(parseText)
 					local parseNormalized = string.gsub(string.lower((string.gsub(tostring(parseText or ""), "[%s,/]", ""))), "s$", "")
 					if parseNormalized == "" or parseNormalized == "off" then
@@ -2337,7 +2330,7 @@ do
 				end
 
 				return valueSlider
-			end
+			end)
 
 			local text = "All"
 
@@ -13293,7 +13286,7 @@ end
 		do
 			local riftCooldown = 8
 
-			--!mv:vm skid
+			--!mv:omit
 			local function findAssetEntry(assetCategory)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				local flag3 = type(directory) == "table" and directory[tostring(assetCategory)] or nil
@@ -13460,14 +13453,14 @@ end
 		local placeMinValue = 0
 
 		do
-			--!mv:vm skid
+			--!mv:omit
 			local function refreshPlaceEggs()
 				if type(saeApi.PlaceEggRefresh) == "function" then
 					saeApi.PlaceEggRefresh()
 				end
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function selectedNames(selection)
 				local nameList = {}
 
@@ -13630,7 +13623,7 @@ end
 			local minValueNumber = 0
 			local str3 = "M/s"
 
-			--!mv:vm skid
+			--!mv:omit
 			local function setMinPlaceValue(valueArg, unitArg)
 				if valueArg ~= nil then
 					minValueNumber = math.max(0, math.floor(tonumber(valueArg) or minValueNumber))
@@ -13672,7 +13665,7 @@ end
 			local lastPlacedCount = nil
 			local penAltOffset = 30
 
-			--!mv:vm skid
+			--!mv:omit
 			local function invokeRemoteFn(remoteName, remoteArgs)
 				local remoteInst = networking:FindFirstChild(remoteName)
 				if not remoteInst or not remoteInst:IsA("RemoteFunction") then
@@ -13681,14 +13674,14 @@ end
 				return pcall(remoteInst.InvokeServer, remoteInst, remoteArgs)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function findEggAsset(lookupEgg)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				local flag4 = type(directory) == "table" and directory[tostring(lookupEgg.AssetCategory)] or nil
 				return type(flag4) == "table" and flag4 or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function eggRarityOf(rarityLookupEgg)
 				local rarity = findEggAsset(rarityLookupEgg)
 				rarity = rarity and rarity.Rarity or nil
@@ -13704,7 +13697,7 @@ end
 				return num or 0
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function eggIncomeOf(incomeLookupEgg)
 				local incomeEntry2 = findEggAsset(incomeLookupEgg)
 				incomeEntry2 = incomeEntry2 and tonumber(incomeEntry2.EarningRate) or 0
@@ -13731,7 +13724,7 @@ end
 				return incomeEntry2 * baseIncome2 * mutationMult2
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function backpackSlots()
 				local slotMap = {}
 				local backpack = localPlayer:FindFirstChildOfClass("Backpack")
@@ -13752,7 +13745,7 @@ end
 				return slotMap
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function collectPlaceCandidates()
 				local eggState = tbl.EggState
 				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
@@ -13834,7 +13827,7 @@ end
 				return candidates
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function canPlaceNow(placedCountArg)
 				if placedCountArg == 0 then
 					return false
@@ -13861,7 +13854,7 @@ end
 				return true
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function computeCapacity()
 				local eggState = tbl.EggState
 				local flag4 = type(eggState) == "table" and type(eggState.ReadOwnerEggs) == "function"
@@ -13928,7 +13921,7 @@ end
 			local gridY = -0.5
 			local gridMin = -24
 
-			--!mv:vm skid
+			--!mv:omit
 			local function penPositions()
 				local eggState = tbl.EggState
 				local penPosList = {}
@@ -13954,7 +13947,7 @@ end
 
 			local gridRng = Random.new()
 
-			--!mv:vm skid
+			--!mv:omit
 			local function buildGridSlots(occupiedPositions)
 				local gridSlots = {}
 
@@ -13986,7 +13979,7 @@ end
 				return gridSlots
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function updatePlaceStatus()
 				local slotsLeft, capacity, placedCount, equippedCount2 = computeCapacity()
 				local eggState = tbl.EggState
@@ -14062,6 +14055,7 @@ end
 				return flag4
 			end
 
+			--!mv:omit
 			local function separationLineX()
 				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
 				world = world and world:FindFirstChild("Areas")
@@ -14071,7 +14065,7 @@ end
 
 			local flyToPoint = nil
 
-			--!mv:vm skid
+			--!mv:omit
 			local function oppositeHomePos(checkPos)
 				local homeCheckRoot = saeApi.Root()
 				if not homeCheckRoot or type(saeApi.StealHome) ~= "function" then
@@ -14092,7 +14086,7 @@ end
 				return result
 			end
 
-			flyToPoint = function(destPos, destCancel, moveOwner, skipHome)
+			flyToPoint = MV_OMIT(function(destPos, destCancel, moveOwner, skipHome)
 				local moveRoot = saeApi.Root()
 				if not moveRoot then
 					return false
@@ -14127,7 +14121,7 @@ end
 				saeApi.Driving = math.max(0, saeApi.Driving - 1)
 				saeApi.Shield(moveOwner or "place", false)
 				return ok
-			end
+			end)
 
 			saeApi.FlyTo = function(flyDest, flyCancel, flyOwner)
 				return flyToPoint(flyDest, flyCancel, flyOwner or "fly")
@@ -14249,7 +14243,7 @@ end
 				return ok and finished == true
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function runPlaceEgg()
 				local eggState = tbl.EggState
 				if type(eggState) ~= "table" or type(eggState.PlantEgg) ~= "function" then
@@ -14275,7 +14269,6 @@ end
 				end
 				local placeGen = placeRunGen
 
-				--!mv:vm skid
 				local function isPlaceCancelled()
 					if placeGen ~= placeRunGen or not saeApi.Toggle(placeEggHandle, false) then
 						return true
@@ -14291,7 +14284,6 @@ end
 					saeApi.ExitBelt()
 				end
 
-				--!mv:vm skid
 				local function flyToPen()
 					saeApi.HoldBelt()
 					local ok, result = pcall(flyToPoint, penAnchor, isPlaceCancelled)
@@ -14314,7 +14306,6 @@ end
 					return false
 				end
 
-				--!mv:vm skid
 				local function ensureAtPen()
 					if saeApi.DistanceTo(penAnchor) <= penFlyDist then
 						return true
@@ -14338,54 +14329,53 @@ end
 				local failStreak = 0
 
 				for _, candEgg in ipairs(placeCandidates) do
-					if not (placedThisPass >= remainingSlots or isPlaceCancelled()) then
-						if not ensureAtPen() then
-							str3 = "Pen out of reach, stopping this pass"
-							break
+					if placedThisPass >= remainingSlots or isPlaceCancelled() then
+						break
+					end
+
+					if not ensureAtPen() then
+						str3 = "Pen out of reach, stopping this pass"
+						break
+					end
+
+					local ok, result = pcall(eggState.WearEggTool, candEgg.Uid)
+
+					if not (ok and result ~= false) then
+						failedPlaceUids[candEgg.Uid] = true
+					else
+						task.wait(0.15)
+						local slotAttempts = 0
+						local placedEgg = false
+
+						for _, slotCFrame in ipairs(buildGridSlots(occupiedPenPositions)) do
+							if isPlaceCancelled() or slotAttempts >= maxPlaceAttempts then
+								break
+							end
+
+							slotAttempts += 1
+							local AskPlaceEgg, placeResult = invokeRemoteFn("RF/EggWorld/AskPlaceEgg", { Uid = candEgg.Uid, LocalCFrame = slotCFrame })
+
+							if AskPlaceEgg and placeResult ~= false then
+								table.insert(occupiedPenPositions, Vector2.new(slotCFrame.Position.X, slotCFrame.Position.Z))
+								placedThisPass += 1
+								placedEgg = true
+								break
+							end
+
+							task.wait()
+						end
+
+						if placedEgg then
+							failStreak = 0
 						else
-							local ok, result = pcall(eggState.WearEggTool, candEgg.Uid)
+							failedPlaceUids[candEgg.Uid] = true
+							failStreak += 1
 
-							if ok and result ~= false then
-								task.wait(0.15)
-								local slotAttempts = 0
-								local flag4 = false
-
-								for _, slotCFrame in ipairs(buildGridSlots(occupiedPenPositions)) do
-									if not (isPlaceCancelled() or slotAttempts >= maxPlaceAttempts) then
-										slotAttempts += 1
-										local AskPlaceEgg, placeResult = invokeRemoteFn("RF/EggWorld/AskPlaceEgg", { Uid = candEgg.Uid, LocalCFrame = slotCFrame })
-
-										if AskPlaceEgg and placeResult ~= false then
-											table.insert(occupiedPenPositions, Vector2.new(slotCFrame.Position.X, slotCFrame.Position.Z))
-											placedThisPass += 1
-											flag4 = true
-											break
-										else
-											continue
-										end
-									end
-
-									break
-								end
-
-								if flag4 then
-									failStreak = 0
-									continue
-								else
-									failedPlaceUids[candEgg.Uid] = true
-									failStreak += 1
-									if not (failStreak >= 2) then
-										continue
-									end
-								end
-							else
-								failedPlaceUids[candEgg.Uid] = true
-								continue
+							if failStreak >= 2 then
+								break
 							end
 						end
 					end
-
-					break
 				end
 
 				if type(eggState.DoffEggTool) == "function" then
@@ -14650,7 +14640,7 @@ end
 			local offBeltDelay = 1
 			local treadmillCheckInterval = 5
 
-			--!mv:vm skid
+			--!mv:omit
 			local function invokeTreadmillRemote(treadmillRemoteName)
 				local treadmillRemote = networking:FindFirstChild(treadmillRemoteName)
 				if not treadmillRemote or not treadmillRemote:IsA("RemoteFunction") then
@@ -14663,7 +14653,7 @@ end
 			local notGroundedCount = 0
 			local flag3 = false
 
-			--!mv:vm skid
+			--!mv:omit
 			local function handleWearResult(wearOk, wearResult, wearErr)
 				if wearOk and wearResult ~= false then
 					notGroundedCount = 0
@@ -14703,12 +14693,12 @@ end
 			local flag5 = false
 			local treadmill = saeApi.Treadmill
 
-			--!mv:vm skid
+			--!mv:omit
 			local function isTreadmillOn()
 				return saeApi.Toggle(treadmillToggle, false)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function isMovementBusy()
 				local movement = saeApi.Movement
 				-- auto steal outranks the treadmill: ride only while it is enabled-but-idle (no target), never between back-to-back steals
@@ -14716,14 +14706,13 @@ end
 				return movement.PlaceWanted or movement.ScrambleWanted or movement.MutationWanted or movement.FracturedWanted or movement.Owner ~= nil and movement.Owner ~= "treadmill" or saeApi.Steal.Active or saeApi.Steal.Carrying or stealPending
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function tryRideTreadmill()
 				local rideGen = treadmillGen
 				if isMovementBusy() or not saeApi.ClaimMovement("treadmill") then
 					return false
 				end
 
-				--!mv:vm skid
 				local function isRideCancelled()
 					return rideGen ~= treadmillGen or not isTreadmillOn() or saeApi.Movement.Owner ~= "treadmill" or isMovementBusy()
 				end
@@ -14923,7 +14912,7 @@ end
 			local hatchFailTimes = {}
 			local hatchConfig = { MinRarity = 0, MinIncome = 0, Eggs = {} }
 
-			--!mv:vm skid
+			--!mv:omit
 			local function invokeHatchRemote(hatchRemoteName, hatchRemoteArgs)
 				local hatchRemote = networking:FindFirstChild(hatchRemoteName)
 				if not hatchRemote or not hatchRemote:IsA("RemoteFunction") then
@@ -14932,7 +14921,7 @@ end
 				return pcall(hatchRemote.InvokeServer, hatchRemote, hatchRemoteArgs)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function passesHatchFilter(filterEgg)
 				local flag4 = hatchConfig.MinRarity > 0
 
@@ -14961,7 +14950,7 @@ end
 				return true
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function listReadyEggs()
 				local eggState = tbl.EggState
 				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
@@ -15006,12 +14995,12 @@ end
 				return readyUids
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function isHatchEnabled()
 				return saeApi.Toggle(hatchToggle, false) or saeApi.RiftOn("Hatch")
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function performHatch()
 				local hatchRunGen = hatchGen
 				local readyList = listReadyEggs()
@@ -15054,7 +15043,7 @@ end
 				return false
 			end)
 
-			--!mv:vm skid
+			--!mv:omit
 			local function hatch()
 				hatchGen += 1
 				table.clear(hatchFailTimes)
@@ -15083,7 +15072,7 @@ end
 
 			local hatchMinValueState = { Slider = nil, Value = 0, Unit = "M/s" }
 
-			--!mv:vm skid
+			--!mv:omit
 			local function setMinHatchValue(hatchValueArg, hatchUnitArg)
 				if hatchValueArg ~= nil then
 					hatchMinValueState.Value = math.max(0, math.floor(tonumber(hatchValueArg) or hatchMinValueState.Value))
@@ -15208,7 +15197,7 @@ end
 			local cachedCapacity = nil
 			local capCachedAt = -math.huge
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getEquipCapacity(saveData)
 				local equipBasesModule = safeRequire(function()
 					return ReplicatedStorage.Data.Bases
@@ -15250,7 +15239,7 @@ end
 				return capOut
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function equipEggIncome(equipIncomeEgg)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				local flag5 = type(directory) == "table" and directory[tostring(equipIncomeEgg.Category)] or nil
@@ -15279,7 +15268,7 @@ end
 				return earnRate * equipBaseIncome * equipMutationMult
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function collectInventory()
 				local save3 = tbl.Save
 				local result
@@ -15325,7 +15314,7 @@ end
 				return invItems, invEquippedSet, #invEquippedList, result
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function selectEquipUids(equipItems, equipCapacity)
 				local equipUidList = {}
 				local flag5 = false
@@ -15507,7 +15496,7 @@ end
 				speciesCategoryByName[str3] = speciesRecord.Category
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function rarityLabelFor(targetRarity)
 				for _, rarityLabel in ipairs(maxRarityOptions) do
 					if maxRarityValueByName[rarityLabel] == targetRarity then
@@ -15535,7 +15524,7 @@ end
 			local flag5 = false
 			local sellDispatchCooldownUntil = 0
 
-			--!mv:vm skid
+			--!mv:omit
 			local function formatMoney(formatAmount)
 				local scaledAmount = tonumber(formatAmount) or 0
 				local moneySuffixes = { "", "K", "M", "B", "T", "Qa", "Qi" }
@@ -15549,7 +15538,7 @@ end
 				return string.format(suffixIndex == 1 and "$%.0f%s" or "$%.2f%s", scaledAmount, moneySuffixes[suffixIndex])
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function buildNameSet(selectedNames, nameToCategory)
 				local nameSet = {}
 
@@ -15566,7 +15555,7 @@ end
 				return nameSet
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function rarityNumberFor(categoryName)
 				local directory2 = tbl.Assets and tbl.Assets.Directory
 				local flag6 = type(directory2) == "table" and directory2[tostring(categoryName)] or nil
@@ -15580,7 +15569,7 @@ end
 				return flag7 or math.huge
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function computeIncome(itemData)
 				local directory2 = tbl.Assets and tbl.Assets.Directory
 				local flag6 = type(directory2) == "table" and directory2[tostring(itemData.Category)] or nil
@@ -15605,12 +15594,12 @@ end
 				return earningRate * scaleFactor * mutationMultiplier
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function isNonEmptyTable(container)
 				return type(container) == "table" and next(container) ~= nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getSaveData()
 				local save3 = tbl.Save
 				if type(save3) ~= "table" or type(save3.Get) ~= "function" then
@@ -15620,7 +15609,7 @@ end
 				return ok and type(result) == "table" and result or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function collectPetSellMatches()
 				local saveData = getSaveData()
 				local matchedUids = {}
@@ -15679,7 +15668,7 @@ end
 				return matchedUids, totalValue
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function collectEggSellMatches()
 				local eggMatchUids = {}
 				local eggState = tbl.EggState
@@ -15733,7 +15722,7 @@ end
 				return eggMatchUids, totalEggValue
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function sendSellSelection(petUids, eggUids)
 				local rePetSatchelSellSelection = networking:FindFirstChild("RE/PetSatchel/SellSelection")
 				if not rePetSatchelSellSelection or not rePetSatchelSellSelection:IsA("RemoteEvent") then
@@ -15767,7 +15756,7 @@ end
 				return true
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function dispatchSell(petUidList, eggUidList)
 				local flag6 = flag5
 
@@ -15878,12 +15867,11 @@ end
 				["B/s"] = { Min = 0, Max = 100, Mult = 1e9 },
 			}
 
-			--!mv:vm skid
+			--!mv:omit
 			local function createValueThreshold(widgetName, widgetNote, parentToggle, valueCallback)
 				local currentValue = 0
 				local str3 = "M/s"
 
-				--!mv:vm skid
 				local function applyThresholdValue(rawValue, unitLabel)
 					if rawValue ~= nil then
 						currentValue = math.max(0, math.floor(tonumber(rawValue) or currentValue))
@@ -16114,7 +16102,7 @@ end
 		end
 
 		do
-			--!mv:vm skid
+			--!mv:omit
 			local function fuseRarityLabelFor(fuseTargetRarity)
 				for _, fuseRarityLabel in ipairs(fuseRarityOptions) do
 					if fuseRarityValueByName[fuseRarityLabel] == fuseTargetRarity then
@@ -16139,7 +16127,7 @@ end
 			local finishAidCooldownUntil = 0
 			local loadFailureTimes = {}
 
-			--!mv:vm skid
+			--!mv:omit
 			local function callRemoteFunction(remoteName, remoteArg)
 				local remoteInstance = networking:FindFirstChild(remoteName)
 				if not remoteInstance or not remoteInstance:IsA("RemoteFunction") then
@@ -16152,7 +16140,7 @@ end
 				return pcall(remoteInstance.InvokeServer, remoteInstance, remoteArg)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getFuseSaveData()
 				local save4 = tbl.Save
 				if type(save4) ~= "table" or type(save4.Get) ~= "function" then
@@ -16162,13 +16150,13 @@ end
 				return ok and type(result) == "table" and result or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getAssetEntry(assetCategory)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				return type(directory) == "table" and directory[tostring(assetCategory)] or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getAssetRarity(rarityCategory)
 				local assetEntry2 = getAssetEntry(rarityCategory)
 				local rarity = type(assetEntry2) == "table" and assetEntry2.Rarity or nil
@@ -16181,13 +16169,13 @@ end
 				return flag6 or math.huge
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function getAssetDisplayName(displayCategory)
 				local namedAssetEntry = getAssetEntry(displayCategory)
 				return tostring(type(namedAssetEntry) == "table" and namedAssetEntry.DisplayName or displayCategory)
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function computeFuseIncome(fuseItem)
 				local fuseAssetEntry2 = getAssetEntry(fuseItem.Category)
 				local fuseEarningRate = type(fuseAssetEntry2) == "table" and tonumber(fuseAssetEntry2.EarningRate) or 0
@@ -16214,12 +16202,12 @@ end
 				return fuseEarningRate * fuseScaleFactor * fuseMutationMultiplier
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function hasEntries(candidateTable)
 				return type(candidateTable) == "table" and next(candidateTable) ~= nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function formatFuseMoney(fuseRawAmount)
 				local fuseScaledAmount = tonumber(fuseRawAmount) or 0
 				local fuseMoneySuffixes = { "", "K", "M", "B", "T", "Qa", "Qi" }
@@ -16233,7 +16221,7 @@ end
 				return string.format(fuseSuffixIndex == 1 and "$%.0f%s" or "$%.2f%s", fuseScaledAmount, fuseMoneySuffixes[fuseSuffixIndex])
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function fusePriceFor(fuseItems)
 				local fuseKernel = tbl.FuseKernel
 				if type(fuseKernel) ~= "table" or type(fuseKernel.PriceFor) ~= "function" then
@@ -16243,7 +16231,7 @@ end
 				return ok and tonumber(result) or nil
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function canFusePet(petUid, petItem, equippedSet)
 				local flag6 = type(petItem) == "table" and petItem.IsFavorite ~= true and not equippedSet[petUid] and getAssetRarity(petItem.Category) <= fuseMaxRarity and (next(fuseSpeciesFilter) == nil or fuseSpeciesFilter[tostring(petItem.Category)] == true)
 				local flag7
@@ -16261,7 +16249,7 @@ end
 				return flag7
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function planFuse(fuseSave)
 				local inventory = type(fuseSave.Inventory) == "table" and fuseSave.Inventory or {}
 				local fuseEquippedSet = {}
@@ -16294,7 +16282,6 @@ end
 					end
 				end
 
-				--!mv:vm skid
 				local function sortFuseCandidates(candidateList)
 					table.sort(candidateList, function(leftCandidate, rightCandidate)
 						if leftCandidate.Income ~= rightCandidate.Income then
@@ -16411,7 +16398,7 @@ end
 				return chosenPlan
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function runFuseStep(fuseRunGeneration)
 				local fuseRunSave = getFuseSaveData()
 				if not fuseRunSave then
@@ -16472,7 +16459,7 @@ end
 				end
 			end
 
-			--!mv:vm skid
+			--!mv:omit
 			local function describeFuseStatus(statusSave)
 				if not statusSave then
 					return "Fuse status unknown"
@@ -16774,7 +16761,7 @@ end
 		local favoriteWriteCooldownUntil = 0
 		local favoriteUidCooldowns = {}
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getFavoriteSaveData()
 			local save = tbl.Save
 			if type(save) ~= "table" or type(save.Get) ~= "function" then
@@ -16784,13 +16771,13 @@ end
 			return ok and type(result) == "table" and result or nil
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getFavoriteAssetEntry(favCategory)
 			local directory2 = tbl.Assets and tbl.Assets.Directory
 			return type(directory2) == "table" and directory2[tostring(favCategory)] or nil
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function getFavoriteRarity(favRarityCategory)
 			local favAssetEntry2 = getFavoriteAssetEntry(favRarityCategory)
 			local rarity = type(favAssetEntry2) == "table" and favAssetEntry2.Rarity or nil
@@ -16803,7 +16790,7 @@ end
 			return flag3 or 0
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function computeFavoriteIncome(favItem)
 			local favAssetEntry3 = getFavoriteAssetEntry(favItem.Category)
 			local favEarningRate = type(favAssetEntry3) == "table" and tonumber(favAssetEntry3.EarningRate) or 0
@@ -16830,7 +16817,7 @@ end
 			return favEarningRate * favScaleFactor * favMutationMultiplier
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function buildMutationSet(mutationItem)
 			local mutationSet = {}
 
@@ -16851,7 +16838,7 @@ end
 			return mutationSet
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function matchesFavoriteRules(ruleItem)
 			if alwaysFavoriteSpeciesSet[tostring(ruleItem.Category)] then
 				return true
@@ -16907,12 +16894,12 @@ end
 			return passedChecks > 0
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function isUidCoolingDown(cooldownUid)
 			return (favoriteUidCooldowns[cooldownUid] or 0) > os.clock()
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function collectFavoriteTargets(favoriteSave)
 			local favoriteUidList = {}
 			local favIterator, favIterState, favIterControl = pairs(favoriteSave.Inventory or {})
@@ -16931,7 +16918,7 @@ end
 			return favoriteUidList, favoriteMatchCount
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function collectEquippedTargets(equippedSave, favoriteMode, unfavoriteMode)
 			local equippedUidList = {}
 			local inventory = equippedSave.Inventory or {}
@@ -16963,7 +16950,7 @@ end
 			return equippedUidList
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function writeFavorites(favoriteUids, setFavorite)
 			local rePetSatchelWriteFavourite = networking:FindFirstChild("RE/PetSatchel/WriteFavourite")
 			if not rePetSatchelWriteFavourite or not rePetSatchelWriteFavourite:IsA("RemoteEvent") then
@@ -16982,7 +16969,7 @@ end
 			end
 		end
 
-		--!mv:vm skid
+		--!mv:omit
 		local function dispatchFavoriteWrite(targetUids, favoriteValue)
 			if flag2 or #targetUids == 0 then
 				return false
@@ -17147,7 +17134,7 @@ end
 		local favoriteCurrentValue = 0
 		local str2 = "M/s"
 
-		--!mv:vm skid
+		--!mv:omit
 		local function applyFavoriteValue(favRawValue, favUnitLabel)
 			if favRawValue ~= nil then
 				favoriteCurrentValue = math.max(0, math.floor(tonumber(favRawValue) or favoriteCurrentValue))

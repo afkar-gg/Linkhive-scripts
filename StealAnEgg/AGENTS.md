@@ -60,8 +60,9 @@ Full details, per-module contracts and line anchors live in [`LH.comments.md`](L
   anti-ragdoll, invisibility, heal / shield / speed-boost, combat, the optimizer, the Halloween movement helpers, the
   steal scheduler task and the whole Airflow adapter (`lib:CreateWindow`, `Section:Create*`, `Tab:CreateSection`,
   `makeMainWindow`, the config / dock builders). VM dispatch on these made Auto Steal and the toggles stutter.
-- **`skid` (`--!mv:vm skid`; Centurion `CTN_JIT`)** - cold helpers: place / hatch / sell / fuse / favorite workers,
-  treadmill, server hop, webhooks, save-data accessors, formatting.
+- **`skid` (`--!mv:vm skid`; Centurion `CTN_JIT`)** - cold helpers: server hop, webhooks, save-data accessors, formatting.
+  The Default-tab workers (place / hatch / sell / fuse / favorite / treadmill) are plaintext too: the virtualized
+  auto-place loop froze the game in the obfuscated build.
 - **Default (`fox`)** - the rest of the root chunk and anonymous closures that nothing hot reaches.
 
 Rules:

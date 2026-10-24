@@ -2031,13 +2031,13 @@ do
 			end})
 		end)()
 
-		safeRequire = function(moduleGetter)
+		safeRequire = CTN_NO_VIRTUALIZE(function(moduleGetter)
 			local ok, result = pcall(function()
 				return require(moduleGetter())
 			end)
 
 			return ok and result or nil
-		end
+		end)
 
 		tbl = {
 			EggState = safeRequire(function()
@@ -2135,43 +2135,43 @@ do
 		do
 			local cleanupCallbacks = {}
 
-			addCleanup = function(cleanupFn)
+			addCleanup = CTN_NO_VIRTUALIZE(function(cleanupFn)
 				table.insert(cleanupCallbacks, cleanupFn)
-			end
+			end)
 
 			legacySliders = {}
 
-			createValueSlider = function(sliderParent, sliderCfg)
+			createValueSlider = CTN_NO_VIRTUALIZE(function(sliderParent, sliderCfg)
 				local n = 1000
 				local minExponent = 3
 				local maxExponent = 12
 
-				local roundSig = CTN_JIT(function(roundValue)
+				local function roundSig(roundValue)
 					if roundValue <= 0 then
 						return 0
 					end
 					local roundUnit = 10 ^ (math.floor(math.log10(roundValue)) - 2)
 					return math.floor(roundValue / roundUnit + 0.5) * roundUnit
-				end)
+				end
 
-				local sliderToValue = CTN_JIT(function(sliderPosA)
+				local function sliderToValue(sliderPosA)
 					local clampedPos = math.clamp(tonumber(sliderPosA) or 0, 0, 1000)
 					if clampedPos <= 0 then
 						return 0
 					end
 					return roundSig(10 ^ (minExponent + (maxExponent - minExponent) * clampedPos / n))
-				end)
+				end
 
-				local valueToSlider = CTN_JIT(function(sliderRawValue)
+				local function valueToSlider(sliderRawValue)
 					local sliderNum = tonumber(sliderRawValue) or 0
 					if sliderNum <= 0 then
 						return 0
 					end
 					local exponentRange = maxExponent - minExponent
 					return math.clamp(math.floor((math.log10(sliderNum) - minExponent) / exponentRange * n * 100 + 0.5) / 100, 0, 1000)
-				end)
+				end
 
-				local formatNumber = CTN_JIT(function(formatValue)
+				local function formatNumber(formatValue)
 					local str = string.format(formatValue >= 100 and "%.0f" or (formatValue >= 10 and "%.1f" or "%.2f"), formatValue)
 
 					if string.find(str, ".", 1, true) then
@@ -2179,9 +2179,9 @@ do
 					end
 
 					return str
-				end)
+				end
 
-				local formatRate = CTN_JIT(function(rateSliderPos)
+				local function formatRate(rateSliderPos)
 					local rateRawValue = sliderToValue(rateSliderPos)
 					if rateRawValue <= 0 then
 						return "Off"
@@ -2195,9 +2195,9 @@ do
 						return formatNumber(rateRawValue / 1000000) .. " M/s"
 					end
 					return formatNumber(rateRawValue / 1e9) .. " B/s"
-				end)
+				end
 
-				local formatShort = CTN_JIT(function(shortSliderPos)
+				local function formatShort(shortSliderPos)
 					local shortRawValue = sliderToValue(shortSliderPos)
 					if shortRawValue <= 0 then
 						return "0"
@@ -2207,11 +2207,11 @@ do
 						return formatNumber(shortRawValue / 1000) .. "k"
 					end
 					return (string.gsub(string.gsub(string.format("%.3f", shortRawValue / 1000000), "0+$", ""), "%.$", ""))
-				end)
+				end
 
 				local suffixMultipliers = { k = 1000, m = 1000000, b = 1e9, t = 1e12 }
 
-				local parseValue = CTN_JIT(function(parseText)
+				local function parseValue(parseText)
 					local parseNormalized = string.gsub(string.lower((string.gsub(tostring(parseText or ""), "[%s,/]", ""))), "s$", "")
 					if parseNormalized == "" or parseNormalized == "off" then
 						return 0
@@ -2222,7 +2222,7 @@ do
 						return nil
 					end
 					return valueToSlider(num * (suffixMultipliers[parseSuffix] or 1000000))
-				end)
+				end
 
 				local valueSlider = sliderParent:CreateSlider({
 					Name = sliderCfg.Name,
@@ -2272,7 +2272,7 @@ do
 				end
 
 				return valueSlider
-			end
+			end)
 
 			local text = "All"
 
@@ -13112,7 +13112,7 @@ end)
 		do
 			local riftCooldown = 8
 
-			local findAssetEntry = CTN_JIT(function(assetCategory)
+			local findAssetEntry = CTN_NO_VIRTUALIZE(function(assetCategory)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				local flag3 = type(directory) == "table" and directory[tostring(assetCategory)] or nil
 				return type(flag3) == "table" and flag3 or nil
@@ -13278,13 +13278,13 @@ end)
 		local placeMinValue = 0
 
 		do
-			local refreshPlaceEggs = CTN_JIT(function()
+			local refreshPlaceEggs = CTN_NO_VIRTUALIZE(function()
 				if type(saeApi.PlaceEggRefresh) == "function" then
 					saeApi.PlaceEggRefresh()
 				end
 			end)
 
-			local selectedNames = CTN_JIT(function(selection)
+			local selectedNames = CTN_NO_VIRTUALIZE(function(selection)
 				local nameList = {}
 
 				if type(selection) == "table" then
@@ -13446,7 +13446,7 @@ end)
 			local minValueNumber = 0
 			local str3 = "M/s"
 
-			local setMinPlaceValue = CTN_JIT(function(valueArg, unitArg)
+			local setMinPlaceValue = CTN_NO_VIRTUALIZE(function(valueArg, unitArg)
 				if valueArg ~= nil then
 					minValueNumber = math.max(0, math.floor(tonumber(valueArg) or minValueNumber))
 				end
@@ -13487,7 +13487,7 @@ end)
 			local lastPlacedCount = nil
 			local penAltOffset = 30
 
-			local invokeRemoteFn = CTN_JIT(function(remoteName, remoteArgs)
+			local invokeRemoteFn = CTN_NO_VIRTUALIZE(function(remoteName, remoteArgs)
 				local remoteInst = networking:FindFirstChild(remoteName)
 				if not remoteInst or not remoteInst:IsA("RemoteFunction") then
 					return false, nil
@@ -13495,13 +13495,13 @@ end)
 				return pcall(remoteInst.InvokeServer, remoteInst, remoteArgs)
 			end)
 
-			local findEggAsset = CTN_JIT(function(lookupEgg)
+			local findEggAsset = CTN_NO_VIRTUALIZE(function(lookupEgg)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				local flag4 = type(directory) == "table" and directory[tostring(lookupEgg.AssetCategory)] or nil
 				return type(flag4) == "table" and flag4 or nil
 			end)
 
-			local eggRarityOf = CTN_JIT(function(rarityLookupEgg)
+			local eggRarityOf = CTN_NO_VIRTUALIZE(function(rarityLookupEgg)
 				local rarity = findEggAsset(rarityLookupEgg)
 				rarity = rarity and rarity.Rarity or nil
 				local flag4 = type(rarity) == "table"
@@ -13516,7 +13516,7 @@ end)
 				return num or 0
 			end)
 
-			local eggIncomeOf = CTN_JIT(function(incomeLookupEgg)
+			local eggIncomeOf = CTN_NO_VIRTUALIZE(function(incomeLookupEgg)
 				local incomeEntry2 = findEggAsset(incomeLookupEgg)
 				incomeEntry2 = incomeEntry2 and tonumber(incomeEntry2.EarningRate) or 0
 				local incomeScale2 = tonumber(incomeLookupEgg.AssetScale) or 0
@@ -13542,7 +13542,7 @@ end)
 				return incomeEntry2 * baseIncome2 * mutationMult2
 			end)
 
-			local backpackSlots = CTN_JIT(function()
+			local backpackSlots = CTN_NO_VIRTUALIZE(function()
 				local slotMap = {}
 				local backpack = localPlayer:FindFirstChildOfClass("Backpack")
 				if not backpack then
@@ -13562,7 +13562,7 @@ end)
 				return slotMap
 			end)
 
-			local collectPlaceCandidates = CTN_JIT(function()
+			local collectPlaceCandidates = CTN_NO_VIRTUALIZE(function()
 				local eggState = tbl.EggState
 				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
 					return {}
@@ -13643,7 +13643,7 @@ end)
 				return candidates
 			end)
 
-			local canPlaceNow = CTN_JIT(function(placedCountArg)
+			local canPlaceNow = CTN_NO_VIRTUALIZE(function(placedCountArg)
 				if placedCountArg == 0 then
 					return false
 				end
@@ -13669,7 +13669,7 @@ end)
 				return true
 			end)
 
-			local computeCapacity = CTN_JIT(function()
+			local computeCapacity = CTN_NO_VIRTUALIZE(function()
 				local eggState = tbl.EggState
 				local flag4 = type(eggState) == "table" and type(eggState.ReadOwnerEggs) == "function"
 				local placedEggCount = 0
@@ -13735,7 +13735,7 @@ end)
 			local gridY = -0.5
 			local gridMin = -24
 
-			local penPositions = CTN_JIT(function()
+			local penPositions = CTN_NO_VIRTUALIZE(function()
 				local eggState = tbl.EggState
 				local penPosList = {}
 				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
@@ -13760,7 +13760,7 @@ end)
 
 			local gridRng = Random.new()
 
-			local buildGridSlots = CTN_JIT(function(occupiedPositions)
+			local buildGridSlots = CTN_NO_VIRTUALIZE(function(occupiedPositions)
 				local gridSlots = {}
 
 				for i = gridMin, 8, 4 do
@@ -13791,7 +13791,7 @@ end)
 				return gridSlots
 			end)
 
-			local updatePlaceStatus = CTN_JIT(function()
+			local updatePlaceStatus = CTN_NO_VIRTUALIZE(function()
 				local slotsLeft, capacity, placedCount, equippedCount2 = computeCapacity()
 				local eggState = tbl.EggState
 				local flag4 = type(eggState) == "table" and type(eggState.ReadOwnerEggs) == "function"
@@ -13865,16 +13865,16 @@ end)
 				return flag4
 			end)
 
-			local function separationLineX()
+			local separationLineX = CTN_NO_VIRTUALIZE(function()
 				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
 				world = world and world:FindFirstChild("Areas")
 				world = world and world:FindFirstChild("SeparationLine")
 				return world and world:IsA("BasePart") and world.Position.X or 552
-			end
+			end)
 
 			local flyToPoint = nil
 
-			local oppositeHomePos = CTN_JIT(function(checkPos)
+			local oppositeHomePos = CTN_NO_VIRTUALIZE(function(checkPos)
 				local homeCheckRoot = saeApi.Root()
 				if not homeCheckRoot or type(saeApi.StealHome) ~= "function" then
 					return nil
@@ -13894,7 +13894,7 @@ end)
 				return result
 			end)
 
-			flyToPoint = function(destPos, destCancel, moveOwner, skipHome)
+			flyToPoint = CTN_NO_VIRTUALIZE(function(destPos, destCancel, moveOwner, skipHome)
 				local moveRoot = saeApi.Root()
 				if not moveRoot then
 					return false
@@ -13929,7 +13929,7 @@ end)
 				saeApi.Driving = math.max(0, saeApi.Driving - 1)
 				saeApi.Shield(moveOwner or "place", false)
 				return ok
-			end
+			end)
 
 			saeApi.FlyTo = function(flyDest, flyCancel, flyOwner)
 				return flyToPoint(flyDest, flyCancel, flyOwner or "fly")
@@ -14051,7 +14051,7 @@ end)
 				return ok and finished == true
 			end
 
-			local runPlaceEgg = CTN_JIT(function()
+			local runPlaceEgg = CTN_NO_VIRTUALIZE(function()
 				local eggState = tbl.EggState
 				if type(eggState) ~= "table" or type(eggState.PlantEgg) ~= "function" then
 					return false
@@ -14136,54 +14136,53 @@ end)
 				local failStreak = 0
 
 				for _, candEgg in ipairs(placeCandidates) do
-					if not (placedThisPass >= remainingSlots or isPlaceCancelled()) then
-						if not ensureAtPen() then
-							str3 = "Pen out of reach, stopping this pass"
-							break
+					if placedThisPass >= remainingSlots or isPlaceCancelled() then
+						break
+					end
+
+					if not ensureAtPen() then
+						str3 = "Pen out of reach, stopping this pass"
+						break
+					end
+
+					local ok, result = pcall(eggState.WearEggTool, candEgg.Uid)
+
+					if not (ok and result ~= false) then
+						failedPlaceUids[candEgg.Uid] = true
+					else
+						task.wait(0.15)
+						local slotAttempts = 0
+						local placedEgg = false
+
+						for _, slotCFrame in ipairs(buildGridSlots(occupiedPenPositions)) do
+							if isPlaceCancelled() or slotAttempts >= maxPlaceAttempts then
+								break
+							end
+
+							slotAttempts += 1
+							local AskPlaceEgg, placeResult = invokeRemoteFn("RF/EggWorld/AskPlaceEgg", { Uid = candEgg.Uid, LocalCFrame = slotCFrame })
+
+							if AskPlaceEgg and placeResult ~= false then
+								table.insert(occupiedPenPositions, Vector2.new(slotCFrame.Position.X, slotCFrame.Position.Z))
+								placedThisPass += 1
+								placedEgg = true
+								break
+							end
+
+							task.wait()
+						end
+
+						if placedEgg then
+							failStreak = 0
 						else
-							local ok, result = pcall(eggState.WearEggTool, candEgg.Uid)
+							failedPlaceUids[candEgg.Uid] = true
+							failStreak += 1
 
-							if ok and result ~= false then
-								task.wait(0.15)
-								local slotAttempts = 0
-								local flag4 = false
-
-								for _, slotCFrame in ipairs(buildGridSlots(occupiedPenPositions)) do
-									if not (isPlaceCancelled() or slotAttempts >= maxPlaceAttempts) then
-										slotAttempts += 1
-										local AskPlaceEgg, placeResult = invokeRemoteFn("RF/EggWorld/AskPlaceEgg", { Uid = candEgg.Uid, LocalCFrame = slotCFrame })
-
-										if AskPlaceEgg and placeResult ~= false then
-											table.insert(occupiedPenPositions, Vector2.new(slotCFrame.Position.X, slotCFrame.Position.Z))
-											placedThisPass += 1
-											flag4 = true
-											break
-										else
-											continue
-										end
-									end
-
-									break
-								end
-
-								if flag4 then
-									failStreak = 0
-									continue
-								else
-									failedPlaceUids[candEgg.Uid] = true
-									failStreak += 1
-									if not (failStreak >= 2) then
-										continue
-									end
-								end
-							else
-								failedPlaceUids[candEgg.Uid] = true
-								continue
+							if failStreak >= 2 then
+								break
 							end
 						end
 					end
-
-					break
 				end
 
 				if type(eggState.DoffEggTool) == "function" then
@@ -14447,7 +14446,7 @@ end)
 			local offBeltDelay = 1
 			local treadmillCheckInterval = 5
 
-			local invokeTreadmillRemote = CTN_JIT(function(treadmillRemoteName)
+			local invokeTreadmillRemote = CTN_NO_VIRTUALIZE(function(treadmillRemoteName)
 				local treadmillRemote = networking:FindFirstChild(treadmillRemoteName)
 				if not treadmillRemote or not treadmillRemote:IsA("RemoteFunction") then
 					return false, nil, nil
@@ -14459,7 +14458,7 @@ end)
 			local notGroundedCount = 0
 			local flag3 = false
 
-			local handleWearResult = CTN_JIT(function(wearOk, wearResult, wearErr)
+			local handleWearResult = CTN_NO_VIRTUALIZE(function(wearOk, wearResult, wearErr)
 				if wearOk and wearResult ~= false then
 					notGroundedCount = 0
 					flag3 = false
@@ -14498,18 +14497,18 @@ end)
 			local flag5 = false
 			local treadmill = saeApi.Treadmill
 
-			local isTreadmillOn = CTN_JIT(function()
+			local isTreadmillOn = CTN_NO_VIRTUALIZE(function()
 				return saeApi.Toggle(treadmillToggle, false)
 			end)
 
-			local isMovementBusy = CTN_JIT(function()
+			local isMovementBusy = CTN_NO_VIRTUALIZE(function()
 				local movement = saeApi.Movement
 				-- auto steal outranks the treadmill: ride only while it is enabled-but-idle (no target), never between back-to-back steals
 				local stealPending = saeApi.Steal.Wanted and saeApi.Toggle(autoStealToggle, false)
 				return movement.PlaceWanted or movement.ScrambleWanted or movement.MutationWanted or movement.FracturedWanted or movement.Owner ~= nil and movement.Owner ~= "treadmill" or saeApi.Steal.Active or saeApi.Steal.Carrying or stealPending
 			end)
 
-			local tryRideTreadmill = CTN_JIT(function()
+			local tryRideTreadmill = CTN_NO_VIRTUALIZE(function()
 				local rideGen = treadmillGen
 				if isMovementBusy() or not saeApi.ClaimMovement("treadmill") then
 					return false
@@ -14714,7 +14713,7 @@ end)
 			local hatchFailTimes = {}
 			local hatchConfig = { MinRarity = 0, MinIncome = 0, Eggs = {} }
 
-			local invokeHatchRemote = CTN_JIT(function(hatchRemoteName, hatchRemoteArgs)
+			local invokeHatchRemote = CTN_NO_VIRTUALIZE(function(hatchRemoteName, hatchRemoteArgs)
 				local hatchRemote = networking:FindFirstChild(hatchRemoteName)
 				if not hatchRemote or not hatchRemote:IsA("RemoteFunction") then
 					return false, nil
@@ -14722,7 +14721,7 @@ end)
 				return pcall(hatchRemote.InvokeServer, hatchRemote, hatchRemoteArgs)
 			end)
 
-			local passesHatchFilter = CTN_JIT(function(filterEgg)
+			local passesHatchFilter = CTN_NO_VIRTUALIZE(function(filterEgg)
 				local flag4 = hatchConfig.MinRarity > 0
 
 				if flag4 then
@@ -14750,7 +14749,7 @@ end)
 				return true
 			end)
 
-			local listReadyEggs = CTN_JIT(function()
+			local listReadyEggs = CTN_NO_VIRTUALIZE(function()
 				local eggState = tbl.EggState
 				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
 					return {}
@@ -14794,11 +14793,11 @@ end)
 				return readyUids
 			end)
 
-			local isHatchEnabled = CTN_JIT(function()
+			local isHatchEnabled = CTN_NO_VIRTUALIZE(function()
 				return saeApi.Toggle(hatchToggle, false) or saeApi.RiftOn("Hatch")
 			end)
 
-			local performHatch = CTN_JIT(function()
+			local performHatch = CTN_NO_VIRTUALIZE(function()
 				local hatchRunGen = hatchGen
 				local readyList = listReadyEggs()
 				local hatchedCount = 0
@@ -14840,7 +14839,7 @@ end)
 				return false
 			end)
 
-			local hatch = CTN_JIT(function()
+			local hatch = CTN_NO_VIRTUALIZE(function()
 				hatchGen += 1
 				table.clear(hatchFailTimes)
 				scheduler.Wake()
@@ -14868,7 +14867,7 @@ end)
 
 			local hatchMinValueState = { Slider = nil, Value = 0, Unit = "M/s" }
 
-			local setMinHatchValue = CTN_JIT(function(hatchValueArg, hatchUnitArg)
+			local setMinHatchValue = CTN_NO_VIRTUALIZE(function(hatchValueArg, hatchUnitArg)
 				if hatchValueArg ~= nil then
 					hatchMinValueState.Value = math.max(0, math.floor(tonumber(hatchValueArg) or hatchMinValueState.Value))
 				end
@@ -14992,7 +14991,7 @@ end)
 			local cachedCapacity = nil
 			local capCachedAt = -math.huge
 
-			local getEquipCapacity = CTN_JIT(function(saveData)
+			local getEquipCapacity = CTN_NO_VIRTUALIZE(function(saveData)
 				local equipBasesModule = safeRequire(function()
 					return ReplicatedStorage.Data.Bases
 				end)
@@ -15033,7 +15032,7 @@ end)
 				return capOut
 			end)
 
-			local equipEggIncome = CTN_JIT(function(equipIncomeEgg)
+			local equipEggIncome = CTN_NO_VIRTUALIZE(function(equipIncomeEgg)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				local flag5 = type(directory) == "table" and directory[tostring(equipIncomeEgg.Category)] or nil
 				local earnRate = type(flag5) == "table" and tonumber(flag5.EarningRate) or 0
@@ -15061,7 +15060,7 @@ end)
 				return earnRate * equipBaseIncome * equipMutationMult
 			end)
 
-			local collectInventory = CTN_JIT(function()
+			local collectInventory = CTN_NO_VIRTUALIZE(function()
 				local save3 = tbl.Save
 				local result
 
@@ -15106,7 +15105,7 @@ end)
 				return invItems, invEquippedSet, #invEquippedList, result
 			end)
 
-			local selectEquipUids = CTN_JIT(function(equipItems, equipCapacity)
+			local selectEquipUids = CTN_NO_VIRTUALIZE(function(equipItems, equipCapacity)
 				local equipUidList = {}
 				local flag5 = false
 
@@ -15287,7 +15286,7 @@ end)
 				speciesCategoryByName[str3] = speciesRecord.Category
 			end
 
-			local rarityLabelFor = CTN_JIT(function(targetRarity)
+			local rarityLabelFor = CTN_NO_VIRTUALIZE(function(targetRarity)
 				for _, rarityLabel in ipairs(maxRarityOptions) do
 					if maxRarityValueByName[rarityLabel] == targetRarity then
 						return rarityLabel
@@ -15314,7 +15313,7 @@ end)
 			local flag5 = false
 			local sellDispatchCooldownUntil = 0
 
-			local formatMoney = CTN_JIT(function(formatAmount)
+			local formatMoney = CTN_NO_VIRTUALIZE(function(formatAmount)
 				local scaledAmount = tonumber(formatAmount) or 0
 				local moneySuffixes = { "", "K", "M", "B", "T", "Qa", "Qi" }
 				local suffixIndex = 1
@@ -15327,7 +15326,7 @@ end)
 				return string.format(suffixIndex == 1 and "$%.0f%s" or "$%.2f%s", scaledAmount, moneySuffixes[suffixIndex])
 			end)
 
-			local buildNameSet = CTN_JIT(function(selectedNames, nameToCategory)
+			local buildNameSet = CTN_NO_VIRTUALIZE(function(selectedNames, nameToCategory)
 				local nameSet = {}
 
 				if type(selectedNames) == "table" then
@@ -15343,7 +15342,7 @@ end)
 				return nameSet
 			end)
 
-			local rarityNumberFor = CTN_JIT(function(categoryName)
+			local rarityNumberFor = CTN_NO_VIRTUALIZE(function(categoryName)
 				local directory2 = tbl.Assets and tbl.Assets.Directory
 				local flag6 = type(directory2) == "table" and directory2[tostring(categoryName)] or nil
 				local rarity = type(flag6) == "table" and flag6.Rarity or nil
@@ -15356,7 +15355,7 @@ end)
 				return flag7 or math.huge
 			end)
 
-			local computeIncome = CTN_JIT(function(itemData)
+			local computeIncome = CTN_NO_VIRTUALIZE(function(itemData)
 				local directory2 = tbl.Assets and tbl.Assets.Directory
 				local flag6 = type(directory2) == "table" and directory2[tostring(itemData.Category)] or nil
 				local earningRate = type(flag6) == "table" and tonumber(flag6.EarningRate) or 0
@@ -15380,11 +15379,11 @@ end)
 				return earningRate * scaleFactor * mutationMultiplier
 			end)
 
-			local isNonEmptyTable = CTN_JIT(function(container)
+			local isNonEmptyTable = CTN_NO_VIRTUALIZE(function(container)
 				return type(container) == "table" and next(container) ~= nil
 			end)
 
-			local getSaveData = CTN_JIT(function()
+			local getSaveData = CTN_NO_VIRTUALIZE(function()
 				local save3 = tbl.Save
 				if type(save3) ~= "table" or type(save3.Get) ~= "function" then
 					return nil
@@ -15393,7 +15392,7 @@ end)
 				return ok and type(result) == "table" and result or nil
 			end)
 
-			local collectPetSellMatches = CTN_JIT(function()
+			local collectPetSellMatches = CTN_NO_VIRTUALIZE(function()
 				local saveData = getSaveData()
 				local matchedUids = {}
 				if not saveData then
@@ -15451,7 +15450,7 @@ end)
 				return matchedUids, totalValue
 			end)
 
-			local collectEggSellMatches = CTN_JIT(function()
+			local collectEggSellMatches = CTN_NO_VIRTUALIZE(function()
 				local eggMatchUids = {}
 				local eggState = tbl.EggState
 				if type(eggState) ~= "table" or type(eggState.ReadOwnerEggs) ~= "function" then
@@ -15504,7 +15503,7 @@ end)
 				return eggMatchUids, totalEggValue
 			end)
 
-			local sendSellSelection = CTN_JIT(function(petUids, eggUids)
+			local sendSellSelection = CTN_NO_VIRTUALIZE(function(petUids, eggUids)
 				local rePetSatchelSellSelection = networking:FindFirstChild("RE/PetSatchel/SellSelection")
 				if not rePetSatchelSellSelection or not rePetSatchelSellSelection:IsA("RemoteEvent") then
 					return false
@@ -15537,7 +15536,7 @@ end)
 				return true
 			end)
 
-			local dispatchSell = CTN_JIT(function(petUidList, eggUidList)
+			local dispatchSell = CTN_NO_VIRTUALIZE(function(petUidList, eggUidList)
 				local flag6 = flag5
 
 				if not flag5 then
@@ -15647,7 +15646,7 @@ end)
 				["B/s"] = { Min = 0, Max = 100, Mult = 1e9 },
 			}
 
-			local createValueThreshold = CTN_JIT(function(widgetName, widgetNote, parentToggle, valueCallback)
+			local createValueThreshold = CTN_NO_VIRTUALIZE(function(widgetName, widgetNote, parentToggle, valueCallback)
 				local currentValue = 0
 				local str3 = "M/s"
 
@@ -15881,7 +15880,7 @@ end)
 		end
 
 		do
-			local fuseRarityLabelFor = CTN_JIT(function(fuseTargetRarity)
+			local fuseRarityLabelFor = CTN_NO_VIRTUALIZE(function(fuseTargetRarity)
 				for _, fuseRarityLabel in ipairs(fuseRarityOptions) do
 					if fuseRarityValueByName[fuseRarityLabel] == fuseTargetRarity then
 						return fuseRarityLabel
@@ -15905,7 +15904,7 @@ end)
 			local finishAidCooldownUntil = 0
 			local loadFailureTimes = {}
 
-			local callRemoteFunction = CTN_JIT(function(remoteName, remoteArg)
+			local callRemoteFunction = CTN_NO_VIRTUALIZE(function(remoteName, remoteArg)
 				local remoteInstance = networking:FindFirstChild(remoteName)
 				if not remoteInstance or not remoteInstance:IsA("RemoteFunction") then
 					return false, nil
@@ -15917,7 +15916,7 @@ end)
 				return pcall(remoteInstance.InvokeServer, remoteInstance, remoteArg)
 			end)
 
-			local getFuseSaveData = CTN_JIT(function()
+			local getFuseSaveData = CTN_NO_VIRTUALIZE(function()
 				local save4 = tbl.Save
 				if type(save4) ~= "table" or type(save4.Get) ~= "function" then
 					return nil
@@ -15926,12 +15925,12 @@ end)
 				return ok and type(result) == "table" and result or nil
 			end)
 
-			local getAssetEntry = CTN_JIT(function(assetCategory)
+			local getAssetEntry = CTN_NO_VIRTUALIZE(function(assetCategory)
 				local directory = tbl.Assets and tbl.Assets.Directory
 				return type(directory) == "table" and directory[tostring(assetCategory)] or nil
 			end)
 
-			local getAssetRarity = CTN_JIT(function(rarityCategory)
+			local getAssetRarity = CTN_NO_VIRTUALIZE(function(rarityCategory)
 				local assetEntry2 = getAssetEntry(rarityCategory)
 				local rarity = type(assetEntry2) == "table" and assetEntry2.Rarity or nil
 				local flag6 = type(rarity) == "table"
@@ -15943,12 +15942,12 @@ end)
 				return flag6 or math.huge
 			end)
 
-			local getAssetDisplayName = CTN_JIT(function(displayCategory)
+			local getAssetDisplayName = CTN_NO_VIRTUALIZE(function(displayCategory)
 				local namedAssetEntry = getAssetEntry(displayCategory)
 				return tostring(type(namedAssetEntry) == "table" and namedAssetEntry.DisplayName or displayCategory)
 			end)
 
-			local computeFuseIncome = CTN_JIT(function(fuseItem)
+			local computeFuseIncome = CTN_NO_VIRTUALIZE(function(fuseItem)
 				local fuseAssetEntry2 = getAssetEntry(fuseItem.Category)
 				local fuseEarningRate = type(fuseAssetEntry2) == "table" and tonumber(fuseAssetEntry2.EarningRate) or 0
 				local fuseScale = tonumber(fuseItem.Scale) or 0
@@ -15974,11 +15973,11 @@ end)
 				return fuseEarningRate * fuseScaleFactor * fuseMutationMultiplier
 			end)
 
-			local hasEntries = CTN_JIT(function(candidateTable)
+			local hasEntries = CTN_NO_VIRTUALIZE(function(candidateTable)
 				return type(candidateTable) == "table" and next(candidateTable) ~= nil
 			end)
 
-			local formatFuseMoney = CTN_JIT(function(fuseRawAmount)
+			local formatFuseMoney = CTN_NO_VIRTUALIZE(function(fuseRawAmount)
 				local fuseScaledAmount = tonumber(fuseRawAmount) or 0
 				local fuseMoneySuffixes = { "", "K", "M", "B", "T", "Qa", "Qi" }
 				local fuseSuffixIndex = 1
@@ -15991,7 +15990,7 @@ end)
 				return string.format(fuseSuffixIndex == 1 and "$%.0f%s" or "$%.2f%s", fuseScaledAmount, fuseMoneySuffixes[fuseSuffixIndex])
 			end)
 
-			local fusePriceFor = CTN_JIT(function(fuseItems)
+			local fusePriceFor = CTN_NO_VIRTUALIZE(function(fuseItems)
 				local fuseKernel = tbl.FuseKernel
 				if type(fuseKernel) ~= "table" or type(fuseKernel.PriceFor) ~= "function" then
 					return nil
@@ -16000,7 +15999,7 @@ end)
 				return ok and tonumber(result) or nil
 			end)
 
-			local canFusePet = CTN_JIT(function(petUid, petItem, equippedSet)
+			local canFusePet = CTN_NO_VIRTUALIZE(function(petUid, petItem, equippedSet)
 				local flag6 = type(petItem) == "table" and petItem.IsFavorite ~= true and not equippedSet[petUid] and getAssetRarity(petItem.Category) <= fuseMaxRarity and (next(fuseSpeciesFilter) == nil or fuseSpeciesFilter[tostring(petItem.Category)] == true)
 				local flag7
 
@@ -16017,7 +16016,7 @@ end)
 				return flag7
 			end)
 
-			local planFuse = CTN_JIT(function(fuseSave)
+			local planFuse = CTN_NO_VIRTUALIZE(function(fuseSave)
 				local inventory = type(fuseSave.Inventory) == "table" and fuseSave.Inventory or {}
 				local fuseEquippedSet = {}
 				local pairs = pairs
@@ -16165,7 +16164,7 @@ end)
 				return chosenPlan
 			end)
 
-			local runFuseStep = CTN_JIT(function(fuseRunGeneration)
+			local runFuseStep = CTN_NO_VIRTUALIZE(function(fuseRunGeneration)
 				local fuseRunSave = getFuseSaveData()
 				if not fuseRunSave then
 					return
@@ -16225,7 +16224,7 @@ end)
 				end
 			end)
 
-			local describeFuseStatus = CTN_JIT(function(statusSave)
+			local describeFuseStatus = CTN_NO_VIRTUALIZE(function(statusSave)
 				if not statusSave then
 					return "Fuse status unknown"
 				end
@@ -16526,7 +16525,7 @@ end)
 		local favoriteWriteCooldownUntil = 0
 		local favoriteUidCooldowns = {}
 
-		local getFavoriteSaveData = CTN_JIT(function()
+		local getFavoriteSaveData = CTN_NO_VIRTUALIZE(function()
 			local save = tbl.Save
 			if type(save) ~= "table" or type(save.Get) ~= "function" then
 				return nil
@@ -16535,12 +16534,12 @@ end)
 			return ok and type(result) == "table" and result or nil
 		end)
 
-		local getFavoriteAssetEntry = CTN_JIT(function(favCategory)
+		local getFavoriteAssetEntry = CTN_NO_VIRTUALIZE(function(favCategory)
 			local directory2 = tbl.Assets and tbl.Assets.Directory
 			return type(directory2) == "table" and directory2[tostring(favCategory)] or nil
 		end)
 
-		local getFavoriteRarity = CTN_JIT(function(favRarityCategory)
+		local getFavoriteRarity = CTN_NO_VIRTUALIZE(function(favRarityCategory)
 			local favAssetEntry2 = getFavoriteAssetEntry(favRarityCategory)
 			local rarity = type(favAssetEntry2) == "table" and favAssetEntry2.Rarity or nil
 			local flag3 = type(rarity) == "table"
@@ -16552,7 +16551,7 @@ end)
 			return flag3 or 0
 		end)
 
-		local computeFavoriteIncome = CTN_JIT(function(favItem)
+		local computeFavoriteIncome = CTN_NO_VIRTUALIZE(function(favItem)
 			local favAssetEntry3 = getFavoriteAssetEntry(favItem.Category)
 			local favEarningRate = type(favAssetEntry3) == "table" and tonumber(favAssetEntry3.EarningRate) or 0
 			local favScale = tonumber(favItem.Scale) or 0
@@ -16578,7 +16577,7 @@ end)
 			return favEarningRate * favScaleFactor * favMutationMultiplier
 		end)
 
-		local buildMutationSet = CTN_JIT(function(mutationItem)
+		local buildMutationSet = CTN_NO_VIRTUALIZE(function(mutationItem)
 			local mutationSet = {}
 
 			if type(mutationItem.Mutations) == "table" then
@@ -16598,7 +16597,7 @@ end)
 			return mutationSet
 		end)
 
-		local matchesFavoriteRules = CTN_JIT(function(ruleItem)
+		local matchesFavoriteRules = CTN_NO_VIRTUALIZE(function(ruleItem)
 			if alwaysFavoriteSpeciesSet[tostring(ruleItem.Category)] then
 				return true
 			end
@@ -16653,11 +16652,11 @@ end)
 			return passedChecks > 0
 		end)
 
-		local isUidCoolingDown = CTN_JIT(function(cooldownUid)
+		local isUidCoolingDown = CTN_NO_VIRTUALIZE(function(cooldownUid)
 			return (favoriteUidCooldowns[cooldownUid] or 0) > os.clock()
 		end)
 
-		local collectFavoriteTargets = CTN_JIT(function(favoriteSave)
+		local collectFavoriteTargets = CTN_NO_VIRTUALIZE(function(favoriteSave)
 			local favoriteUidList = {}
 			local favIterator, favIterState, favIterControl = pairs(favoriteSave.Inventory or {})
 			local favoriteMatchCount = 0
@@ -16675,7 +16674,7 @@ end)
 			return favoriteUidList, favoriteMatchCount
 		end)
 
-		local collectEquippedTargets = CTN_JIT(function(equippedSave, favoriteMode, unfavoriteMode)
+		local collectEquippedTargets = CTN_NO_VIRTUALIZE(function(equippedSave, favoriteMode, unfavoriteMode)
 			local equippedUidList = {}
 			local inventory = equippedSave.Inventory or {}
 			local pairs = pairs
@@ -16706,7 +16705,7 @@ end)
 			return equippedUidList
 		end)
 
-		local writeFavorites = CTN_JIT(function(favoriteUids, setFavorite)
+		local writeFavorites = CTN_NO_VIRTUALIZE(function(favoriteUids, setFavorite)
 			local rePetSatchelWriteFavourite = networking:FindFirstChild("RE/PetSatchel/WriteFavourite")
 			if not rePetSatchelWriteFavourite or not rePetSatchelWriteFavourite:IsA("RemoteEvent") then
 				return
@@ -16724,7 +16723,7 @@ end)
 			end
 		end)
 
-		local dispatchFavoriteWrite = CTN_JIT(function(targetUids, favoriteValue)
+		local dispatchFavoriteWrite = CTN_NO_VIRTUALIZE(function(targetUids, favoriteValue)
 			if flag2 or #targetUids == 0 then
 				return false
 			end
@@ -16888,7 +16887,7 @@ end)
 		local favoriteCurrentValue = 0
 		local str2 = "M/s"
 
-		local applyFavoriteValue = CTN_JIT(function(favRawValue, favUnitLabel)
+		local applyFavoriteValue = CTN_NO_VIRTUALIZE(function(favRawValue, favUnitLabel)
 			if favRawValue ~= nil then
 				favoriteCurrentValue = math.max(0, math.floor(tonumber(favRawValue) or favoriteCurrentValue))
 			end
