@@ -460,9 +460,8 @@ local function passes(set, value)
 end
 
 -- The guard runs at ZonesConfig.GuardChaseFactor x your speed, measured against
--- the zone's RequiredPower raised by the animal's rank and size. Below 1 a plain
--- walk home always gets away; above it (4x when far under) nothing does, and a
--- teleport home is just pulled back. Live at 20K power: zone 2 0.64, zone 3 1.62.
+-- the zone's RequiredPower raised by the animal's rank and size. Above 1 (4x when
+-- far under) nothing gets away, and a teleport home is just pulled back.
 local function outrunnable(zone, animal, sizeMult)
 	if store["Toggle>Farm>Drops>Only zones I can outrun"] == false then return true end
 	local index = tonumber(zone) or tonumber(tostring(zone or ""):match("%d+"))
@@ -476,7 +475,8 @@ local function outrunnable(zone, animal, sizeMult)
 	end
 	if G.zones and type(G.zones.GuardChaseFactor) == "function" then
 		local ok, factor = pcall(G.zones.GuardChaseFactor, power, required)
-		if ok and tonumber(factor) then return factor < 0.95 end
+		-- Live: zone 2 at 0.57-0.64 banked every carry, zone 3 at 0.83 (310 studs out) lost 2 of 3.
+		if ok and tonumber(factor) then return factor < 0.75 end
 	end
 	return power >= required * 1.2
 end
@@ -527,7 +527,7 @@ local function walkSpeed()
 end
 
 local function carrySpeed()
-	return walkSpeed() * math.clamp(tonumber(store["Slider>Player>Movement>Carry speed"]) or 1.6, 1, 2.5)
+	return walkSpeed() * math.clamp(tonumber(store["Slider>Player>Movement>Carry speed"]) or 2, 1, 2.5)
 end
 
 -- Live: single 120-stud glides at 4-8x walk passed, but a farm gliding at 250 st/s
@@ -1036,8 +1036,13 @@ local function grabPickup(model)
 end
 
 
--- Teleport escapes land outside the red line (the SafeZone part's edge, x = -80
--- on the zone side) and walk the carry across it, so the jump never ends in the zone.
+-- Teleport escapes aim outside the red line (the SafeZone part's edge, x = -80
+-- on the zone side) and walk the carry across it. While carrying, the server moves
+-- its copy toward you at ~60 st/s whatever the client does, so a jump never banks
+-- sooner than a glide; live, 124-stud jumps banked and 183/280 were pulled back
+-- and lost, hence the cap.
+local MAX_CARRY_JUMP = 120
+
 local function lineApproach(from)
 	local inside = nearestBank()
 	if not inside then return nil end
@@ -1045,6 +1050,8 @@ local function lineApproach(from)
 	if out.Magnitude < 1 then return nil end
 	local walkIn = math.clamp(tonumber(store["Slider>Farm>Drops>Walk in from"]) or 20, 10, 30)
 	local land = inside + out.Unit * math.min(walkIn + 8, out.Magnitude)
+	local jump = Vector3.new(land.X - from.X, 0, land.Z - from.Z)
+	if jump.Magnitude > MAX_CARRY_JUMP then land = from + jump.Unit * MAX_CARRY_JUMP end
 	local floor = groundBelow(land, { character() })
 	return floor and floor + Vector3.new(0, 3, 0) or land
 end
@@ -1922,7 +1929,7 @@ tabBuilders.Player = function(tab)
 	ensurePlayerLoop()
 	tSection(tab, "Movement")
 	addDropdown(tab, "Movement", "Travel mode", "Empty-handed trips. Glide moves at 1.6x walk speed (faster gets snapped back by the server). Fast also respawn-teleports (about 1.6 s anywhere) for trips that would glide over 4 s; frequent resets make the server ignore hits. Carries always glide at Carry speed", { "Glide", "Fast", "Respawn teleport", "Teleport" }, "Glide")
-	addSlider(tab, "Movement", "Carry speed", "Speed home with an animal, times your walk speed (speed power raises it). From ~2x the server drops the animal", 1, 2.5, 0.1, 1.6, "x")
+	addSlider(tab, "Movement", "Carry speed", "Speed home with an animal, times your walk speed. Live: 2.2x banked 4/4, 3x lost 1/2. The server banks at its own ~60 st/s pace anyway, so higher only risks the animal", 1, 2.5, 0.1, 2, "x")
 	addToggle(tab, "Movement", "Custom walk speed", "Override the game walk speed. The server checks movement against your real speed, so keep it modest", false)
 	addSlider(tab, "Movement", "Walk speed", "Game base is 18", 16, 300, 1, 60, "")
 	addToggle(tab, "Movement", "Custom jump power", "Override jump power", false)
