@@ -530,12 +530,26 @@ local function carrySpeed()
 	return walkSpeed() * math.clamp(tonumber(store["Slider>Player>Movement>Carry speed"]) or 1.6, 1, 2.5)
 end
 
+-- Live: single 120-stud glides at 4-8x walk passed, but a farm gliding at 250 st/s
+-- got snapped back on every trip within a minute. Sustained movement is capped near 2x.
 local function travelSpeed()
 	return walkSpeed() * 1.6
 end
 
-local function gliding()
-	return (store["Dropdown>Player>Movement>Travel mode"] or "Glide") == "Glide"
+-- Live: the new character exists 1.35 s after the reset, then it is pinned.
+-- Fast only respawns for long trips: respawning for every zone 2 egg made the
+-- server ignore egg hits, and the farm reset 11 times in 90 s without a grab.
+local RESPAWN_TRIP = 1.6
+local FAST_RESPAWN_AFTER = 4
+
+local function respawnTrip(distance)
+	local mode = store["Dropdown>Player>Movement>Travel mode"] or "Glide"
+	if mode == "Fast" then return distance / travelSpeed() > FAST_RESPAWN_AFTER end
+	return mode == "Respawn teleport"
+end
+
+local function tripTime(distance)
+	return respawnTrip(distance) and RESPAWN_TRIP or distance / travelSpeed()
 end
 
 -- The hold before a grab only exists so a teleport home is accepted.
@@ -602,7 +616,7 @@ local function respawnTo(dest)
 	local rp = spawned:WaitForChild("HumanoidRootPart", 5)
 	if not rp then return false end
 	local held = now()
-	while now() - held < 0.4 and spawned.Parent do
+	while now() - held < 0.25 and spawned.Parent do
 		pcall(function()
 			spawned:PivotTo(CFrame.new(dest))
 			rp.AssemblyLinearVelocity = Vector3.zero
@@ -622,12 +636,14 @@ local function moveTo(dest)
 	if not rp then return false end
 	if carrying() then return glideTo(dest) end
 	local distance = (dest - rp.Position).Magnitude
-	if gliding() then
+	local mode = store["Dropdown>Player>Movement>Travel mode"] or "Glide"
+	if mode == "Fast" or mode == "Glide" then
 		if distance <= 8 then return teleportTo(dest) end
+		if respawnTrip(distance) then return respawnTo(dest) end
 		return glideTo(dest, travelSpeed)
 	end
 	if distance <= DIRECT_JUMP then return teleportTo(dest) end
-	if store["Dropdown>Player>Movement>Travel mode"] == "Teleport" then return teleportTo(dest) end
+	if mode == "Teleport" then return teleportTo(dest) end
 	if distance < walkSpeed() * 2.5 then return glideTo(dest, travelSpeed) end
 	return respawnTo(dest)
 end
@@ -854,7 +870,7 @@ local function breakEgg(egg)
 		end
 		task.wait(0.1)
 	end
-	if egg:GetAttribute("Broken") or not egg.Parent then
+	if egg:GetAttribute("Broken") or egg:GetAttribute("Hatching") or not egg.Parent then
 		silentEggs = 0
 		Stats.eggs += 1
 		return true
@@ -903,7 +919,6 @@ local function bestPickup(near, radius, ignoreFilters)
 	local mode = store["Dropdown>Farm>Drops>Drop priority"] or "Highest income"
 	-- Travel plus the hold must fit before the drop despawns (~20 s after hatching).
 	local hold = teleportEscape() and (tonumber(store["Slider>Farm>Drops>Hold after teleport"]) or 6) or 0
-	local glide = gliding() and travelSpeed()
 	local maxHome = tonumber(store["Slider>Farm>Drops>Max home distance"]) or 0
 	local serverNow = workspace:GetServerTimeNow()
 	local best, bestScore = nil, -math.huge
@@ -912,9 +927,8 @@ local function bestPickup(near, radius, ignoreFilters)
 			local ok, pivot = pcall(model.GetPivot, model)
 			if ok then
 				local distance = near and (pivot.Position - near).Magnitude or 0
-				local travel = glide and distance / glide or 2
 				local despawnAt = model:GetAttribute("DespawnAtServerTime")
-				local inTime = typeof(despawnAt) ~= "number" or despawnAt - serverNow > travel + hold + 2
+				local inTime = typeof(despawnAt) ~= "number" or despawnAt - serverNow > tripTime(distance) + hold + 2
 				local home = select(2, homeFrom(pivot.Position))
 				if inTime and (not radius or distance <= radius) and (maxHome <= 0 or home <= maxHome) then
 					local score
@@ -1241,8 +1255,10 @@ local function farmCycle()
 	end
 	lastWork = now()
 
+	-- Live: the animal appears ~5.6 s after the last hit.
+	setStatus("waiting for the hatch")
 	local t0 = now()
-	while now() - t0 < 2 do
+	while now() - t0 < 7 do
 		for _, model in ipairs(CollectionService:GetTagged("AnimalPickup")) do
 			if not known[model] and pickupLive(model) then
 				local ok, pivot = pcall(model.GetPivot, model)
@@ -1885,7 +1901,7 @@ end
 tabBuilders.Player = function(tab)
 	ensurePlayerLoop()
 	tSection(tab, "Movement")
-	addDropdown(tab, "Movement", "Travel mode", "Empty-handed trips. Glide moves at 1.6x walk speed and is never pulled back. Respawn teleport resets and drops the new character on the target, about 2s anywhere, but adds to the anti-cheat tally. Carries always glide", { "Glide", "Respawn teleport", "Teleport" }, "Glide")
+	addDropdown(tab, "Movement", "Travel mode", "Empty-handed trips. Glide moves at 1.6x walk speed (faster gets snapped back by the server). Fast also respawn-teleports (about 1.6 s anywhere) for trips that would glide over 4 s; frequent resets make the server ignore hits. Carries always glide at Carry speed", { "Glide", "Fast", "Respawn teleport", "Teleport" }, "Glide")
 	addSlider(tab, "Movement", "Carry speed", "Speed home with an animal, times your walk speed (speed power raises it). From ~2x the server drops the animal", 1, 2.5, 0.1, 1.6, "x")
 	addToggle(tab, "Movement", "Custom walk speed", "Override the game walk speed. The server checks movement against your real speed, so keep it modest", false)
 	addSlider(tab, "Movement", "Walk speed", "Game base is 18", 16, 300, 1, 60, "")
