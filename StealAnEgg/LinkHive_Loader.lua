@@ -8,102 +8,138 @@ env.LinkhiveLoaderRan = true
 
 local cfg = {
 	Url = "https://raw.githubusercontent.com/afkar-gg/Linkhive-scripts/refs/heads/main/StealAnEgg/LinkHive.lua",
+	AirflowUrl = "https://raw.githubusercontent.com/PookiePepelsss/Airflow-UI/refs/heads/main/Source.luau",
+	AirflowCache = "Linkhive_Airflow_v2.luau",
+	Icon = "rbxassetid://95796400321273",
 	Delay = 1,
-	Tween = game:GetService("TweenService"),
+	Hold = 30,
+	Patches = {
+		{ 'c%(I,%s*{Name%s*=%s*"Body"', 'c("Frame",{Name="Body",ClipsDescendants=true' },
+		{ "l%.GroupTransparency%s*=%s*1", "pcall(function() l.GroupTransparency=1 end)" },
+		{ "for%s+a,b%s+in%s+pairs%(f%)%s*do%s*e%[a%]%s*=%s*b%s+end", "for a,b in pairs(f) do pcall(function() e[a]=b end) end" },
+		{ "for%s+b,c%s+in%s+pairs%(b%)%s*do%s*if%s+b~=\"Parent\"%s*then%s*a%[b%]%s*=%s*c%s+end%s+end", 'for b,c in pairs(b) do if b~="Parent" then pcall(function() a[b]=c end) end end' },
+		{ "local%s+h%s*=%s*aa:Create%(e,%s*d,%s*f%)%s*h:Play%(%)%s*return%s+h", "local ok,h=pcall(aa.Create,aa,e,d,f) if ok and h then pcall(h.Play,h) return h end return nil" },
+		{ 'local Q=c%("ImageLabel",{Position=UDim2.fromOffset%(22,27%),Size=UDim2.fromOffset%(30,28%),BackgroundTransparency=1,Image="",ImageColor3=a.Accent', 'local Q=c("ImageLabel",{Position=UDim2.fromOffset(22,27),Size=UDim2.fromOffset(30,28),BackgroundTransparency=1,Image="",ImageColor3=Color3.fromRGB(255,255,255)' },
+		{ 'local n=c%("ImageLabel",{AnchorPoint=Vector2.new%(%.5,%.5%),Position=UDim2.fromScale%(%.5,%.5%),Size=UDim2.fromScale%(%.5,%.5%),Rotation=-14,BackgroundTransparency=1,ImageColor3=a.Accent', 'local n=c("ImageLabel",{AnchorPoint=Vector2.new(.5,.5),Position=UDim2.fromScale(.5,.5),Size=UDim2.fromScale(.5,.5),Rotation=-14,BackgroundTransparency=1,ImageColor3=Color3.fromRGB(255,255,255)' },
+		{ "z%(d,UDim2%.fromOffset%(320,140%),UDim2%.new%(1,%-20,0,%-20%),%.85,90%)", "" },
+		{ "z%(d,UDim2%.fromOffset%(240,100%),UDim2%.new%(0,10,1,10%),%.9,270%)", "" },
+		{ "b%(q,{ImageTransparency=%.6},%.4%)", "b(q,{ImageTransparency=1},.4)" },
+	},
+	Theme = {
+		Base = "Default",
+		Accent = Color3.fromHex("#5C4200"),
+		AccentDark = Color3.fromHex("#FFE9A8"),
+		Background = Color3.fromHex("#FFC700"),
+		Surface = Color3.fromHex("#FFF6DC"),
+		Surface2 = Color3.fromHex("#FFF0C4"),
+		Surface3 = Color3.fromHex("#F2B900"),
+		Stroke = Color3.fromHex("#C79400"),
+		StrokeHover = Color3.fromHex("#5C4200"),
+		Text = Color3.fromHex("#FCFCFC"),
+		Muted = Color3.fromHex("#E8DCB4"),
+		Glow = Color3.fromHex("#FFC700"),
+		Success = Color3.fromRGB(30, 122, 60),
+		Warning = Color3.fromHex("#8A5A00"),
+		Error = Color3.fromRGB(179, 38, 30),
+	},
 }
 
-local function new(class, props, parent)
-	local inst = Instance.new(class)
-	for key, value in pairs(props) do
-		inst[key] = value
+local function fetch(url)
+	local ok, body = pcall(game.HttpGet, game, url)
+	return ok and type(body) == "string" and #body > 0 and body or nil
+end
+
+local function loadAirflow()
+	local source
+	if type(isfile) == "function" and isfile(cfg.AirflowCache) then
+		source = readfile(cfg.AirflowCache)
 	end
-	inst.Parent = parent
-	return inst
+	source = source or fetch(cfg.AirflowUrl)
+	if not source then
+		return nil
+	end
+	for _, patch in ipairs(cfg.Patches) do
+		source = source:gsub(patch[1], patch[2])
+	end
+	local ok, lib = pcall(function()
+		return loadstring(source)()
+	end)
+	return ok and type(lib) == "table" and lib or nil
 end
 
-local ui = {}
-ui.gui = new("ScreenGui", { Name = "LinkhiveLoader", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999 }, type(gethui) == "function" and gethui() or game:GetService("CoreGui"))
-ui.card = new("Frame", {
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	Position = UDim2.fromScale(0.5, 0.5),
-	Size = UDim2.fromOffset(280, 92),
-	BackgroundColor3 = Color3.fromHex("#FFC700"),
-	BorderSizePixel = 0,
-}, ui.gui)
-new("UICorner", { CornerRadius = UDim.new(0, 10) }, ui.card)
-new("UIStroke", { Color = Color3.fromHex("#5C4200"), Thickness = 1.5 }, ui.card)
-new("TextLabel", {
-	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(16, 10),
-	Size = UDim2.new(1, -32, 0, 24),
-	Font = Enum.Font.GothamBold,
-	Text = "Linkhive",
-	TextSize = 17,
-	TextColor3 = Color3.fromHex("#2B1F00"),
-	TextXAlignment = Enum.TextXAlignment.Left,
-}, ui.card)
-ui.status = new("TextLabel", {
-	BackgroundTransparency = 1,
-	Position = UDim2.fromOffset(16, 36),
-	Size = UDim2.new(1, -32, 0, 16),
-	Font = Enum.Font.GothamMedium,
-	TextSize = 11,
-	TextColor3 = Color3.fromHex("#7A5F00"),
-	TextXAlignment = Enum.TextXAlignment.Left,
-}, ui.card)
-ui.track = new("Frame", {
-	Position = UDim2.new(0, 16, 1, -22),
-	Size = UDim2.new(1, -32, 0, 6),
-	BackgroundColor3 = Color3.fromHex("#F2B900"),
-	BorderSizePixel = 0,
-}, ui.card)
-new("UICorner", { CornerRadius = UDim.new(1, 0) }, ui.track)
-ui.bar = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromHex("#5C4200"), BorderSizePixel = 0 }, ui.track)
-new("UICorner", { CornerRadius = UDim.new(1, 0) }, ui.bar)
-
-function ui.step(text, fraction)
-	ui.status.Text = text
-	cfg.Tween:Create(ui.bar, TweenInfo.new(0.25), { Size = UDim2.fromScale(fraction, 1) }):Play()
+local function showLoader()
+	local airflow = loadAirflow()
+	if not airflow then
+		return nil
+	end
+	local ok, window = pcall(function()
+		airflow:AddTheme("Linkhive", cfg.Theme)
+		return airflow:CreateWindow({
+			Name = "Linkhive",
+			LoadingSubtitle = "discord.gg/Linkhive",
+			Icon = cfg.Icon,
+			Theme = "Linkhive",
+			ToggleUIKeybind = "G",
+			Size = UDim2.fromOffset(640, 480),
+			MinSize = Vector2.new(360, 320),
+			OpenButton = false,
+			Loading = {
+				Enabled = true,
+				Title = "Linkhive Hub",
+				Text = "Starting",
+				Steps = { "Preparing interface", "Loading icons", "Loading modules", "Almost there" },
+				Duration = cfg.Hold,
+			},
+			ConfigurationSaving = { Enabled = false },
+			Parent = type(gethui) == "function" and gethui() or game:GetService("CoreGui"),
+		})
+	end)
+	if not ok or not window or not window.Gui then
+		return nil
+	end
+	window.Gui.Name = "LinkhiveLoader"
+	env.LinkhiveLoaderGui = window.Gui
+	return window.Gui
 end
 
-function ui.close(holdSeconds)
-	task.wait(holdSeconds)
-	cfg.Tween:Create(ui.card, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
-	task.wait(0.3)
-	ui.gui:Destroy()
+local function closeLoader()
+	local gui = env.LinkhiveLoaderGui
+	env.LinkhiveLoaderGui = nil
+	if gui then
+		pcall(gui.Destroy, gui)
+	end
 end
 
-function ui.fail(text, holdSeconds)
+local function fail(message)
 	env.LinkhiveLoaderRan = nil
-	ui.step(text, 1)
-	ui.close(holdSeconds)
+	warn("Linkhive: " .. message)
+	closeLoader()
 end
 
-ui.step("Starting", 0.1)
+showLoader()
 task.wait(cfg.Delay)
 
 task.spawn(function()
-	ui.step("Downloading Linkhive", 0.35)
-	local ok, source = pcall(game.HttpGet, game, cfg.Url)
-	if not ok or type(source) ~= "string" or #source == 0 then
-		return ui.fail("Download failed, run again", 3)
+	local source = fetch(cfg.Url)
+	if not source then
+		return fail("download failed, run again")
 	end
 
-	ui.step("Compiling", 0.6)
-	task.wait()
 	local chunk, err = loadstring(source)
 	if not chunk then
-		return ui.fail("Compile failed: " .. tostring(err), 4)
+		return fail("compile failed: " .. tostring(err))
 	end
 
-	ui.step("Loading hub", 0.85)
 	task.wait()
+	local ok
 	ok, err = pcall(chunk)
 	if not ok then
-		warn("Linkhive failed: " .. tostring(err))
-		return ui.fail("Failed to start, see console", 4)
+		return fail("failed to start: " .. tostring(err))
 	end
 
-	ui.step("Done", 1)
-	ui.close(0.3)
+	closeLoader()
+end)
+task.spawn(function()
+	task.wait(5)
+	env.LinkhiveLoaderRan = false
 end)

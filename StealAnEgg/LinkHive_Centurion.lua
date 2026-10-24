@@ -1417,6 +1417,12 @@ do
 		end
 
 		if afWin then
+			local loaderGui = type(getgenv) == "function" and getgenv().LinkhiveLoaderGui
+			if loaderGui then
+				getgenv().LinkhiveLoaderGui = nil
+				pcall(loaderGui.Destroy, loaderGui)
+			end
+
 			pcall(function()
 				local ICON_WHITE = Color3.fromRGB(255, 255, 255)
 				local function isLinkhiveIcon(inst)
