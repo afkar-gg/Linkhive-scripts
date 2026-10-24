@@ -1002,6 +1002,11 @@ local function bankCarry()
 	end
 	t0 = now()
 	while carrying() and now() - t0 < 6 do task.wait(0.1) end
+	if carrying() and bankedSignal == before and attr("BeingChased") == nil then
+		glideTo(point)
+		t0 = now()
+		while carrying() and now() - t0 < 3 do task.wait(0.1) end
+	end
 	return bankedSignal > before
 end
 
@@ -1111,19 +1116,42 @@ local function bankAndStore()
 	return banked
 end
 
--- Escape in the same breath as the grab once the satchel is full; the next
--- cycle would cost up to a frame budget plus the 0.2 s worker tick.
+-- A guard takes the carry about 2.3 s after the grab, so another drop is only
+-- worth a detour that is grabbed well inside that window.
+local CHAIN_WINDOW = 1.6
+
+--!mv:omit
+local function chainPickup(grabbedAt)
+	if store["Toggle>Farm>Drops>Fill satchel before banking"] == false then return nil end
+	if (tonumber(attr("CarryCount")) or 0) >= (tonumber(attr("SatchelCapacity")) or 1) then return nil end
+	local rp = rootPart()
+	if not rp then return nil end
+	local more = bestPickup(rp.Position, tonumber(store["Slider>Farm>Drops>Chain radius"]) or 60)
+	if not more then return nil end
+	local ok, pivot = pcall(more.GetPivot, more)
+	if not ok then return nil end
+	local travel = (pivot.Position - rp.Position).Magnitude / carrySpeed()
+	if now() - grabbedAt + travel + 0.5 > CHAIN_WINDOW then return nil end
+	return more
+end
+
+-- Escape in the same breath as the grab: the next cycle would cost up to a
+-- frame budget plus the 0.2 s worker tick, and a guard is already on the carry.
 --!mv:omit
 -- One try per drop: retrying a lost carry only stacks anti-cheat violations
 -- (live, the snipe loop went back for the same T-Rex four times).
 local function grabAndMaybeBank(model)
-	if not grabPickup(model) then
-		dropTried[model] = true
-		return false
-	end
 	dropTried[model] = true
-	lastWork = now()
-	if (tonumber(attr("CarryCount")) or 0) >= (tonumber(attr("SatchelCapacity")) or 1) then bankAndStore() end
+	if not grabPickup(model) then return false end
+	local grabbedAt = now()
+	lastWork = grabbedAt
+	while true do
+		local more = chainPickup(grabbedAt)
+		if not more then break end
+		dropTried[more] = true
+		if not grabPickup(more) then break end
+	end
+	bankAndStore()
 	return true
 end
 
@@ -1135,15 +1163,7 @@ local function farmCycle()
 		return
 	end
 
-	local capacity = tonumber(attr("SatchelCapacity")) or 1
-	local carried = tonumber(attr("CarryCount")) or 0
-
 	if carrying() then
-		if carried < capacity and store["Toggle>Farm>Drops>Fill satchel before banking"] ~= false then
-			local rp = rootPart()
-			local more = rp and bestPickup(rp.Position, tonumber(store["Slider>Farm>Drops>Chain radius"]) or 60)
-			if more and grabPickup(more) then return end
-		end
 		bankAndStore()
 		return
 	end
