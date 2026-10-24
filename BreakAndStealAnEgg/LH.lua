@@ -498,6 +498,7 @@ local sendWebhook
 -- so carries glide. Empty-handed moves are free: a fresh character can be put
 -- anywhere the moment it spawns, and the server keeps it there.
 local naturalSpeed = 18
+local lastTeleportAt = 0
 
 local function walkSpeed()
 	local base = naturalSpeed
@@ -524,10 +525,14 @@ local function glideTo(dest, speedFn)
 	local rp = c and c:FindFirstChild("HumanoidRootPart")
 	if not rp then return false end
 	speedFn = speedFn or carrySpeed
+	local startPosition = rp.Position
 	local deadline = now() + (dest - rp.Position).Magnitude / speedFn() * 2.5 + 5
 	while c.Parent and now() < deadline do
 		local delta = dest - rp.Position
-		if delta.Magnitude <= 1.5 then return true end
+		if delta.Magnitude <= 1.5 then
+			if not carrying() and (dest - startPosition).Magnitude > 20 then lastTeleportAt = now() end
+			return true
+		end
 		local dt = RunService.Heartbeat:Wait()
 		local speed = speedFn()
 		local step = math.min(delta.Magnitude, speed * dt)
@@ -544,7 +549,6 @@ end
 -- 6 s can get you kicked or banned"); the jump home is only accepted after
 -- the character has stayed put that long. Our grabs 0.3-3 s after arriving all
 -- lost the carry.
-local lastTeleportAt = 0
 
 --!mv:omit
 local function teleportTo(dest)
@@ -873,7 +877,7 @@ local function bestPickup(near, radius, ignoreFilters)
 	local mode = store["Dropdown>Farm>Drops>Drop priority"] or "Highest income"
 	-- Travel (respawn ~2 s) plus the hold must fit before the drop despawns.
 	local needs = (tonumber(store["Slider>Farm>Drops>Hold after teleport"]) or 6) + 4
-	local maxHome = tonumber(store["Slider>Farm>Drops>Max distance from safe zone"]) or 150
+	local maxHome = tonumber(store["Slider>Farm>Drops>Max home distance"]) or 0
 	local serverNow = workspace:GetServerTimeNow()
 	local best, bestScore = nil, -math.huge
 	for _, model in ipairs(CollectionService:GetTagged("AnimalPickup")) do
@@ -1145,6 +1149,8 @@ end
 --!mv:omit
 -- One try per drop: retrying a lost carry only stacks anti-cheat violations
 -- (live, the snipe loop went back for the same T-Rex four times).
+local dropCooldownUntil = 0
+
 local function grabAndMaybeBank(model)
 	dropTried[model] = true
 	if not grabPickup(model) then return false end
@@ -1156,7 +1162,7 @@ local function grabAndMaybeBank(model)
 		dropTried[more] = true
 		if not grabPickup(more) then break end
 	end
-	bankAndStore()
+	if not bankAndStore() then dropCooldownUntil = now() + 8 end
 	return true
 end
 
@@ -1173,7 +1179,7 @@ local function farmCycle()
 		return
 	end
 
-	if store["Toggle>Farm>Drops>Steal dropped animals"] ~= false then
+	if store["Toggle>Farm>Drops>Steal dropped animals"] ~= false and now() >= dropCooldownUntil then
 		local rp = rootPart()
 		local radius = store["Toggle>Farm>Drops>Only drops near me"] and (tonumber(store["Slider>Farm>Drops>Chain radius"]) or 60) or nil
 		local drop = bestPickup(rp and rp.Position, radius)
@@ -1765,7 +1771,7 @@ tabBuilders.Farm = function(tab)
 	addInput(tab, "Drops", "Min income/s", "Ignore drops earning less than this per second (5K, 2M ...)", "e.g. 5K", "")
 	addToggle(tab, "Drops", "Snipe in any zone", "Go for the best drop anywhere, even in zones you can't outrun yet. Live at 7K speed power every zone 6-7 snipe got pulled back and caught; only worth it once your power is high", false)
 	addSlider(tab, "Drops", "Hold after teleport", "Seconds to stay put after a teleport or respawn before grabbing. Under ~6 s the jump home gets rejected, and repeated rejections get the account banned", 0, 15, 0.5, 6, " s")
-	addSlider(tab, "Drops", "Max distance from safe zone", "Skip drops further from a safe zone than this. Live, jumps home with a carry banked at 130-160 studs and failed at 430. 0 = no limit", 0, 500, 10, 150, " st")
+	addSlider(tab, "Drops", "Max home distance", "Only take drops this close to a safe zone. Live, a jump home banked at 167 studs and was pulled back at 1500. 0 = any distance", 0, 2000, 50, 0, " st")
 	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Teleport jumps home as soon as the carry is confirmed, which works after the hold above. Glide walks it home at Carry speed", { "Teleport", "Glide" }, "Teleport")
 	addDropdown(tab, "Drops", "Escape target", "Where Teleport lands. Beside spawn is where Lumin lands and banked 2/2 live; the nearest safe spot got pulled back 3/3", { "Beside spawn", "Nearest safe spot" }, "Beside spawn")
 	addToggle(tab, "Drops", "Only zones I can outrun", "Skip eggs and drops in zones whose required speed power you don't have yet. Their guards catch every carry", true)
