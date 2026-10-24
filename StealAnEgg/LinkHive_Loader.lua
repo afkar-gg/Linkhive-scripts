@@ -1,6 +1,3 @@
-local SCRIPT_URL = "https://raw.githubusercontent.com/afkar-gg/Linkhive-scripts/refs/heads/main/StealAnEgg/LinkHive.lua"
-local START_DELAY = 1
-
 local env = getgenv()
 
 if env.LinkhiveLoaderRan then
@@ -9,112 +6,104 @@ if env.LinkhiveLoaderRan then
 end
 env.LinkhiveLoaderRan = true
 
-local cloneRef = type(cloneref) == "function" and cloneref or function(inst) return inst end
-local TweenService = cloneRef(game:GetService("TweenService"))
+local cfg = {
+	Url = "https://raw.githubusercontent.com/afkar-gg/Linkhive-scripts/refs/heads/main/StealAnEgg/LinkHive.lua",
+	Delay = 1,
+	Tween = game:GetService("TweenService"),
+}
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "LinkhiveLoader"
-gui.ResetOnSpawn = false
-gui.IgnoreGuiInset = true
-gui.DisplayOrder = 999
-gui.Parent = type(gethui) == "function" and gethui() or cloneRef(game:GetService("CoreGui"))
-
-local card = Instance.new("Frame")
-card.AnchorPoint = Vector2.new(0.5, 0.5)
-card.Position = UDim2.fromScale(0.5, 0.5)
-card.Size = UDim2.fromOffset(280, 92)
-card.BackgroundColor3 = Color3.fromHex("#FFC700")
-card.BorderSizePixel = 0
-card.Parent = gui
-Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
-
-local stroke = Instance.new("UIStroke", card)
-stroke.Color = Color3.fromHex("#5C4200")
-stroke.Thickness = 1.5
-
-local title = Instance.new("TextLabel")
-title.BackgroundTransparency = 1
-title.Position = UDim2.fromOffset(16, 10)
-title.Size = UDim2.new(1, -32, 0, 24)
-title.Font = Enum.Font.GothamBold
-title.Text = "Linkhive"
-title.TextSize = 17
-title.TextColor3 = Color3.fromHex("#2B1F00")
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = card
-
-local status = Instance.new("TextLabel")
-status.BackgroundTransparency = 1
-status.Position = UDim2.fromOffset(16, 36)
-status.Size = UDim2.new(1, -32, 0, 16)
-status.Font = Enum.Font.GothamMedium
-status.Text = "Starting"
-status.TextSize = 11
-status.TextColor3 = Color3.fromHex("#7A5F00")
-status.TextXAlignment = Enum.TextXAlignment.Left
-status.Parent = card
-
-local track = Instance.new("Frame")
-track.Position = UDim2.new(0, 16, 1, -22)
-track.Size = UDim2.new(1, -32, 0, 6)
-track.BackgroundColor3 = Color3.fromHex("#F2B900")
-track.BorderSizePixel = 0
-track.Parent = card
-Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
-
-local bar = Instance.new("Frame")
-bar.Size = UDim2.fromScale(0, 1)
-bar.BackgroundColor3 = Color3.fromHex("#5C4200")
-bar.BorderSizePixel = 0
-bar.Parent = track
-Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
-
-local function setStep(text, fraction)
-	status.Text = text
-	TweenService:Create(bar, TweenInfo.new(0.25), { Size = UDim2.fromScale(fraction, 1) }):Play()
+local function new(class, props, parent)
+	local inst = Instance.new(class)
+	for key, value in pairs(props) do
+		inst[key] = value
+	end
+	inst.Parent = parent
+	return inst
 end
 
-local function close()
-	TweenService:Create(card, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
+local ui = {}
+ui.gui = new("ScreenGui", { Name = "LinkhiveLoader", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 999 }, type(gethui) == "function" and gethui() or game:GetService("CoreGui"))
+ui.card = new("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromOffset(280, 92),
+	BackgroundColor3 = Color3.fromHex("#FFC700"),
+	BorderSizePixel = 0,
+}, ui.gui)
+new("UICorner", { CornerRadius = UDim.new(0, 10) }, ui.card)
+new("UIStroke", { Color = Color3.fromHex("#5C4200"), Thickness = 1.5 }, ui.card)
+new("TextLabel", {
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(16, 10),
+	Size = UDim2.new(1, -32, 0, 24),
+	Font = Enum.Font.GothamBold,
+	Text = "Linkhive",
+	TextSize = 17,
+	TextColor3 = Color3.fromHex("#2B1F00"),
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, ui.card)
+ui.status = new("TextLabel", {
+	BackgroundTransparency = 1,
+	Position = UDim2.fromOffset(16, 36),
+	Size = UDim2.new(1, -32, 0, 16),
+	Font = Enum.Font.GothamMedium,
+	TextSize = 11,
+	TextColor3 = Color3.fromHex("#7A5F00"),
+	TextXAlignment = Enum.TextXAlignment.Left,
+}, ui.card)
+ui.track = new("Frame", {
+	Position = UDim2.new(0, 16, 1, -22),
+	Size = UDim2.new(1, -32, 0, 6),
+	BackgroundColor3 = Color3.fromHex("#F2B900"),
+	BorderSizePixel = 0,
+}, ui.card)
+new("UICorner", { CornerRadius = UDim.new(1, 0) }, ui.track)
+ui.bar = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.fromHex("#5C4200"), BorderSizePixel = 0 }, ui.track)
+new("UICorner", { CornerRadius = UDim.new(1, 0) }, ui.bar)
+
+function ui.step(text, fraction)
+	ui.status.Text = text
+	cfg.Tween:Create(ui.bar, TweenInfo.new(0.25), { Size = UDim2.fromScale(fraction, 1) }):Play()
+end
+
+function ui.close(holdSeconds)
+	task.wait(holdSeconds)
+	cfg.Tween:Create(ui.card, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
 	task.wait(0.3)
-	gui:Destroy()
+	ui.gui:Destroy()
 end
 
-setStep("Starting", 0.1)
-task.wait(START_DELAY)
+function ui.fail(text, holdSeconds)
+	env.LinkhiveLoaderRan = nil
+	ui.step(text, 1)
+	ui.close(holdSeconds)
+end
+
+ui.step("Starting", 0.1)
+task.wait(cfg.Delay)
 
 task.spawn(function()
-	setStep("Downloading Linkhive", 0.35)
-	local fetched, source = pcall(game.HttpGet, game, SCRIPT_URL)
-	if not fetched or type(source) ~= "string" or #source == 0 then
-		env.LinkhiveLoaderRan = nil
-		setStep("Download failed, run again", 1)
-		task.wait(3)
-		return close()
+	ui.step("Downloading Linkhive", 0.35)
+	local ok, source = pcall(game.HttpGet, game, cfg.Url)
+	if not ok or type(source) ~= "string" or #source == 0 then
+		return ui.fail("Download failed, run again", 3)
 	end
 
-	setStep("Compiling", 0.6)
+	ui.step("Compiling", 0.6)
 	task.wait()
-	local chunk, compileError = loadstring(source)
+	local chunk, err = loadstring(source)
 	if not chunk then
-		env.LinkhiveLoaderRan = nil
-		setStep("Compile failed: " .. tostring(compileError), 1)
-		task.wait(4)
-		return close()
+		return ui.fail("Compile failed: " .. tostring(err), 4)
 	end
 
-	setStep("Loading hub", 0.85)
+	ui.step("Loading hub", 0.85)
 	task.wait()
-	local ran, runError = pcall(chunk)
-	if not ran then
-		env.LinkhiveLoaderRan = nil
-		warn("Linkhive failed: " .. tostring(runError))
-		setStep("Failed to start, see console", 1)
-		task.wait(4)
-		return close()
+	ok, err = pcall(chunk)
+	if not ok then
+		warn("Linkhive failed: " .. tostring(err))
+		return ui.fail("Failed to start, see console", 4)
 	end
 
-	setStep("Done", 1)
-	task.wait(0.3)
-	close()
+	ui.step("Done", 1)
+	ui.close(0.3)
 end)
