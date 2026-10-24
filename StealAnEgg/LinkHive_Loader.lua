@@ -11,6 +11,7 @@ local cfg = {
 	AirflowUrl = "https://raw.githubusercontent.com/PookiePepelsss/Airflow-UI/refs/heads/main/Source.luau",
 	AirflowCache = "Linkhive_Airflow_v2.luau",
 	Icon = "rbxassetid://95796400321273",
+	IconId = "95796400321273",
 	Delay = 1,
 	Hold = 30,
 	Patches = {
@@ -24,6 +25,7 @@ local cfg = {
 		{ "z%(d,UDim2%.fromOffset%(320,140%),UDim2%.new%(1,%-20,0,%-20%),%.85,90%)", "" },
 		{ "z%(d,UDim2%.fromOffset%(240,100%),UDim2%.new%(0,10,1,10%),%.9,270%)", "" },
 		{ "b%(q,{ImageTransparency=%.6},%.4%)", "b(q,{ImageTransparency=1},.4)" },
+		{ "b%(l,{Size=UDim2%.fromScale%(%.85,1%)},m%*%.8,Enum%.EasingStyle%.Quart%)", "b(l,{Size=UDim2.fromScale(.1,1)},.6,Enum.EasingStyle.Quart)" },
 	},
 	Theme = {
 		Base = "Default",
@@ -67,6 +69,27 @@ local function loadAirflow()
 	return ok and type(lib) == "table" and lib or nil
 end
 
+local function keepIconWhite(gui)
+	local function watch(inst)
+		if not inst:IsA("ImageLabel") then
+			return
+		end
+		local function untint()
+			if inst.Image:find(cfg.IconId, 1, true) and inst.ImageColor3 ~= Color3.new(1, 1, 1) then
+				inst:SetAttribute("AirflowNoTheme", true)
+				inst.ImageColor3 = Color3.new(1, 1, 1)
+			end
+		end
+		inst:GetPropertyChangedSignal("Image"):Connect(untint)
+		inst:GetPropertyChangedSignal("ImageColor3"):Connect(untint)
+		untint()
+	end
+	for _, inst in ipairs(gui:GetDescendants()) do
+		watch(inst)
+	end
+	gui.DescendantAdded:Connect(watch)
+end
+
 local function showLoader()
 	local airflow = loadAirflow()
 	if not airflow then
@@ -98,6 +121,7 @@ local function showLoader()
 		return nil
 	end
 	window.Gui.Name = "LinkhiveLoader"
+	keepIconWhite(window.Gui)
 	env.LinkhiveLoaderGui = window.Gui
 	return window.Gui
 end
