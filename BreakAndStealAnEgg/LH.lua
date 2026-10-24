@@ -802,6 +802,14 @@ local function nearestBank()
 	return (floor or Vector3.new(best.X, rp.Position.Y, best.Z)) + Vector3.new(0, 3, 0)
 end
 
+-- The guard speeds up with distance (live: bursts of 400+ st/s when far) while the
+-- server moves a carrier at ~60 st/s, so a long escape is caught however much power
+-- you have. Live: zone 2 banked every carry up to 190 studs out; zone 3 at 240-310
+-- lost every one, at 1.6x and 2x carry.
+local function maxHomeDistance()
+	return tonumber(store["Slider>Farm>Drops>Max home distance"]) or 200
+end
+
 local eggBlacklist = {}
 
 local function eggLive(egg)
@@ -819,6 +827,7 @@ local function pickEgg()
 	local rp = rootPart()
 	local here = rp and rp.Position or Vector3.zero
 	local t = now()
+	local maxHome = maxHomeDistance()
 
 	local best, bestScore = nil, -math.huge
 	for _, egg in ipairs(CollectionService:GetTagged("BreakableEgg")) do
@@ -826,7 +835,8 @@ local function pickEgg()
 			local zone = tonumber(egg:GetAttribute("ZoneIndex")) or 0
 			local hits = math.ceil((tonumber(egg:GetAttribute("Health")) or 0) / damage)
 			local kg = tonumber(egg:GetAttribute("WeightKg")) or 0
-			if hits <= maxHits and kg >= minKg and outrunnable(zone) and passes(zones, ZONE_LABELS[zone]) and passes(types, egg:GetAttribute("EggType")) then
+			local near = maxHome <= 0 or select(2, homeFrom(egg.Position)) <= maxHome
+			if near and hits <= maxHits and kg >= minKg and outrunnable(zone) and passes(zones, ZONE_LABELS[zone]) and passes(types, egg:GetAttribute("EggType")) then
 				local score
 				if mode == "Fewest hits" then
 					score = -hits
@@ -943,7 +953,7 @@ local function bestPickup(near, radius, ignoreFilters)
 	local mode = store["Dropdown>Farm>Drops>Drop priority"] or "Highest income"
 	-- Travel plus the hold must fit before the drop despawns (~20 s after hatching).
 	local hold = teleportEscape() and (tonumber(store["Slider>Farm>Drops>Hold after teleport"]) or 6) or 0
-	local maxHome = tonumber(store["Slider>Farm>Drops>Max home distance"]) or 0
+	local maxHome = maxHomeDistance()
 	local serverNow = workspace:GetServerTimeNow()
 	local best, bestScore = nil, -math.huge
 	for _, model in ipairs(CollectionService:GetTagged("AnimalPickup")) do
@@ -1841,7 +1851,7 @@ tabBuilders.Farm = function(tab)
 	addInput(tab, "Drops", "Min income/s", "Ignore drops earning less than this per second (5K, 2M ...)", "e.g. 5K", "")
 	addToggle(tab, "Drops", "Snipe in any zone", "Go for the best drop anywhere, even in zones you can't outrun yet. Live at 7K speed power every zone 6-7 snipe got pulled back and caught; only worth it once your power is high", false)
 	addSlider(tab, "Drops", "Hold after teleport", "Teleport escape only: seconds to stay put after a teleport or respawn before grabbing. Under ~6 s the jump home gets rejected, and repeated rejections get the account banned", 0, 15, 0.5, 6, " s")
-	addSlider(tab, "Drops", "Max home distance", "Only take drops this close to a safe zone. Live, a jump home banked at 167 studs and was pulled back at 1500. 0 = any distance", 0, 2000, 50, 0, " st")
+	addSlider(tab, "Drops", "Max home distance", "Only break eggs and take drops this close to a safe zone. Guards speed up the further they chase: live, carries banked every time up to 190 studs out and were caught every time from 240. 0 = any distance", 0, 2000, 10, 200, " st")
 	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Glide walks it home at Carry speed and never gets pulled back; with Only zones I can outrun on, the guard is always slower. Teleport waits the hold above, jumps to just before the red line and walks across; if the server pulls the jump back it walks home from there", { "Glide", "Teleport" }, "Glide")
 	addSlider(tab, "Drops", "Walk in from", "Teleport escape lands this many studs before the red safe-zone line and walks the animal across it", 10, 30, 1, 20, " st")
 	addToggle(tab, "Drops", "Only zones I can outrun", "Skip eggs and drops whose guard would be faster than you, using the game's own chase math (rare and big animals need more speed power)", true)
