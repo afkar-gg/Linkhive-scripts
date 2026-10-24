@@ -475,7 +475,7 @@ local function outrunnable(zone, animal, sizeMult)
 	end
 	if G.zones and type(G.zones.GuardChaseFactor) == "function" then
 		local ok, factor = pcall(G.zones.GuardChaseFactor, power, required)
-		-- Live: zone 2 at 0.57-0.64 banked every carry, zone 3 at 0.83 (310 studs out) lost 2 of 3.
+		-- Live: zone 2 at 0.57-0.64 banked every carry; zone 3 at 0.83 lost 2 of 3, but at a 2x carry glide.
 		if ok and tonumber(factor) then return factor < 0.75 end
 	end
 	return power >= required * 1.2
@@ -527,7 +527,7 @@ local function walkSpeed()
 end
 
 local function carrySpeed()
-	return walkSpeed() * math.clamp(tonumber(store["Slider>Player>Movement>Carry speed"]) or 2, 1, 2.5)
+	return walkSpeed() * math.clamp(tonumber(store["Slider>Player>Movement>Carry speed"]) or 1.6, 1, 2)
 end
 
 -- Live: single 120-stud glides at 4-8x walk passed, but a farm gliding at 250 st/s
@@ -1929,7 +1929,7 @@ tabBuilders.Player = function(tab)
 	ensurePlayerLoop()
 	tSection(tab, "Movement")
 	addDropdown(tab, "Movement", "Travel mode", "Empty-handed trips. Glide moves at 1.6x walk speed (faster gets snapped back by the server). Fast also respawn-teleports (about 1.6 s anywhere) for trips that would glide over 4 s; frequent resets make the server ignore hits. Carries always glide at Carry speed", { "Glide", "Fast", "Respawn teleport", "Teleport" }, "Glide")
-	addSlider(tab, "Movement", "Carry speed", "Speed home with an animal, times your walk speed. Live: 2.2x banked 4/4, 3x lost 1/2. The server banks at its own ~60 st/s pace anyway, so higher only risks the animal", 1, 2.5, 0.1, 2, "x")
+	addSlider(tab, "Movement", "Carry speed", "Speed home with an animal, times your walk speed. The server moves a carrier at its own pace and banks when that copy arrives; above ~1.6x the gap grows on long trips until the animal is dropped and the anti-cheat kicks (live: 2x over 260 studs lost 3/3, then a kick)", 1, 2, 0.1, 1.6, "x")
 	addToggle(tab, "Movement", "Custom walk speed", "Override the game walk speed. The server checks movement against your real speed, so keep it modest", false)
 	addSlider(tab, "Movement", "Walk speed", "Game base is 18", 16, 300, 1, 60, "")
 	addToggle(tab, "Movement", "Custom jump power", "Override jump power", false)
