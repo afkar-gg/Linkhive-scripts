@@ -5,7 +5,7 @@
 	UI stack is the Linkhive/StealAnEgg one: Airflow-UI shell with the Linkhive
 	amber theme, plus ui/Linkhive_UI.luau and ui/Linkhive_Overlays.luau.
 
-	Game layer (see RECON.md next to this file):
+	Game layer:
 	  break   PickaxeController.Swing(egg)       raw EggHitRequest is rejected
 	  grab    StealPrompt on an AnimalPickup     prompt lives on a PromptAnchor
 	  bank    stand in own plot while carrying   AnimalBankedRemote confirms
@@ -999,7 +999,11 @@ local function bankCarry()
 		glideTo(point)
 	else
 		local target = store["Dropdown>Farm>Drops>Escape target"] == "Nearest safe spot" and point or (spawnSidePoint() or point)
+		if select(2, homeFrom(target)) > 10 then target = point end
 		teleportTo(target)
+		task.wait(0.3)
+		local rp = rootPart()
+		if rp and (rp.Position - target).Magnitude > 30 then glideTo(nearestBank() or point) end
 	end
 	t0 = now()
 	while carrying() and now() - t0 < 6 do task.wait(0.1) end
