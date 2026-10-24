@@ -459,15 +459,26 @@ local function passes(set, value)
 	return set == nil or set[value] == true
 end
 
--- A carry can't move faster than ~2x walk speed, and guards in a zone whose
--- RequiredPower you lack chase at up to 4x their base speed, so every carry from
--- there gets caught. Live: all drops from zones 6-9 were caught at 196K power.
-local function outrunnable(zone)
+-- The guard runs at ZonesConfig.GuardChaseFactor x your speed, measured against
+-- the zone's RequiredPower raised by the animal's rank and size. Below 1 a plain
+-- walk home always gets away; above it (4x when far under) nothing does, and a
+-- teleport home is just pulled back. Live at 20K power: zone 2 0.64, zone 3 1.62.
+local function outrunnable(zone, animal, sizeMult)
 	if store["Toggle>Farm>Drops>Only zones I can outrun"] == false then return true end
 	local index = tonumber(zone) or tonumber(tostring(zone or ""):match("%d+"))
 	local info = index and ZONES[index]
 	if not info or not tonumber(info.RequiredPower) then return true end
-	return (tonumber(attr("SpeedPower")) or 0) >= info.RequiredPower
+	local power = tonumber(attr("SpeedPower")) or 0
+	local required = info.RequiredPower
+	if animal and G.zones and type(G.zones.SizeRequirementMult) == "function" then
+		local ok, mult = pcall(G.zones.SizeRequirementMult, animal, sizeMult)
+		if ok and tonumber(mult) then required *= mult end
+	end
+	if G.zones and type(G.zones.GuardChaseFactor) == "function" then
+		local ok, factor = pcall(G.zones.GuardChaseFactor, power, required)
+		if ok and tonumber(factor) then return factor < 0.95 end
+	end
+	return power >= required * 1.2
 end
 
 local Stats = {
@@ -517,6 +528,19 @@ end
 
 local function carrySpeed()
 	return walkSpeed() * math.clamp(tonumber(store["Slider>Player>Movement>Carry speed"]) or 1.6, 1, 2.5)
+end
+
+local function travelSpeed()
+	return walkSpeed() * 1.6
+end
+
+local function gliding()
+	return (store["Dropdown>Player>Movement>Travel mode"] or "Glide") == "Glide"
+end
+
+-- The hold before a grab only exists so a teleport home is accepted.
+local function teleportEscape()
+	return store["Dropdown>Farm>Drops>Escape mode"] == "Teleport"
 end
 
 --!mv:omit
@@ -598,11 +622,13 @@ local function moveTo(dest)
 	if not rp then return false end
 	if carrying() then return glideTo(dest) end
 	local distance = (dest - rp.Position).Magnitude
+	if gliding() then
+		if distance <= 8 then return teleportTo(dest) end
+		return glideTo(dest, travelSpeed)
+	end
 	if distance <= DIRECT_JUMP then return teleportTo(dest) end
-	local mode = store["Dropdown>Player>Movement>Travel mode"] or "Respawn teleport"
-	if mode == "Teleport" then return teleportTo(dest) end
-	if mode == "Glide" then return glideTo(dest, function() return walkSpeed() * 1.6 end) end
-	if distance < walkSpeed() * 2.5 then return glideTo(dest, function() return walkSpeed() * 1.6 end) end
+	if store["Dropdown>Player>Movement>Travel mode"] == "Teleport" then return teleportTo(dest) end
+	if distance < walkSpeed() * 2.5 then return glideTo(dest, travelSpeed) end
 	return respawnTo(dest)
 end
 
@@ -869,26 +895,28 @@ local function pickupPasses(model)
 	local rarity = model:GetAttribute("Rarity")
 	return rarityRank(rarity) >= minRank and passes(names, rarity) and (tonumber(model:GetAttribute("WeightKg")) or 0) >= minKg
 		and (minIncome <= 0 or pickupIncome(model) >= minIncome)
-		and (store["Toggle>Farm>Drops>Snipe in any zone"] or outrunnable(model:GetAttribute("ZoneId")))
+		and (store["Toggle>Farm>Drops>Snipe in any zone"] or outrunnable(model:GetAttribute("ZoneId"), model:GetAttribute("AnimalName") or model.Name, model:GetAttribute("SizeMult")))
 end
 
 --!mv:omit
 local function bestPickup(near, radius, ignoreFilters)
 	local mode = store["Dropdown>Farm>Drops>Drop priority"] or "Highest income"
-	-- Travel (respawn ~2 s) plus the hold must fit before the drop despawns.
-	local needs = (tonumber(store["Slider>Farm>Drops>Hold after teleport"]) or 6) + 4
+	-- Travel plus the hold must fit before the drop despawns (~20 s after hatching).
+	local hold = teleportEscape() and (tonumber(store["Slider>Farm>Drops>Hold after teleport"]) or 6) or 0
+	local glide = gliding() and travelSpeed()
 	local maxHome = tonumber(store["Slider>Farm>Drops>Max home distance"]) or 0
 	local serverNow = workspace:GetServerTimeNow()
 	local best, bestScore = nil, -math.huge
 	for _, model in ipairs(CollectionService:GetTagged("AnimalPickup")) do
-		local despawnAt = model:GetAttribute("DespawnAtServerTime")
-		local inTime = typeof(despawnAt) ~= "number" or despawnAt - serverNow > needs
-		if model:IsA("Model") and not dropTried[model] and inTime and pickupLive(model) and (ignoreFilters or pickupPasses(model)) then
+		if model:IsA("Model") and not dropTried[model] and pickupLive(model) and (ignoreFilters or pickupPasses(model)) then
 			local ok, pivot = pcall(model.GetPivot, model)
 			if ok then
 				local distance = near and (pivot.Position - near).Magnitude or 0
+				local travel = glide and distance / glide or 2
+				local despawnAt = model:GetAttribute("DespawnAtServerTime")
+				local inTime = typeof(despawnAt) ~= "number" or despawnAt - serverNow > travel + hold + 2
 				local home = select(2, homeFrom(pivot.Position))
-				if (not radius or distance <= radius) and (maxHome <= 0 or home <= maxHome) then
+				if inTime and (not radius or distance <= radius) and (maxHome <= 0 or home <= maxHome) then
 					local score
 					if mode == "Rarest" then
 						score = rarityRank(model:GetAttribute("Rarity")) * 1e7 + (tonumber(model:GetAttribute("WeightKg")) or 0) - home * 20
@@ -938,7 +966,7 @@ local function grabPickup(model)
 	local before = tonumber(attr("CarryCount")) or 0
 	moveTo(pivot.Position + Vector3.new(0, 2.5, 0))
 	task.wait(0.2)
-	local hold = math.clamp(tonumber(store["Slider>Farm>Drops>Hold after teleport"]) or 6, 0, 15)
+	local hold = teleportEscape() and math.clamp(tonumber(store["Slider>Farm>Drops>Hold after teleport"]) or 6, 0, 15) or 0
 	while now() - lastTeleportAt < hold do
 		if not pickupLive(model) then return false end
 		setStatus(("waiting %.1fs before grabbing %s"):format(hold - (now() - lastTeleportAt), name))
@@ -998,8 +1026,7 @@ local function bankCarry()
 	if not carrying() then return false end
 	-- The jump needs both the hold before the grab (grabPickup enforces it) and
 	-- a landing spot beside the spawn pad; see spawnSidePoint.
-	local mode = store["Dropdown>Farm>Drops>Escape mode"] or "Teleport"
-	if mode == "Glide" then
+	if not teleportEscape() then
 		glideTo(point)
 	else
 		local target = store["Dropdown>Farm>Drops>Escape target"] == "Nearest safe spot" and point or (spawnSidePoint() or point)
@@ -1770,11 +1797,11 @@ tabBuilders.Farm = function(tab)
 	addDropdown(tab, "Drops", "Drop priority", "Which drop to go for first. Highest income uses the game's own cash per second for that animal", { "Highest income", "Rarest", "Closest to home" }, "Highest income")
 	addInput(tab, "Drops", "Min income/s", "Ignore drops earning less than this per second (5K, 2M ...)", "e.g. 5K", "")
 	addToggle(tab, "Drops", "Snipe in any zone", "Go for the best drop anywhere, even in zones you can't outrun yet. Live at 7K speed power every zone 6-7 snipe got pulled back and caught; only worth it once your power is high", false)
-	addSlider(tab, "Drops", "Hold after teleport", "Seconds to stay put after a teleport or respawn before grabbing. Under ~6 s the jump home gets rejected, and repeated rejections get the account banned", 0, 15, 0.5, 6, " s")
+	addSlider(tab, "Drops", "Hold after teleport", "Teleport escape only: seconds to stay put after a teleport or respawn before grabbing. Under ~6 s the jump home gets rejected, and repeated rejections get the account banned", 0, 15, 0.5, 6, " s")
 	addSlider(tab, "Drops", "Max home distance", "Only take drops this close to a safe zone. Live, a jump home banked at 167 studs and was pulled back at 1500. 0 = any distance", 0, 2000, 50, 0, " st")
-	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Teleport jumps home as soon as the carry is confirmed, which works after the hold above. Glide walks it home at Carry speed", { "Teleport", "Glide" }, "Teleport")
+	addDropdown(tab, "Drops", "Escape mode", "How a grabbed animal gets home. Glide walks it home at Carry speed and never gets pulled back; with Only zones I can outrun on, the guard is always slower. Teleport jumps home after the hold above, and the server often rejects it", { "Glide", "Teleport" }, "Glide")
 	addDropdown(tab, "Drops", "Escape target", "Where Teleport lands. Beside spawn is where Lumin lands and banked 2/2 live; the nearest safe spot got pulled back 3/3", { "Beside spawn", "Nearest safe spot" }, "Beside spawn")
-	addToggle(tab, "Drops", "Only zones I can outrun", "Skip eggs and drops in zones whose required speed power you don't have yet. Their guards catch every carry", true)
+	addToggle(tab, "Drops", "Only zones I can outrun", "Skip eggs and drops whose guard would be faster than you, using the game's own chase math (rare and big animals need more speed power)", true)
 	addToggle(tab, "Drops", "Only drops near me", "Ignore drops further away than the chain radius", false)
 	addToggle(tab, "Drops", "Fill satchel before banking", "With a bigger satchel, pick up nearby drops before heading home", true)
 	addSlider(tab, "Drops", "Chain radius", "How far to look for another drop while carrying", 10, 400, 5, 60, " st")
@@ -1858,7 +1885,7 @@ end
 tabBuilders.Player = function(tab)
 	ensurePlayerLoop()
 	tSection(tab, "Movement")
-	addDropdown(tab, "Movement", "Travel mode", "Empty-handed trips. Respawn teleport resets and drops the new character on the target, about 2s anywhere on the map. Carries always glide", { "Respawn teleport", "Teleport", "Glide" }, "Respawn teleport")
+	addDropdown(tab, "Movement", "Travel mode", "Empty-handed trips. Glide moves at 1.6x walk speed and is never pulled back. Respawn teleport resets and drops the new character on the target, about 2s anywhere, but adds to the anti-cheat tally. Carries always glide", { "Glide", "Respawn teleport", "Teleport" }, "Glide")
 	addSlider(tab, "Movement", "Carry speed", "Speed home with an animal, times your walk speed (speed power raises it). From ~2x the server drops the animal", 1, 2.5, 0.1, 1.6, "x")
 	addToggle(tab, "Movement", "Custom walk speed", "Override the game walk speed. The server checks movement against your real speed, so keep it modest", false)
 	addSlider(tab, "Movement", "Walk speed", "Game base is 18", 16, 300, 1, 60, "")
