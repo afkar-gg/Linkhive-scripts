@@ -4556,13 +4556,166 @@ do
 
 		saeApi.NoticeLib = LinkhiveLib
 
+		local stealCoverGui = nil
+		local stealCoverStatusLabel = nil
+		local stealCoverTitleLabel = nil
+
+		--!mv:omit
+		local function hideStealCover()
+			if stealCoverGui then
+				pcall(function()
+					stealCoverGui:Destroy()
+				end)
+				stealCoverGui = nil
+				stealCoverStatusLabel = nil
+				stealCoverTitleLabel = nil
+			end
+		end
+
+		--!mv:omit
+		local function setStealCoverStatus(text)
+			if stealCoverStatusLabel and stealCoverGui then
+				pcall(function()
+					stealCoverStatusLabel.Text = tostring(text)
+				end)
+			end
+		end
+
+		--!mv:omit
+		local function getEggPetName(egg)
+			if type(egg) == "table" then
+				if egg.Category and tostring(egg.Category) ~= "" and tostring(egg.Category) ~= "nil" then
+					return tostring(egg.Category)
+				end
+				if egg.Name and tostring(egg.Name) ~= "" and tostring(egg.Name) ~= "nil" then
+					return tostring(egg.Name)
+				end
+			end
+			return "Egg"
+		end
+
+		--!mv:omit
+		local function showStealCover(petName)
+			hideStealCover()
+			local screen = Instance.new("ScreenGui")
+			screen.Name = "LinkHiveStealCover"
+			screen.IgnoreGuiInset = true
+			screen.ResetOnSpawn = false
+			screen.DisplayOrder = 999999
+
+			local bg = Instance.new("Frame")
+			bg.Size = UDim2.fromScale(1, 1)
+			bg.Position = UDim2.fromScale(0, 0)
+			bg.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
+			bg.BackgroundTransparency = 0
+			bg.BorderSizePixel = 0
+			bg.Active = true
+			bg.Parent = screen
+
+			local card = Instance.new("Frame")
+			card.Size = UDim2.fromOffset(460, 140)
+			card.AnchorPoint = Vector2.new(0.5, 0.5)
+			card.Position = UDim2.fromScale(0.5, 0.5)
+			card.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+			card.BorderSizePixel = 0
+			card.Parent = bg
+
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0, 12)
+			corner.Parent = card
+
+			local stroke = Instance.new("UIStroke")
+			stroke.Color = Color3.fromRGB(50, 50, 60)
+			stroke.Thickness = 1.2
+			stroke.Parent = card
+
+			local pad = Instance.new("UIPadding")
+			pad.PaddingTop = UDim.new(0, 16)
+			pad.PaddingBottom = UDim.new(0, 16)
+			pad.PaddingLeft = UDim.new(0, 20)
+			pad.PaddingRight = UDim.new(0, 20)
+			pad.Parent = card
+
+			local list = Instance.new("UIListLayout")
+			list.FillDirection = Enum.FillDirection.Vertical
+			list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+			list.VerticalAlignment = Enum.VerticalAlignment.Center
+			list.SortOrder = Enum.SortOrder.LayoutOrder
+			list.Padding = UDim.new(0, 8)
+			list.Parent = card
+
+			local title = Instance.new("TextLabel")
+			title.LayoutOrder = 1
+			title.Size = UDim2.new(1, 0, 0, 26)
+			title.BackgroundTransparency = 1
+			title.Font = Enum.Font.GothamBold
+			title.TextSize = 20
+			title.TextColor3 = Color3.fromRGB(245, 245, 250)
+			title.Text = "Stealing " .. tostring(petName or "Egg") .. "..."
+			title.TextXAlignment = Enum.TextXAlignment.Center
+			title.Parent = card
+			stealCoverTitleLabel = title
+
+			local sub = Instance.new("TextLabel")
+			sub.LayoutOrder = 2
+			sub.Size = UDim2.new(1, 0, 0, 32)
+			sub.BackgroundTransparency = 1
+			sub.Font = Enum.Font.Gotham
+			sub.TextSize = 12
+			sub.TextColor3 = Color3.fromRGB(160, 160, 170)
+			sub.Text = "If it's failed, your stats is too low or ping is too high. try another steal method."
+			sub.TextWrapped = true
+			sub.TextXAlignment = Enum.TextXAlignment.Center
+			sub.Parent = card
+
+			local statusLabel = Instance.new("TextLabel")
+			statusLabel.LayoutOrder = 3
+			statusLabel.Size = UDim2.new(1, 0, 0, 22)
+			statusLabel.BackgroundTransparency = 1
+			statusLabel.Font = Enum.Font.GothamMedium
+			statusLabel.TextSize = 14
+			statusLabel.TextColor3 = Color3.fromRGB(245, 180, 50)
+			statusLabel.Text = "Going to the egg..."
+			statusLabel.TextXAlignment = Enum.TextXAlignment.Center
+			statusLabel.Parent = card
+			stealCoverStatusLabel = statusLabel
+
+			local targetParent = nil
+			if typeof(gethui) == "function" then
+				pcall(function()
+					targetParent = gethui()
+				end)
+			end
+			if not targetParent then
+				local coreGui = game:GetService("CoreGui")
+				pcall(function()
+					local _ = coreGui.Name
+					targetParent = coreGui
+				end)
+			end
+			if not targetParent then
+				targetParent = localPlayer:FindFirstChildOfClass("PlayerGui")
+			end
+			screen.Parent = targetParent
+			stealCoverGui = screen
+		end
+
+		saeApi.HideStealCover = hideStealCover
+		saeApi.SetStealCoverStatus = setStealCoverStatus
+		saeApi.ShowStealCover = showStealCover
+		saeApi.GetEggPetName = getEggPetName
+
 		saeApi.Method = {
-			Names = { "Normal", "Relay", "Delivery Stop", "Instant Steal" },
+			Names = { "Normal", "Yslem", "Relay", "Delivery Stop", "Instant Steal" },
 			Current = MV_OMIT(function()
 				local sc = saeApi.SafeCarry
 
 				if sc.InstantSteal then
 					return "Instant Steal"
+				end
+
+				if sc.Yslem then
+					return "Yslem"
 				end
 
 				if sc.Relay then
@@ -4579,19 +4732,24 @@ do
 				local ag = saeApi.AntiGuard
 
 				if not table.find(saeApi.Method.Names, name) then
-					name = "Relay"
+					name = "Yslem"
 				end
 
 				saeApi.MethodApplying = true
 				sc.InstantSteal = name == "Instant Steal"
-				sc.Relay = name == "Relay"
+				sc.Yslem = name == "Yslem"
+				sc.Relay = name == "Relay" or name == "Yslem"
 				sc.StopMode = name == "Delivery Stop"
 				sc.LineDrop = name == "Delivery Stop"
+
+				if name == "Yslem" or name == "Relay" then
+					saeApi.GoMethod.Apply("Teleport")
+				end
 				sc.Teleport = sc.GoMethod == "Teleport"
 				sc.HopStop = 48
 				sc.SnapPickup = false
 
-				if name == "Relay" and saeApi.GoMethod.Current() == "Fly" then
+				if (name == "Relay" or name == "Yslem") and saeApi.GoMethod.Current() == "Fly" then
 					saeApi.GoMethod.Apply("Run")
 				end
 				sc.SpeedJitter = sc.LineDrop and 0 or 0.08
@@ -4780,9 +4938,9 @@ do
 
 		saeApi.SafeCarry.MethodHandle = autoStealSection:CreateDropdown({
 			Name = "Delivery Method",
-			Note = "Normal (walk) / Relay (yslem delivery chain) / Delivery Stop (hops with stops) / Instant Steal",
+			Note = "Yslem (https://afkar.fyi/script/199294bahlil) / Relay / Normal (walk) / Delivery Stop / Instant Steal",
 			Options = saeApi.Method.Names,
-			Default = "Relay",
+			Default = "Yslem",
 			Callback = function(deliveryMethodName)
 				if saeApi.MethodReady and table.find(saeApi.Method.Names, deliveryMethodName) and saeApi.Method.Current() ~= deliveryMethodName then
 					saeApi.Method.Apply(deliveryMethodName)
@@ -10590,6 +10748,183 @@ local function goToTreadmill()
 end
 
 --!mv:omit
+local function groundAt(pos, from)
+	local found = nil
+	pcall(function()
+		local character = localPlayer.Character
+		local list = character and { character } or {}
+		local slots = workspace:FindFirstChild("AreaEggSlotsClient")
+		if slots then
+			list[#list + 1] = slots
+		end
+		local origin = Vector3.new(pos.X, from, pos.Z)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = list
+		params.IgnoreWater = true
+		local hit = workspace:Raycast(origin, Vector3.new(0, -400, 0), params)
+		if hit and hit.Instance.CanCollide then
+			found = hit.Position
+		end
+	end)
+	return found
+end
+
+--!mv:omit
+local function standHeight()
+	local h = 3
+	pcall(function()
+		local character = localPlayer.Character
+		local r = root()
+		local hum = character and character:FindFirstChildOfClass("Humanoid")
+		if character and r then
+			local box, boxSize = character:GetBoundingBox()
+			local value = r.Position.Y - (box.Position.Y - boxSize.Y / 2)
+			if value > 1 and value < 12 then
+				h = value
+			end
+			if hum and hum.HipHeight > 0.2 then
+				local exact = hum.HipHeight + r.Size.Y / 2
+				if exact > 1 and exact < 12 then
+					h = exact
+				end
+			end
+		end
+	end)
+	return h + 0.05
+end
+
+--!mv:omit
+local function landFor(egg)
+	local r = root()
+	local approachDir = nil
+	if r then
+		local flat = Vector3.new(r.Position.X - egg.X, 0, r.Position.Z - egg.Z)
+		if flat.Magnitude > 1 then
+			approachDir = flat.Unit
+		end
+	end
+	local dir = approachDir or Vector3.new(-1, 0, 0)
+	local stand = 2.5
+	local base = Vector3.new(egg.X + dir.X * stand, egg.Y + 3, egg.Z + dir.Z * stand)
+	local hit = groundAt(base, egg.Y + 6)
+	if hit and math.abs(hit.Y - egg.Y) < 12 then
+		return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
+	end
+	hit = groundAt(base, egg.Y + 40)
+	if hit and math.abs(hit.Y - egg.Y) < 40 then
+		return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
+	end
+	return base
+end
+
+--!mv:omit
+local function pinFor(point, t, stopWhen, cancelFn)
+	local w = 0
+	while w < t and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) do
+		if stopWhen and stopWhen() then
+			return true
+		end
+		local curR = root()
+		if curR and (curR.Position - point).Magnitude > 1.5 then
+			place(point)
+		end
+		w += RunService.Heartbeat:Wait()
+	end
+	return stopWhen ~= nil and stopWhen() or false
+end
+
+--!mv:omit
+local function dodgeToEgg(uid, egg, cancelFn)
+	local r = root()
+	if not r then
+		return false
+	end
+	local at = landFor(egg)
+	if not at then
+		return false
+	end
+
+	local DODGE_BASE = Vector3.new(540.4, 70.8, -383.3)
+	local DODGE_TRIP = Vector3.new(5846.0, 17010.1, 15699.4)
+	local DODGE_TRIP_HOLD = 0.15
+	local DODGE_R1_WAIT = 1.2
+	local DODGE_R2_WAIT = 1.6
+	local DODGE_PICK_DELAY = 0.35
+
+	place(DODGE_BASE)
+	pinFor(DODGE_BASE, 0.15, nil, cancelFn)
+	local ping = saeApi.PingLag()
+	local r1Wait, r2Wait = DODGE_R1_WAIT + ping, DODGE_R2_WAIT + ping
+	local pickDelay = math.max(DODGE_PICK_DELAY, ping * 2.5)
+	local before = state.PulledAt
+
+	place(at)
+	local r1 = pinFor(at, r1Wait, function()
+		return state.PulledAt > before
+	end, cancelFn)
+	local r1At = r1 and state.PulledAt or nil
+	local r2At = nil
+	if r1At then
+		local nearAt = state.RelocPos and (Vector3.new(state.RelocPos.X - at.X, 0, state.RelocPos.Z - at.Z).Magnitude <= 25)
+		if nearAt then
+			r2At = r1At
+		else
+			pinFor(DODGE_TRIP, DODGE_TRIP_HOLD, nil, cancelFn)
+			place(at)
+			local mark = state.PulledAt
+			pinFor(at, r2Wait, function()
+				if state.PulledAt > mark then
+					mark = state.PulledAt
+					if state.RelocPos and (Vector3.new(state.RelocPos.X - at.X, 0, state.RelocPos.Z - at.Z).Magnitude <= 25) then
+						r2At = state.PulledAt
+						return true
+					end
+				end
+				return false
+			end, cancelFn)
+		end
+	end
+
+	if not r2At and r1At then
+		place(DODGE_BASE)
+		return false
+	end
+
+	pinFor(at, math.max(0, (r2At or os.clock()) + pickDelay - os.clock()), nil, cancelFn)
+	local since, waited = 1, 0
+	while not (state.Carrying and state.Uid == uid) and waited < 2.5 and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) do
+		local curR = root()
+		if curR and (curR.Position - at).Magnitude > 1.5 then
+			place(at)
+		end
+		local dt = RunService.Heartbeat:Wait()
+		waited += dt
+		since += dt
+		if since >= CFG.GrabInterval then
+			since = 0
+			local prompt = promptNear(egg, 12)
+			if prompt and typeof(fireproximityprompt) == "function" then
+				pcall(function() prompt.HoldDuration = 0 end)
+				pcall(fireproximityprompt, prompt)
+			end
+			pcall(takeEgg, uid)
+		end
+	end
+
+	if not (state.Carrying and state.Uid == uid) and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) then
+		grab(uid, 1)
+	end
+
+	if not (state.Carrying and state.Uid == uid) then
+		place(DODGE_BASE)
+		return false
+	end
+
+	return true
+end
+
+--!mv:omit
 local function runToEgg(uid, egg)
 	local lineX = lineInfo()
 	local home = homePoint()
@@ -10669,6 +11004,10 @@ end
 				function E.deliver(uid, cancelFn)
 					state.Cancel = false
 					state.Uid = uid
+					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Yslem"
+					if isYslem then
+						saeApi.SetStealCoverStatus("Bringing back...")
+					end
 					if saeApi.Steal.Carrying == true and not state.Carrying then
 						state.Carrying, state.HeldSeen, state.GuessedDrop = true, os.clock(), false
 					end
@@ -10684,6 +11023,9 @@ end
 					local ok, result = pcall(relayFlow, uid)
 					running = false
 					pcall(fpsOff)
+					if isYslem then
+						saeApi.HideStealCover()
+					end
 					if not ok then
 						return false
 					end
@@ -10813,6 +11155,20 @@ end
 					end)
 
 					local delivered = false
+					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Yslem"
+					if isYslem then
+						local petName = nil
+						pcall(function()
+							for _, record in ipairs(buildStealList(true, true)) do
+								if record.Uid == uid then
+									petName = saeApi.GetEggPetName(record)
+									break
+								end
+							end
+						end)
+						saeApi.ShowStealCover(petName or "Egg")
+						saeApi.SetStealCoverStatus("Going to the egg...")
+					end
 					local ok, err = pcall(MV_OMIT(function()
 						if useDecoy then
 							spawnDecoy()
@@ -10843,20 +11199,36 @@ end
 						end
 
 						fpsOn()
+						if isYslem then
+							saeApi.SetStealCoverStatus("Going to the egg...")
+						end
 						status("Going to the egg")
-						if not runToEgg(uid, egg) then
+						local reached = false
+						if (saeApi.SafeCarry.Teleport or isYslem) then
+							reached = dodgeToEgg(uid, egg, cancelFn)
+						end
+						if not reached then
+							reached = runToEgg(uid, egg)
+						end
+						if not reached then
 							fpsOff()
 							status("Could not reach the egg")
 							return
 						end
 
+						if isYslem then
+							saeApi.SetStealCoverStatus("Taking the egg...")
+						end
 						status("Taking the egg")
-						if not grab(uid, 4) then
+						if not (state.Carrying and state.Uid == uid) and not grab(uid, 4) then
 							fpsOff()
 							status("The egg would not come free")
 							return
 						end
 
+						if isYslem then
+							saeApi.SetStealCoverStatus("Bringing back...")
+						end
 						delivered = instantTP(uid)
 						status(delivered and "Delivered" or "Delivery failed")
 						if toTreadmill and delivered and not state.Cancel then
@@ -10865,6 +11237,9 @@ end
 					end))
 
 					running = false
+					if isYslem then
+						saeApi.HideStealCover()
+					end
 					if useDecoy then
 						restoreAfterDecoy()
 					end
@@ -11472,8 +11847,13 @@ end
 
 				saeApi.GoMethod.Pick(targetEgg)
 
-				if (saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal) and saeApi.GoMethod.Active() ~= "Semi TP" then
+				if (saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal or saeApi.SafeCarry.Yslem) and saeApi.GoMethod.Active() ~= "Semi TP" then
 					local isInstantSteal = saeApi.SafeCarry.InstantSteal == true
+					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Yslem"
+					if isYslem then
+						saeApi.ShowStealCover(saeApi.GetEggPetName(targetEgg))
+						saeApi.SetStealCoverStatus("Going to the egg...")
+					end
 					local instantOk, instantDelivered = pcall(function()
 						if isInstantSteal then
 							return saeApi.SafeCarry.InstantStealRun(targetEgg, stealGen)
@@ -11481,10 +11861,13 @@ end
 							return saeApi.SafeCarry.InstantTPRun(targetEgg, stealGen)
 						end
 					end)
+					if isYslem then
+						saeApi.HideStealCover()
+					end
 					stopTeleport()
 					saeApi.Steal.Active = false
 					saeApi.Steal.LastFinishedAt = os.clock()
-					local methodName = isInstantSteal and "Instant Steal" or "Instant TP"
+					local methodName = isInstantSteal and "Instant Steal" or (isYslem and "Yslem" or "Instant TP")
 					if not instantOk then
 						str2 = methodName .. " error: " .. tostring(instantDelivered)
 					else
@@ -11979,6 +12362,7 @@ end
 			local function resetStealState()
 				stealGeneration += 1
 				saeApi.Steal.Active = false
+				pcall(saeApi.HideStealCover)
 				if LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen() then
 					saeApi.SemiFrozen = false
 					pcall(LinkhiveLib.ReleaseBackHome, saeApi.SemiHome)
@@ -12003,6 +12387,7 @@ end
 				if type(cancelledUid) ~= "string" then
 					return
 				end
+				pcall(saeApi.HideStealCover)
 				forcedQueue[cancelledUid] = nil
 				priorityUids[cancelledUid] = nil
 				cancelledUids[cancelledUid] = true

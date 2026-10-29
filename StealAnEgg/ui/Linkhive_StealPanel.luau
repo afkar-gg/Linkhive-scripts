@@ -2228,7 +2228,7 @@ return function(ctx)
 			flagReady = true
 
 			local methodHandle = saeApi.SafeCarry.MethodHandle
-			local savedMode = methodHandle and type(methodHandle.Get) == "function" and methodHandle.Get() or "Instant Steal"
+			local savedMode = methodHandle and type(methodHandle.Get) == "function" and methodHandle.Get() or "Yslem"
 			pcall(saeApi.Method.Apply, savedMode)
 			saeApi.MethodReady = true
 
