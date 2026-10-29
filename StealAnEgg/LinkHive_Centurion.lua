@@ -288,10 +288,6 @@ do
 				src = src:gsub("if not b then h={}end R%(%)E%(%)if e%.Open then F%(true%)end end", "if not b then h={}end if not lazyRows then R()end E()if e.Open then F(true)end end", 1)
 			end
 			do
-				local closeOld = 'else b(self.Scale,{Scale=(self._fitScale or 1)*.94},.2,Enum.EasingStyle.Quint)b(self.Body,{GroupTransparency=1},.16)b(self.BodyStroke,{Transparency=1},.12)b(self.Shadow,{ImageTransparency=1},.16)task.delay(.2,function()if not self.Open then self.Root.Visible=false end end)end'
-				local closeNew = 'else self.Scale.Scale=(self._fitScale or 1)*.94 self.Body.GroupTransparency=1 self.BodyStroke.Transparency=1 self.Shadow.ImageTransparency=1 self.Root.Visible=false end'
-				local cs, ce = src:find(closeOld, 1, true)
-				if cs then src = src:sub(1, cs - 1) .. closeNew .. src:sub(ce + 1) end
 				local flashAnchor = 'self._transitionGeneration=f if d then'
 				local flashNew = 'self._transitionGeneration=f if self.Body and not (typeof(getgenv) == "function" and getgenv().LinkhiveAnimOff) then local flash=Instance.new("Frame") flash.Name="TabFlash" flash.Size=UDim2.fromScale(1,1) flash.BackgroundColor3=Color3.new(1,1,1) flash.BackgroundTransparency=.8 flash.BorderSizePixel=0 flash.ZIndex=60 flash.Parent=self.Body b(flash,{BackgroundTransparency=1},.2,Enum.EasingStyle.Quad) task.delay(.22,function()pcall(function()flash:Destroy()end)end) end if d then'
 				local fs, fe = src:find(flashAnchor, 1, true)
@@ -583,33 +579,6 @@ do
 		return y + host.AbsoluteSize.Y >= range[1] and y <= range[2]
 	end)
 	lib.YslemSpin = CTN_NO_VIRTUALIZE(function(gradient, isOn, isDead)
-		spinEntries[#spinEntries + 1] = { g = gradient, on = isOn, dead = isDead }
-		if spinRunning then return end
-		spinRunning = true
-		task.spawn(function()
-			local angle, beat = 0, 0
-			while true do
-				while UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
-					task.wait(0.1)
-				end
-				angle = (angle + 10) % 360
-				beat += 1
-				local sweep = beat % 10 == 0
-				table.clear(visibleMemo)
-				table.clear(clipMemo)
-				local active = false
-				for i = #spinEntries, 1, -1 do
-					local e = spinEntries[i]
-					if not e.g.Parent or (sweep and e.dead and e.dead()) then
-						table.remove(spinEntries, i)
-					elseif not lib.NoAnim and e.on() and onScreen(e) then
-						e.g.Rotation = angle
-						active = true
-					end
-				end
-				task.wait(active and 0.1 or 0.4)
-			end
-		end)
 	end)
 	local function nearTone(c, only)
 		for index, tone in ipairs(lib.TextTone) do
@@ -1913,16 +1882,6 @@ do
 	lib.CreateWindow = lib.CreateWindow
 end
 local LinkhiveLib = lib
-do
-	local genvSemi = typeof(getgenv) == "function" and getgenv() or _G
-	genvSemi.LinkhiveSemiReport = function()
-		local copy = {}
-		for i, line in ipairs(LinkhiveLib.SemiLog or {}) do
-			copy[i] = line
-		end
-		return copy
-	end
-end
 
 local fn, v, linkhiveWindow, defaultTab, Players, RunService, ReplicatedStorage, CoreGui, UserInputService, localPlayer
 local networking, safeRequire, tbl, uiParent, generateRandomId, addCleanup, legacySliders, createValueSlider, fixNoneLabel, scheduler
@@ -2451,8 +2410,8 @@ do
 						scanValues({ saveSnapshot.GearInventory, saveSnapshot.Inventory }, 2)
 					end)
 				end)
-			end)
-			;(typeof(getgenv) == "function" and getgenv() or _G).LinkhiveToolKeeper = LinkhiveToolKeeper
+			end
+			;)(typeof(getgenv) == "function" and getgenv() or _G).LinkhiveToolKeeper = LinkhiveToolKeeper
 			task.defer(LinkhiveToolKeeper)
 			addCleanup(disconnectAll)
 		end
@@ -2701,11 +2660,12 @@ do
 				SlowFactor = 0.3,
 				InstantSteal = false,
 				Teleport = true,
-				GoMethod = "Semi TP",
+				Relay = true,
+				GoMethod = "Teleport",
 				RedoStuds = 150,
 				PingExtra = 0,
 				StopMode = false,
-				LineDrop = true,
+				LineDrop = false,
 				Stops = 3,
 				StopTime = 0.7,
 				LineGap = 12,
@@ -4469,61 +4429,33 @@ do
 		})
 
 		saeApi.GoMethod = {
-			Names = { "Run", "Fly", "Semi TP", "Smart Semi TP" },
+			Names = { "Run", "Fly", "Teleport" },
 			Current = CTN_NO_VIRTUALIZE(function()
-				return saeApi.SafeCarry.GoMethod or "Semi TP"
+				return saeApi.SafeCarry.GoMethod or "Teleport"
 			end),
 			Active = CTN_NO_VIRTUALIZE(function()
-				return saeApi.GoEffective or saeApi.SafeCarry.GoMethod or "Semi TP"
+				return saeApi.GoEffective or saeApi.SafeCarry.GoMethod or "Teleport"
 			end),
 			Pick = CTN_NO_VIRTUALIZE(function(eggEntry)
 				local sc = saeApi.SafeCarry
-				local method = sc.GoMethod or "Semi TP"
+				local method = sc.GoMethod or "Teleport"
 				saeApi.GoEffective = nil
-
-				if method ~= "Smart Semi TP" then
-					return method
-				end
-				local picked = "Run"
-				local target = type(eggEntry) == "table" and typeof(eggEntry.CFrame) == "CFrame" and eggEntry.CFrame.Position or nil
-				local startRoot = saeApi.Root()
-				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
-				local lanes = world and world:FindFirstChild("Build")
-				lanes = lanes and lanes:FindFirstChild("FuseBiomeLanePortals")
-
-				if target and startRoot and lanes then
-					local viaPortal = Vector3.new(target.X - 5572.6, 0, target.Z + 435.7).Magnitude
-					local onFoot = Vector3.new(target.X - startRoot.Position.X, 0, target.Z - startRoot.Position.Z).Magnitude
-
-					if viaPortal + 400 < onFoot then
-						picked = "Semi TP"
-					end
-				end
-				saeApi.GoEffective = picked
-				return picked
+				return method
 			end),
 			Apply = CTN_NO_VIRTUALIZE(function(name)
 				local sc = saeApi.SafeCarry
 
 				if not table.find(saeApi.GoMethod.Names, name) then
-					name = "Semi TP"
+					name = "Teleport"
 				end
 				sc.GoMethod = name
 				saeApi.GoEffective = nil
-				sc.RunHeight = (name == "Fly" or name == "Semi TP" or name == "Smart Semi TP") and 50 or 0
+				sc.RunHeight = (name == "Fly") and 50 or 0
+				sc.Teleport = name == "Teleport"
 
-				if sc.InstantSteal then
-					sc.Teleport = name == "Semi TP" or name == "Smart Semi TP"
-					sc.HopStop = sc.Teleport and 14 or 48
-				end
 				local handle = sc.GoHandle
-
 				if handle and type(handle.Set) == "function" then
 					pcall(handle.Set, handle, name, false)
-				end
-
-				if (name == "Semi TP" or name == "Smart Semi TP") and saeApi.Method and saeApi.Method.Current() ~= "Instant TP" and saeApi.Method.Current() ~= "Instant Steal" then
-					saeApi.Method.Apply("Instant TP")
 				end
 			end),
 		}
@@ -4535,7 +4467,7 @@ do
 		saeApi.NoticeLib = LinkhiveLib
 
 		saeApi.Method = {
-			Names = { "Normal", "Instant TP", "Delivery Stop", "Instant Steal" },
+			Names = { "Normal", "Relay", "Delivery Stop", "Instant Steal" },
 			Current = CTN_NO_VIRTUALIZE(function()
 				local sc = saeApi.SafeCarry
 
@@ -4543,8 +4475,8 @@ do
 					return "Instant Steal"
 				end
 
-				if sc.Teleport then
-					return "Instant TP"
+				if sc.Relay then
+					return "Relay"
 				end
 
 				if sc.LineDrop then
@@ -4557,24 +4489,19 @@ do
 				local ag = saeApi.AntiGuard
 
 				if not table.find(saeApi.Method.Names, name) then
-					name = "Normal"
-				end
-
-				local semiGo = sc.GoMethod == "Semi TP" or sc.GoMethod == "Smart Semi TP"
-
-				if semiGo and name ~= "Instant Steal" then
-					name = "Instant TP"
+					name = "Relay"
 				end
 
 				saeApi.MethodApplying = true
 				sc.InstantSteal = name == "Instant Steal"
-				sc.Teleport = name == "Instant TP" or (name == "Instant Steal" and semiGo)
+				sc.Relay = name == "Relay"
 				sc.StopMode = name == "Delivery Stop"
-				sc.LineDrop = name ~= "Normal"
-				sc.HopStop = sc.Teleport and 14 or 48
+				sc.LineDrop = name == "Delivery Stop"
+				sc.Teleport = sc.GoMethod == "Teleport"
+				sc.HopStop = 48
 				sc.SnapPickup = false
 
-				if (name == "Instant TP" or name == "Instant Steal") and saeApi.GoMethod.Current() == "Fly" then
+				if name == "Relay" and saeApi.GoMethod.Current() == "Fly" then
 					saeApi.GoMethod.Apply("Run")
 				end
 				sc.SpeedJitter = sc.LineDrop and 0 or 0.08
@@ -4751,9 +4678,9 @@ do
 
 		saeApi.SafeCarry.GoHandle = autoStealSection:CreateDropdown({
 			Name = "Go Method",
-			Note = "How you reach the egg: Run (on the ground), Fly (above the ground), Semi TP (the yslem clown goes through the Light Dark portal while you stay frozen; with Instant Steal as Delivery Method the Instant Steal way is used) or Smart Semi TP (only takes the Light Dark portal when the egg is much closer to it than to you, otherwise runs)",
+			Note = "How you reach the egg: Run (on the ground), Fly (above the ground), or Teleport (instant reposition with anticheat recovery)",
 			Options = saeApi.GoMethod.Names,
-			Default = "Semi TP",
+			Default = "Teleport",
 			Callback = function(goMethodName)
 				if table.find(saeApi.GoMethod.Names, goMethodName) and saeApi.GoMethod.Current() ~= goMethodName then
 					saeApi.GoMethod.Apply(goMethodName)
@@ -4763,9 +4690,9 @@ do
 
 		saeApi.SafeCarry.MethodHandle = autoStealSection:CreateDropdown({
 			Name = "Delivery Method",
-			Note = "Normal (walk) / Instant TP (standalone: run to the egg, take it, hop home with instantTP) / Delivery Stop (hops with stops) / Instant Steal (standalone: decoy, run to the egg, instantTP home, then the treadmill)",
+			Note = "Normal (walk) / Relay (yslem delivery chain) / Delivery Stop (hops with stops) / Instant Steal",
 			Options = saeApi.Method.Names,
-			Default = "Instant TP",
+			Default = "Relay",
 			Callback = function(deliveryMethodName)
 				if saeApi.MethodReady and table.find(saeApi.Method.Names, deliveryMethodName) and saeApi.Method.Current() ~= deliveryMethodName then
 					saeApi.Method.Apply(deliveryMethodName)
@@ -7758,1141 +7685,164 @@ do
 
 				local legSpeed = nil
 				local arrivedByTp = false
-				local portalNode = (workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS"))
-				portalNode = portalNode and portalNode:FindFirstChild("Build")
-				portalNode = portalNode and portalNode:FindFirstChild("FuseBiomeLanePortals")
 				local startRoot = saeApi.Root()
 				local goActive = saeApi.GoMethod.Active()
-				if safeCarry.GoMethod == "Smart Semi TP" and goActive == "Run" then
-					runHeight = 0
-				end
-				if goActive == "Semi TP" and (not portalNode or not startRoot) then
-					str2 = portalNode and "Semi TP: no character yet" or "Semi TP: portal not there"
-					return false
-				end
-				local function slog(msg)
-					local list = LinkhiveLib.SemiLog
-					if not list then
-						list = {}
-						LinkhiveLib.SemiLog = list
-					end
-					local r = saeApi.Root()
-					list[#list + 1] = string.format("%.1f %s | y=%s", os.clock() % 1000, msg, r and string.format("%.0f", r.Position.Y) or "nil")
-					if #list > 300 then
-						table.remove(list, 1)
-					end
-				end
-				slog(string.format("RunTo go=%s portalFolder=%s start=%s", tostring(goActive), tostring(portalNode ~= nil), str3))
-				local nearDecoy = false
-				if startRoot and portalNode and goActive == "Semi TP" then
-					local okNear, flatNear = pcall(function()
-						return Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z).Magnitude
-					end)
-					nearDecoy = okNear and flatNear <= 60
-				end
-				if nearDecoy then
-					runHeight = 0
-				end
-				if (safeCarry.GoMethod == "Instant Steal" or nearDecoy) and startRoot then
-					saeApi.SemiTrip = true
-					saeApi.SemiKind = "decoy"
-					saeApi.SemiAtDrop = (safeCarry.Teleport and not saeApi.AntiGuard.Enabled) and true or false
-					saeApi.SemiLand = nil
-					saeApi.SemiStop = nil
-					saeApi.SemiLaneZ = nil
-					local spotAt = Vector3.new(528.5, 70.6, -364.6)
+
+				local function standHeight()
+					local h = 3
 					pcall(function()
-						local homeAt = stealHome()
-						if homeAt then
-							spotAt = Vector3.new(homeAt.X, homeAt.Y, homeAt.Z)
+						local character2 = localPlayer.Character
+						local r = saeApi.Root()
+						local hum = character2 and character2:FindFirstChildOfClass("Humanoid")
+						if character2 and r then
+							local box, boxSize = character2:GetBoundingBox()
+							local value = r.Position.Y - (box.Position.Y - boxSize.Y / 2)
+							if value > 1 and value < 12 then
+								h = value
+							end
+							if hum and hum.HipHeight > 0.2 then
+								local exact = hum.HipHeight + r.Size.Y / 2
+								if exact > 1 and exact < 12 then
+									h = exact
+								end
+							end
 						end
 					end)
-					local camera = workspace.CurrentCamera
-					local camOffset = camera and (camera.CFrame.Position - startRoot.Position) or Vector3.new(0, 8, 14)
-					local camRot = camera and camera.CFrame.Rotation or CFrame.new()
-					local okFreeze, froze = pcall(LinkhiveLib.FreezeView, character, spotAt - startRoot.Position, CFrame.new(spotAt + camOffset) * camRot)
-					saeApi.SemiFrozen = okFreeze and froze == true
-					saeApi.SemiHome = saeApi.SemiFrozen and spotAt or nil
-					local list = LinkhiveLib.SemiLog
-					if not list then
-						list = {}
-						LinkhiveLib.SemiLog = list
-					end
-					list[#list + 1] = string.format("%.1f Instant Steal: decoy at home %.0f,%.0f,%.0f frozen=%s", os.clock() % 1000, spotAt.X, spotAt.Y, spotAt.Z, tostring(saeApi.SemiFrozen))
+					return h + 0.05
 				end
 
-				if goActive == "Semi TP" and portalNode and startRoot
-					and Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z).Magnitude > 60 then
-					local startCF = startRoot.CFrame
-					local function boxOf(node)
-						local lo, hi
-						local parts = node:IsA("BasePart") and { node } or node:GetDescendants()
-						for _, d in ipairs(parts) do
-							if d:IsA("BasePart") then
-								local p, half = d.Position, d.Size / 2
-								lo = lo and Vector3.new(math.min(lo.X, p.X - half.X), math.min(lo.Y, p.Y - half.Y), math.min(lo.Z, p.Z - half.Z)) or p - half
-								hi = hi and Vector3.new(math.max(hi.X, p.X + half.X), math.max(hi.Y, p.Y + half.Y), math.max(hi.Z, p.Z + half.Z)) or p + half
-							end
+				local groundSkip, groundSkipAt = nil, 0
+				local function groundAt(pos, from)
+					local found = nil
+					pcall(function()
+						if not groundSkip or os.clock() - groundSkipAt > 1 then
+							groundSkip = { saeApi.StealClone }
+							groundSkipAt = os.clock()
 						end
-						return lo, hi
+						local origin = Vector3.new(pos.X, from, pos.Z)
+						local hit = workspace:Raycast(origin, Vector3.new(0, -200, 0), RaycastParams.new())
+						if hit then
+							found = hit.Position
+						end
+					end)
+					return found
+				end
+
+				local function landFor(egg)
+					local approachDir = nil
+					local flat = Vector3.new(startRoot.Position.X - egg.X, 0, startRoot.Position.Z - egg.Z)
+					if flat.Magnitude > 1 then
+						approachDir = flat.Unit
 					end
-					local REF = Vector3.new(5572.6, 90.3, -435.7)
-					local lo, hi
-					local bestD = math.huge
-					for _, child in ipairs(portalNode:GetChildren()) do
-						local clo, chi = boxOf(child)
-						if clo then
-							local d = ((clo + chi) / 2 - REF).Magnitude
-							if d < bestD then
-								lo, hi, bestD = clo, chi, d
-							end
+					local dir = approachDir or Vector3.new(-1, 0, 0)
+					local stand = 2.5
+					pcall(function()
+						if runToEgg.CanCollide then
+							stand = math.clamp(math.sqrt(runToEgg.Size.X ^ 2 + runToEgg.Size.Z ^ 2) / 2 + 2.2, 2.5, 7)
+						end
+					end)
+					local base = Vector3.new(egg.X + dir.X * stand, egg.Y + 3, egg.Z + dir.Z * stand)
+					local hit = groundAt(base, egg.Y + 6)
+					if hit and math.abs(hit.Y - egg.Y) < 12 then
+						return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
+					end
+					hit = groundAt(base, egg.Y + 40)
+					if hit and math.abs(hit.Y - egg.Y) < 40 then
+						return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
+					end
+					return base
+				end
+
+				if goActive == "Teleport" and startRoot then
+					local at = landFor(position)
+					local function placeAt(p)
+						local r = saeApi.Root()
+						if r then
+							pcall(function()
+								r.CFrame = CFrame.new(p) * r.CFrame.Rotation
+								r.AssemblyLinearVelocity = Vector3.zero
+								r.AssemblyAngularVelocity = Vector3.zero
+							end)
 						end
 					end
 
-					if lo and bestD < 60 then
-						local spot, size = (lo + hi) / 2, hi - lo
-						local function inBiome()
-							local r = saeApi.Root()
-							return r ~= nil and r.Position.Y > 5000
-						end
-						local lag = saeApi.PingLag()
-						local stableRot = startRoot.CFrame.Rotation
-						pcall(function()
-							local flat = Vector3.new(position.X - startRoot.Position.X, 0, position.Z - startRoot.Position.Z)
-							if flat.Magnitude > 1 then
-								stableRot = CFrame.lookAt(Vector3.zero, flat).Rotation
-							else
-								local look = startRoot.CFrame.LookVector
-								stableRot = CFrame.lookAt(Vector3.zero, Vector3.new(look.X, 0, look.Z)).Rotation
-							end
-						end)
-						local function placeAt(p)
-							local r = saeApi.Root()
-							if r then
-								pcall(function()
-									r.CFrame = CFrame.new(p) * stableRot
-									r.AssemblyLinearVelocity = Vector3.zero
-									r.AssemblyAngularVelocity = Vector3.zero
-								end)
-							end
-						end
-						local function jumpNow()
-							local character = localPlayer.Character
-							local hum = character and character:FindFirstChildOfClass("Humanoid")
-							if hum then
-								pcall(function()
-									hum.Jump = true
-									hum:ChangeState(Enum.HumanoidStateType.Jumping)
-								end)
-							end
-						end
-						local function unfreeze()
-							if saeApi.SemiFrozen then
-								saeApi.SemiFrozen = false
-								pcall(LinkhiveLib.ReleaseCamera)
-							end
-						end
-
-						local function zoneRoots()
-							local out = {}
-							local base = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
-							base = base and base:FindFirstChild("Build")
-							for _, name in ipairs({ "FuseBiomeZone", "EnchantedTreeInterior" }) do
-								local node = base and base:FindFirstChild(name)
-								if node then
-									out[#out + 1] = node
-								end
-							end
-							return out
-						end
-
-						local function zoneExits()
-							local list = {}
-							local all = {}
-							for _, zone in ipairs(zoneRoots()) do
-								for _, d in ipairs(zone:GetDescendants()) do
-									all[#all + 1] = d
-								end
-							end
-							local good = { "exit", "leave", "return", "back", "home", "portal", "gate", "door", "out", "teleport", "warp", "spawn", "lobby", "world", "main" }
-							local bad = { "fusion", "shrine", "pad", "place", "sell", "buy", "shop", "lion", "whale" }
-							local function score(inst, extra)
-								local text = string.lower(inst.Name .. " " .. (inst.Parent and inst.Parent.Name or "") .. " " .. (extra or ""))
-								for _, w in ipairs(bad) do
-									if string.find(text, w, 1, true) then
-										return 0
-									end
-								end
-								for _, w in ipairs(good) do
-									if string.find(text, w, 1, true) then
-										return 1
-									end
-								end
-								return 0
-							end
-							pcall(function()
-								for _, d in ipairs(all) do
-									if d:IsA("ProximityPrompt") and score(d, d.ActionText .. " " .. d.ObjectText) > 0 then
-										list[#list + 1] = d
-									elseif d:IsA("BasePart") and d.Size.Magnitude < 250 and score(d) > 0 then
-										list[#list + 1] = d
-									end
-									if #list >= 16 then
-										break
-									end
-								end
-								if #list == 0 then
-									for _, d in ipairs(all) do
-										if d:IsA("BasePart") and d.Size.Magnitude < 120 and d:FindFirstChildOfClass("TouchInterest") and score(d, "x") == 0 then
-											local skip = false
-											for _, w in ipairs(bad) do
-												if string.find(string.lower(d.Name .. " " .. (d.Parent and d.Parent.Name or "")), w, 1, true) then
-													skip = true
-												end
-											end
-											if not skip then
-												list[#list + 1] = d
-											end
-										end
-										if #list >= 8 then
-											break
-										end
-									end
-								end
-							end)
-							return list
-						end
-
-						local function leaveByExits()
-							local list = zoneExits()
-							local logged = {}
-							for _, c in ipairs(list) do
-								logged[c] = true
-								slog("exit candidate " .. c.ClassName .. " " .. c:GetFullName())
-							end
-							pcall(function()
-								local n = 0
-								for _, zone in ipairs(zoneRoots()) do
-									for _, d in ipairs(zone:GetDescendants()) do
-										if d:IsA("ProximityPrompt") or d:IsA("Folder") or d:IsA("Model") or (d:IsA("BasePart") and d:FindFirstChildOfClass("TouchInterest")) then
-											n += 1
-											if n > 40 then
-												break
-											end
-											slog("zone object " .. d.ClassName .. " " .. d:GetFullName())
-										end
-									end
-								end
-							end)
-							local function posOf(c)
-								if c:IsA("ProximityPrompt") then
-									local part = c.Parent
-									local reach = math.max(3, math.min(c.MaxActivationDistance - 1.5, 8))
-									if part and part:IsA("BasePart") then
-										return part.Position, reach
-									end
-									if part and part:IsA("Attachment") then
-										return part.WorldPosition, reach
-									end
-									return nil, 0
-								end
-								return c.Position, 1.5
-							end
-							local tried = {}
-							local deadline = os.clock() + 16
-							while os.clock() < deadline and not shouldCancelSteal(runToPlayer) do
-								if not inBiome() then
-									return true
-								end
-								local r0 = saeApi.Root()
-								if not r0 then
-									break
-								end
-								local best, bestD, bestReach, bestPos
-								for _, c in ipairs(list) do
-									if not tried[c] and c.Parent then
-										local tp, rc = posOf(c)
-										if tp then
-											local d = (tp - r0.Position).Magnitude
-											if saeApi.SemiExitPath and c:GetFullName() == saeApi.SemiExitPath then
-												d = d - 1e6
-											end
-											if not bestD or d < bestD then
-												best, bestD, bestReach, bestPos = c, d, rc, tp
-											end
-										end
-									end
-								end
-								if not best then
-									if next(tried) == nil then
-										break
-									end
-									tried = {}
-									list = zoneExits()
-									RunService.Heartbeat:Wait()
-								else
-									tried[best] = true
-									slog("walking to " .. best.Name)
-									bestD = math.max(bestD, 0)
-									local speed = math.max(saeApi.WalkSpeed() * math.max(safeCarry.Cap(legSpeed or safeCarry.RunSpeed), 1), saeApi.WalkSpeed() * 1.8, 22)
-									local legEnd = os.clock() + math.min(bestD / speed + 1.5, 7)
-									local lastJump = 0
-									while os.clock() < legEnd and os.clock() < deadline and not shouldCancelSteal(runToPlayer) do
-										if not inBiome() then
-											pcall(function()
-												saeApi.SemiExitPath = best:GetFullName()
-											end)
-											slog("out through " .. best.Name)
-											return true
-										end
-										local r = saeApi.Root()
-										local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-										if not r or not hum then
-											break
-										end
-										local flat = Vector3.new(bestPos.X - r.Position.X, 0, bestPos.Z - r.Position.Z)
-										local dist = (r.Position - bestPos).Magnitude
-										if best:IsA("ProximityPrompt") and dist <= bestReach + 1 then
-											if typeof(fireproximityprompt) == "function" then
-												pcall(fireproximityprompt, best)
-											end
-											local w = 0
-											while w < 1.2 and inBiome() and not shouldCancelSteal(runToPlayer) do
-												w += RunService.Heartbeat:Wait()
-											end
-											break
-										end
-										pcall(function()
-											hum:MoveTo(bestPos)
-											if flat.Magnitude > 2 then
-												local dir = flat.Unit
-												r.AssemblyLinearVelocity = Vector3.new(dir.X * speed, r.AssemblyLinearVelocity.Y, dir.Z * speed)
-											end
-										end)
-										if os.clock() - lastJump > 0.7 and (dist < 14 or (r.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude < 1) then
-											lastJump = os.clock()
-											jumpNow()
-										end
-										RunService.Heartbeat:Wait()
-									end
-								end
-							end
-							return not inBiome()
-						end
-
-						local function eggPos()
-							local ok, cf = pcall(function()
-								return runToEgg.CFrame
-							end)
-							return ok and typeof(cf) == "CFrame" and cf.Position or position
-						end
-						local function holdPause(t)
-							local w = 0
-							while w < t and not shouldCancelSteal(runToPlayer) do
-								w += RunService.Heartbeat:Wait()
-							end
-						end
-						local groundSkip, groundSkipAt = nil, 0
-						local function groundAt(pos, from)
-							local found = nil
-							pcall(function()
-								if not groundSkip or os.clock() - groundSkipAt > 1 then
-									groundSkip = { saeApi.StealClone }
-									groundSkipAt = os.clock()
-									local slots = workspace:FindFirstChild("AreaEggSlotsClient")
-									if slots then
-										groundSkip[#groundSkip + 1] = slots
-									end
-									for _, child in ipairs(workspace:GetChildren()) do
-										if child:IsA("Model") and #child.Name == 32 and child:FindFirstChild("Hitbox") then
-											groundSkip[#groundSkip + 1] = child
-										end
-									end
-								end
-								local list = { localPlayer.Character }
-								for _, v in ipairs(groundSkip) do
-									list[#list + 1] = v
-								end
-								local params = RaycastParams.new()
-								params.FilterType = Enum.RaycastFilterType.Exclude
-								params.FilterDescendantsInstances = list
-								params.IgnoreWater = true
-								pcall(function()
-									params.RespectCanCollide = true
-								end)
-								local origin = Vector3.new(pos.X, from, pos.Z)
-								for _ = 1, 4 do
-									local hit = workspace:Raycast(origin, Vector3.new(0, -400, 0), params)
-									if not hit then
-										break
-									end
-									if hit.Material ~= Enum.Material.Water and hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 then
-										found = hit.Position
-										break
-									end
-									origin = hit.Position - Vector3.new(0, 0.05, 0)
-								end
-							end)
-							return found
-						end
-						local function recoverBody()
-							local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-							if hum then
-								pcall(function()
-									hum.PlatformStand = false
-									local state = hum:GetState()
-									if state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Ragdoll or state == Enum.HumanoidStateType.FallingDown then
-										hum:ChangeState(Enum.HumanoidStateType.GettingUp)
-										if typeof(firesignal) == "function" then
-											pcall(firesignal, hum.StateChanged, state, Enum.HumanoidStateType.GettingUp)
-										end
-									end
-								end)
-							end
-						end
-						local function standHeight()
-							local h = 3
-							pcall(function()
-								local character2 = localPlayer.Character
-								local r = saeApi.Root()
-								local hum = character2 and character2:FindFirstChildOfClass("Humanoid")
-								if character2 and r then
-									local box, boxSize = character2:GetBoundingBox()
-									local value = r.Position.Y - (box.Position.Y - boxSize.Y / 2)
-									if value > 1 and value < 12 then
-										h = value
-									end
-									if hum and hum.HipHeight > 0.2 then
-										local exact = hum.HipHeight + r.Size.Y / 2
-										if exact > 1 and exact < 12 then
-											h = exact
-										end
-									end
-								end
-							end)
-							return h + 0.05
-						end
-						local approachDir = nil
-						pcall(function()
-							local flat = Vector3.new(startRoot.Position.X - position.X, 0, startRoot.Position.Z - position.Z)
-							if flat.Magnitude > 1 then
-								approachDir = flat.Unit
-							end
-						end)
-						local function landFor(egg)
-							local dir = approachDir or Vector3.new(-1, 0, 0)
-							local stand = 2.5
-							pcall(function()
-								if runToEgg.CanCollide then
-									stand = math.clamp(math.sqrt(runToEgg.Size.X ^ 2 + runToEgg.Size.Z ^ 2) / 2 + 2.2, 2.5, 7)
-								end
-							end)
-							local base = Vector3.new(egg.X + dir.X * stand, egg.Y + 3, egg.Z + dir.Z * stand)
-							local hit = groundAt(base, egg.Y + 6)
-							if hit and math.abs(hit.Y - egg.Y) < 12 then
-								return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
-							end
-							hit = groundAt(base, egg.Y + 40)
-							if hit and math.abs(hit.Y - egg.Y) < 40 then
-								return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
-							end
-							return base
-						end
-						local function settle(land)
-							local r = saeApi.Root()
-							if not r then
-								return land
-							end
-							pcall(function()
-								r.Anchored = true
-								local since = os.clock()
-								while os.clock() - since < 2.5 and not shouldCancelSteal(runToPlayer) do
-									local hit = groundAt(Vector3.new(land.X, land.Y + 2, land.Z), land.Y + 2)
-									if hit and hit.Y > land.Y - 14 then
-										land = Vector3.new(land.X, hit.Y + standHeight(), land.Z)
-										break
-									end
-									placeAt(land)
-									RunService.Heartbeat:Wait()
-								end
-								placeAt(land)
-							end)
-							pcall(function()
-								r.Anchored = false
-							end)
-							return land
-						end
-						local function holdOnEgg()
-							str2 = "Semi TP: clown going to the egg"
-							local function carried()
-								return saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(runToEgg.Uid)
-							end
-							local halfDone = false
-							for round = 1, 3 do
-								if shouldCancelSteal(runToPlayer) then
-									return false
-								end
-								local land = landFor(eggPos())
-								if not halfDone and safeCarry.SemiSplit ~= false then
-									halfDone = true
-									local egg0 = eggPos()
-									if Vector3.new(egg0.X - spot.X, 0, egg0.Z - spot.Z).Magnitude > 600 then
-										local mx, mz = (spot.X + land.X) / 2, (spot.Z + land.Z) / 2
-										local hit = groundAt(Vector3.new(mx, land.Y + 2, mz), land.Y + 60)
-										if hit and math.abs(hit.Y - land.Y) < 15 then
-											local mid = Vector3.new(mx, hit.Y + standHeight(), mz)
-											local midStart = os.clock()
-											local midOk = false
-											pcall(function()
-												local rm = saeApi.Root()
-												if rm then
-													rm.Anchored = true
-												end
-											end)
-											while os.clock() - midStart < 0.25 + lag and not shouldCancelSteal(runToPlayer) do
-												placeAt(mid)
-												RunService.Heartbeat:Wait()
-												local cm = saeApi.Root()
-												if cm and not inBiome() and os.clock() - midStart > 0.12 + lag * 0.5 then
-													midOk = Vector3.new(cm.Position.X - mid.X, 0, cm.Position.Z - mid.Z).Magnitude <= 12
-													if midOk then
-														break
-													end
-												end
-											end
-											pcall(function()
-												local rm = saeApi.Root()
-												if rm then
-													rm.Anchored = false
-													rm.AssemblyLinearVelocity = Vector3.zero
-												end
-											end)
-											slog(string.format("half way hop to %.0f,%.0f,%.0f: %s", mid.X, mid.Y, mid.Z, midOk and "accepted" or "not taken, going direct"))
-										end
-									end
-								end
-								local since = os.clock()
-								while os.clock() - since < 1.2 + lag and not shouldCancelSteal(runToPlayer) do
-									local egg = eggPos()
-									if math.abs(egg.X - land.X) > 6 or math.abs(egg.Z - land.Z) > 6 then
-										land = landFor(egg)
-									end
-									placeAt(land)
-									RunService.Heartbeat:Wait()
-									local now = saeApi.Root()
-									if now and not inBiome() and Vector3.new(now.Position.X - land.X, 0, now.Position.Z - land.Z).Magnitude <= 12 and now.Position.Y >= land.Y - 25 then
-										placeAt(land)
-										land = settle(land)
-										local holdStart = os.clock()
-										local limit = os.clock() + 3 + lag * 2
-										pcall(function()
-											local r0 = saeApi.Root()
-											if r0 then
-												r0.Anchored = true
-											end
-										end)
-										pcall(function()
-											while os.clock() - holdStart < 1.4 + lag * 1.5 and os.clock() < limit and not shouldCancelSteal(runToPlayer) do
-												local cur = saeApi.Root()
-												if not cur or inBiome() or Vector3.new(cur.Position.X - land.X, 0, cur.Position.Z - land.Z).Magnitude > 12 or cur.Position.Y < land.Y - 25 then
-													slog("pulled back after the exit, back on the egg")
-												end
-												placeAt(land)
-												if carried() then
-													break
-												end
-												pcall(grabEggTimed, runToEgg, runToPlayer, 0.04, nil)
-											end
-										end)
-										pcall(function()
-											local r1 = saeApi.Root()
-											if r1 then
-												placeAt(land)
-												r1.Anchored = false
-												r1.AssemblyLinearVelocity = Vector3.zero
-												r1.AssemblyAngularVelocity = Vector3.zero
-											end
-										end)
-										local hadIt = carried()
-										if hadIt then
-											holdPause(0.25 + lag)
-											local rf = saeApi.Root()
-											local still = carried() and rf ~= nil and not inBiome() and Vector3.new(rf.Position.X - land.X, 0, rf.Position.Z - land.Z).Magnitude <= 14
-											slog(string.format("on the egg, offset %.1f, in hand after 0.4 s = %s", rf and (rf.Position - land).Magnitude or -1, tostring(still)))
-											recoverBody()
-											return still == true
-										end
-										slog("on the egg on the client but the egg is not in hand: the server did not take the teleport")
-										recoverBody()
-										return false
-									end
-								end
-								recoverBody()
-							end
-							return false
-						end
-
-						do
-							local camera = workspace.CurrentCamera
-							local camOffset = camera and (camera.CFrame.Position - startRoot.Position) or Vector3.new(0, 8, 14)
-							local camRot = camera and camera.CFrame.Rotation or CFrame.new()
-							local land = Vector3.new(position.X + 2.5, position.Y + 3, position.Z)
-							local where = "the egg"
-							saeApi.SemiLaneZ = nil
-							saeApi.SemiStop = nil
-							saeApi.SemiAtDrop = false
-							local stopFreeze = saeApi.SafeCarry.StopMode and not saeApi.SafeCarry.Teleport and saeApi.SafeCarry.Hops
-							if (saeApi.SafeCarry.Teleport and not saeApi.AntiGuard.Enabled) or stopFreeze then
-								local lineX, lineY = 552.2, 67.67
-								pcall(function()
-									local areas = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
-									areas = areas and areas:FindFirstChild("Areas")
-									areas = areas and areas:FindFirstChild("SeparationLine")
-									if areas and areas:IsA("BasePart") then
-										lineX, lineY = areas.Position.X, areas.Position.Y
-									end
-								end)
-								local laneZ = -364.11
-								pcall(function()
-									local homeAt = stealHome()
-									if homeAt then
-										laneZ = math.clamp(homeAt.Z, -425, -300)
-									end
-								end)
-								local params = RaycastParams.new()
-								params.FilterType = Enum.RaycastFilterType.Exclude
-								params.FilterDescendantsInstances = { character }
-								local function solidAt(x, fallbackY)
-									local y = nil
-									pcall(function()
-										params.IgnoreWater = false
-										local hit = workspace:Raycast(Vector3.new(x, fallbackY + 60, laneZ), Vector3.new(0, -140, 0), params)
-										if hit and hit.Material ~= Enum.Material.Water and math.abs(hit.Position.Y - fallbackY) < 40 then
-											y = hit.Position.Y + 3.5
-										end
-									end)
-									return y
-								end
-								local dropX = lineX + 22
-								local dropY = solidAt(dropX, lineY + 3.35) or (lineY + 3.35)
-								where = "the first drop spot (line)"
-								land = Vector3.new(dropX, dropY, laneZ)
-								saeApi.SemiAtDrop = true
-								if stopFreeze then
-									local sc = saeApi.SafeCarry
-									local vecX = lineX + (sc.HopStop or sc.LineGap or 14)
-									local wanted = (not sc.Straight) and math.clamp(math.floor(tonumber(sc.Stops) or 3) - 1, 0, 5) or 0
-									land = Vector3.new(vecX, solidAt(vecX, lineY + 3.35) or (lineY + 3.35), laneZ)
-									if wanted > 0 then
-										local startX = position.X
-										local step = math.max(saeApi.WalkSpeed() * (sc.HopRatio or 1.515), 40)
-										local stopX
-										local fixedX = lineX + 150
-										local fixedY = (fixedX > vecX + 40) and solidAt(fixedX, lineY + 3.35) or nil
-										if fixedY and startX - fixedX > 10 then
-											stopX = fixedX
-											land = Vector3.new(fixedX, fixedY, laneZ)
-											where = "the first Delivery Stop (fixed)"
-										else
-											local total = startX - vecX
-											local k = math.max(1, math.ceil(total / (wanted + 1) / step))
-											stopX = startX - k * step
-											local y = (total > step * 2 and stopX > vecX + 1) and solidAt(stopX, position.Y) or nil
-											if y then
-												land = Vector3.new(stopX, y, laneZ)
-												where = "the first Delivery Stop"
-											else
-												where = "the line drop spot"
-											end
-										end
-									else
-										where = "the line drop spot"
-									end
-								end
-							end
-							saeApi.SemiLand = nil
-							if saeApi.SemiFreeze ~= false then
-								local okFreeze, froze = pcall(LinkhiveLib.FreezeView, character, land - startRoot.Position, CFrame.new(land + camOffset) * camRot)
-								if not (okFreeze and froze == true) then
-									pcall(LinkhiveLib.ReleaseCamera)
-									okFreeze, froze = pcall(LinkhiveLib.FreezeView, character, land - startRoot.Position, CFrame.new(land + camOffset) * camRot)
-								end
-								saeApi.SemiFrozen = okFreeze and froze == true
-								saeApi.SemiHome = saeApi.SemiFrozen and land or nil
-								pcall(LinkhiveLib.CameraFollow, saeApi.SemiFollow == true and saeApi.SemiFrozen == true)
-								slog("player frozen at " .. where .. " = " .. tostring(saeApi.SemiFrozen))
-							else
-								saeApi.SemiFrozen = false
-								saeApi.SemiHome = nil
-								slog("no freeze: SemiFreeze is off")
-							end
-						end
-
-						for _ = 1, 3 do
-							RunService.Heartbeat:Wait()
-						end
-						local shieldSince = os.clock()
-						while saeApi.Swapped and not saeApi.Swapped() and os.clock() - shieldSince < 5 and not shouldCancelSteal(runToPlayer) do
-							pcall(function()
-								local r0 = saeApi.Root()
-								if r0 then
-									r0.AssemblyLinearVelocity = Vector3.zero
-								end
-								if humanoid then
-									humanoid:Move(Vector3.zero, false)
-								end
-							end)
-							RunService.Heartbeat:Wait()
-						end
-						slog("shield=" .. tostring(saeApi.Swapped and saeApi.Swapped()) .. " after " .. string.format("%.2f", os.clock() - shieldSince) .. " s")
-						pcall(function()
-							local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-							if hum then
-								saeApi.SemiRotate = { Hum = hum, Old = hum.AutoRotate }
-								hum.AutoRotate = false
-							end
-						end)
-
-						local function enterBiome()
-							local entered = inBiome()
-							local since = os.clock()
-							while not entered and os.clock() - since < 1.2 + lag * 2 and not shouldCancelSteal(runToPlayer) do
-								placeAt(spot)
-								RunService.Heartbeat:Wait()
-								entered = inBiome()
-							end
-							for _ = 1, 4 do
-								if entered or shouldCancelSteal(runToPlayer) then
-									break
-								end
-								placeAt(spot)
-								jumpNow()
-								local w = 0
-								while w < 0.7 + lag and not entered do
-									w += RunService.Heartbeat:Wait()
-									entered = inBiome()
-									if not entered and w < 0.5 then
-										placeAt(spot)
-									end
-								end
-							end
-							return entered
-						end
-
-						local biomeMarks = {
-							Vector3.new(-3390.3, 17289.4, 15713.2),
-							Vector3.new(-3388.0, 17289.4, 15712.1),
-						}
-						local function runToMark(markPos, label, quiet)
-							local r = saeApi.Root()
-							if not r then
-								return false
-							end
-							local speed = math.max(saeApi.WalkSpeed() * 0.55, 8)
-							local flatStart = Vector3.new(markPos.X - r.Position.X, 0, markPos.Z - r.Position.Z).Magnitude
-							local startedAt = os.clock()
-							local limit = flatStart / speed + 1.5
-							local reached = false
-							while inBiome() and os.clock() - startedAt < limit and not shouldCancelSteal(runToPlayer) do
-								r = saeApi.Root()
-								if not r then
-									break
-								end
-								local flat = Vector3.new(markPos.X - r.Position.X, 0, markPos.Z - r.Position.Z)
-								if flat.Magnitude <= 1.5 then
-									reached = true
-									break
-								end
-								local dt = RunService.Heartbeat:Wait()
-								local pace = math.min(speed, flat.Magnitude / math.max(dt, 1 / 120))
-								local dir = flat.Unit
-								pcall(function()
-									r.AssemblyLinearVelocity = Vector3.new(dir.X * pace, r.AssemblyLinearVelocity.Y, dir.Z * pace)
-								end)
-							end
-							r = saeApi.Root()
-							if r then
-								pcall(function()
-									r.AssemblyLinearVelocity = Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
-								end)
-							end
-							if not quiet then
-								slog(string.format("ran to %s at 55%% (%.0f studs/s): reached=%s in %.2f s", label, speed, tostring(reached), os.clock() - startedAt))
-							end
-							return reached
-						end
-						local function stepOnMarks()
-							for index, markPos in ipairs(biomeMarks) do
-								if not inBiome() or shouldCancelSteal(runToPlayer) then
-									return false
-								end
-								runToMark(markPos, "mark " .. (index + 1))
-							end
-							return true
-						end
-
-						local function shuttleInBiome()
-							local r = saeApi.Root()
-							if not r then
-								return
-							end
-							local arrival = r.Position
-							local startedAt = os.clock()
-							local legs = 0
-							while inBiome() and os.clock() - startedAt < 12 and not shouldCancelSteal(runToPlayer) do
-								for index, target in ipairs({ biomeMarks[1], biomeMarks[2], arrival }) do
-									if not inBiome() or shouldCancelSteal(runToPlayer) then
-										break
-									end
-									runToMark(target, index == 3 and "the arrival point" or ("mark " .. (index + 1)), legs >= 6)
-									legs += 1
-								end
-							end
-							slog(string.format("shuttle between the arrival point and the marks: %d legs in %.1f s, inBiome=%s", legs, os.clock() - startedAt, tostring(inBiome())))
-						end
-
-						local function walkOut()
-							str2 = "Semi TP: clown waiting for the return"
-							local t0 = os.clock()
-							while inBiome() and os.clock() - t0 < 5.5 and not shouldCancelSteal(runToPlayer) do
-								RunService.Heartbeat:Wait()
-							end
-							if not inBiome() then
+					local function pinFor(point, t, stopWhen)
+						local w = 0
+						while w < t and not shouldCancelSteal(runToPlayer) do
+							if stopWhen and stopWhen() then
 								return true
 							end
-							str2 = "Semi TP: clown looking for the exit"
-							leaveByExits()
-							if not inBiome() then
-								return true
-							end
-							str2 = "Semi TP: clown going back"
-							local arrival = saeApi.Root() and saeApi.Root().Position or nil
-							local function goBack(dir)
-								local r = saeApi.Root()
-								if not r or not arrival then
-									return
-								end
-								local origin = r.Position
-								local moveEnd = os.clock() + 0.45
-								while inBiome() and os.clock() < moveEnd and not shouldCancelSteal(runToPlayer) do
-									pcall(function()
-										r.AssemblyLinearVelocity = Vector3.new(dir.X * 110, 0, dir.Z * 110)
-									end)
-									RunService.Heartbeat:Wait()
-									if (r.Position - origin).Magnitude >= 30 or r.Position.Y < arrival.Y - 6 then
-										break
-									end
-								end
-								pcall(function()
-									r.AssemblyLinearVelocity = Vector3.zero
-								end)
-							end
-							local backDirs = {}
-							do
-								local r = saeApi.Root()
-								if r then
-									local look = r.CFrame.LookVector
-									local flat = Vector3.new(look.X, 0, look.Z)
-									if flat.Magnitude > 0.1 then
-										backDirs[#backDirs + 1] = -flat.Unit
-										backDirs[#backDirs + 1] = flat.Unit
-									end
-								end
-								backDirs[#backDirs + 1] = Vector3.new(-1, 0, 0)
-							end
-							local stepsDone = 0
-							for _, dir in ipairs(backDirs) do
-								for _ = 1, 2 do
-									if not inBiome() or shouldCancelSteal(runToPlayer) then
-										break
-									end
-									goBack(dir)
-									stepsDone += 1
-									task.wait(0.15)
-								end
-								if not inBiome() then
-									break
-								end
-								if arrival and saeApi.Root() then
-									placeAt(arrival)
-								end
-							end
-							slog("went back " .. stepsDone .. " times, inBiome=" .. tostring(inBiome()))
-							local t1 = os.clock()
-							while inBiome() and os.clock() - t1 < 8 and not shouldCancelSteal(runToPlayer) do
-								RunService.Heartbeat:Wait()
-							end
-							return not inBiome()
-						end
-
-						local function touchRoute()
-							local zone = zoneRoots()[1]
-							local portalPart = portalNode:FindFirstChildWhichIsA("BasePart") or portalNode:FindFirstChildWhichIsA("BasePart", true)
-							local exitPart = zone and zone.Name == "FuseBiomeZone" and zone:FindFirstChild("ExitPart", true) or nil
-							if not (portalPart and exitPart and exitPart:IsA("BasePart")) then
-								slog("touch route: portal part=" .. tostring(portalPart ~= nil) .. " ExitPart=" .. tostring(exitPart ~= nil) .. ", the touch route cannot run")
-								return false
-							end
-							local raceUntil = tonumber(workspace:GetAttribute("RaceRallyJoinEndsAt")) or 0
-							local racePortal = raceUntil > workspace:GetServerTimeNow() and workspace:FindFirstChild("RaceRallyPortal", true) or nil
-							local racePart = racePortal and (racePortal:IsA("BasePart") and racePortal or racePortal:FindFirstChild("Hitbox", true))
-							if racePart and (racePart.Position - eggPos()).Magnitude < 100 then
-								slog("touch route: the egg is next to the open race portal, the touch route cannot run")
-								return false
-							end
-							local ping = 0.1
-							pcall(function() ping = localPlayer:GetNetworkPing() end)
-							ping = math.clamp(ping, 0, 1)
-							local function touch(r, part)
-								pcall(function()
-									firetouchinterest(r, part, 0)
-									firetouchinterest(r, part, 1)
-								end)
-							end
-							local function carriedNow()
-								return saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(runToEgg.Uid)
-							end
-							local r0 = saeApi.Root()
-							if r0 and r0.Anchored then
-								str2 = "Semi TP: getting off the treadmill first"
-								local askDoff = networking:FindFirstChild("RF/Treadmill/AskDoff")
-								for _ = 1, 3 do
-									if not r0.Anchored or shouldCancelSteal(runToPlayer) then break end
-									if askDoff and askDoff:IsA("RemoteFunction") then pcall(askDoff.InvokeServer, askDoff) end
-									holdPause(0.5 + ping)
-									r0 = saeApi.Root() or r0
-								end
-							end
-							str2 = "Semi TP: touch route, jumping to the egg"
-							local land = landFor(eggPos())
-							local heldSince
-							local limit = os.clock() + 3
-							while os.clock() < limit and not shouldCancelSteal(runToPlayer) do
-								local r = saeApi.Root()
-								if not r then return false end
-								if (r.Position - land).Magnitude > 15 then
-									placeAt(land)
-									heldSince = nil
-								else
-									heldSince = heldSince or os.clock()
-									if os.clock() - heldSince > 0.15 then break end
-								end
-								RunService.Heartbeat:Wait()
-							end
-							holdPause(0.05)
-							local transitioned = false
-							local transLink
-							pcall(function()
-								local ev = networking:FindFirstChild("RE/FuseBiome/PortalTransition")
-								if ev and ev:IsA("RemoteEvent") then
-									transLink = ev.OnClientEvent:Connect(function() transitioned = true end)
-								end
-							end)
-							local t0 = os.clock()
-							local inZone = false
-							str2 = "Semi TP: touching the portal from the egg"
-							while os.clock() - t0 < 4 and not shouldCancelSteal(runToPlayer) do
-								local r = saeApi.Root()
-								if not r then break end
-								if r.Position.Y > 10000 then inZone = true break end
-								if not transitioned and (r.Position - land).Magnitude > 15 then placeAt(land) end
-								touch(r, portalPart)
-								holdPause(0.1)
-							end
-							if transLink then pcall(function() transLink:Disconnect() end) end
-							if not inZone then
-								slog("touch route: the portal did not take after 4 s")
-								local back = saeApi.Root()
-								if back then
-									pcall(function()
-										back.CFrame = startCF
-										back.AssemblyLinearVelocity = Vector3.zero
-										back.AssemblyAngularVelocity = Vector3.zero
-									end)
-								end
-								return false
-							end
-							slog(string.format("touch route: in the biome after %.2f s", os.clock() - t0))
-							str2 = "Semi TP: touching the exit of the biome"
-							local exitStart = os.clock()
-							local exited = false
-							while os.clock() - exitStart < 8 and not shouldCancelSteal(runToPlayer) do
-								local r = saeApi.Root()
-								if not r then return false end
-								if r.Position.Y <= 10000 then exited = true break end
-								touch(r, exitPart)
-								holdPause(0.1)
-							end
-							if not exited then
-								slog("touch route: no way out by touch, waiting for the game to bring us back")
-								walkOut()
-								exited = not inBiome()
-							end
-							if not exited then return false end
-							slog(string.format("touch route: out of the biome after %.2f s", os.clock() - exitStart))
-							holdPause(0.3 + math.min(1, ping * 5))
 							local r = saeApi.Root()
-							if not r then return false end
-							local away = (r.Position - eggPos()).Magnitude
-							if away > 600 then
-								slog(string.format("touch route: the exit landed %.0f studs from the egg", away))
-								return "far"
+							if r and (r.Position - point).Magnitude > 1.5 then
+								placeAt(point)
 							end
-							if away > 60 then
-								slog(string.format("touch route: the exit landed %.0f studs from the egg, flying to it", away))
-								return "far"
-							end
-							for _ = 1, 6 do
-								if carriedNow() or shouldCancelSteal(runToPlayer) then break end
-								pcall(grabEggTimed, runToEgg, runToPlayer, 0.4, nil)
-							end
-							slog("touch route: on the egg, carrying=" .. tostring(carriedNow()))
-							return carriedNow() and "near" or "far"
+							w += RunService.Heartbeat:Wait()
 						end
+						return stopWhen ~= nil and stopWhen() or false
+					end
 
-						str2 = "Semi TP: clown to the portal"
-						saeApi.SemiTrip = true
-						saeApi.SemiKind = "semi"
-						slog(string.format("departure from %.0f,%.0f,%.0f to the portal %.0f,%.0f,%.0f (egg %.0f,%.0f,%.0f)", startRoot.Position.X, startRoot.Position.Y, startRoot.Position.Z, spot.X, spot.Y, spot.Z, position.X, position.Y, position.Z))
-						local touchWon = nil
-						if type(firetouchinterest) ~= "function" then
-							slog("firetouchinterest is not available: the portal touch cannot run")
-						end
-						for tryNo = 1, 4 do
-							if type(firetouchinterest) ~= "function" or shouldCancelSteal(runToPlayer) then
-								break
-							end
-							touchWon = touchRoute()
-							if touchWon then
-								break
-							end
-							slog("portal touch try " .. tryNo .. " did not work")
-							task.wait(0.25)
-						end
-						local entered = touchWon and true or false
-						do
-							local r = saeApi.Root()
-							slog(string.format("after the portal touch at %.0f,%.0f,%.0f", r and r.Position.X or 0, r and r.Position.Y or 0, r and r.Position.Z or 0))
-						end
-						slog(entered and "portal touch: done" or "portal touch: NOT done")
+					local DODGE_BASE = Vector3.new(540.4, 70.8, -383.3)
+					local DODGE_TRIP = Vector3.new(5846.0, 17010.1, 15699.4)
+					local DODGE_TRIP_HOLD = 0.15
+					local DODGE_R1_WAIT = 1.2
+					local DODGE_R2_WAIT = 1.6
+					local DODGE_PICK_DELAY = 0.35
 
-						if not entered then
-							unfreeze()
-							local r = saeApi.Root()
-							if r then
-								pcall(function()
-									r.CFrame = startCF
-									r.AssemblyLinearVelocity = Vector3.zero
-									r.AssemblyAngularVelocity = Vector3.zero
-								end)
-							end
-							str2 = "Semi TP: the portal touch did not work"
-							task.wait(0.2)
-							return false
-						elseif touchWon then
-							if touchWon == "near" then
-								arrivedByTp = true
-								str2 = "Semi TP: clown on the egg"
-							else
-								str2 = "Semi TP: out of the portal, going to the egg at 110%"
-								legSpeed = 1.1
-							end
-							saeApi.SemiTune = saeApi.SemiTune or {}
-							slog("touch route done: " .. tostring(touchWon))
-						elseif saeApi.SemiShuttle ~= false then
-							shuttleInBiome()
-							if inBiome() then
-								walkOut()
-							end
-							if inBiome() then
-								str2 = "Portal: still in the biome"
-								slog("still in the biome after the shuttle")
-								unfreeze()
-								return false
-							end
-							task.wait(0.15)
-							if humanoid then
-								pcall(function()
-									humanoid.PlatformStand = false
-								end)
-							end
-							str2 = "Semi TP: out of the portal, going to the egg at 110%"
-							slog("shuttle done, out of the biome: going to the egg at 110%, then the chosen delivery method")
-							legSpeed = 1.1
+					placeAt(DODGE_BASE)
+					pinFor(DODGE_BASE, 0.15)
+					local ping = saeApi.PingLag()
+					local r1Wait, r2Wait = DODGE_R1_WAIT + ping, DODGE_R2_WAIT + ping
+					local pickDelay = math.max(DODGE_PICK_DELAY, ping * 2.5)
+					local before = state.PulledAt
+					placeAt(at)
+					local r1 = pinFor(at, r1Wait, function()
+						return state.PulledAt > before
+					end)
+					local r1At = r1 and state.PulledAt or nil
+					local r2At = nil
+					if r1At then
+						local nearAt = state.RelocPos and (Vector3.new(state.RelocPos.X - at.X, 0, state.RelocPos.Z - at.Z).Magnitude <= 25)
+						if nearAt then
+							r2At = r1At
 						else
-							stepOnMarks()
-							local eggAt = eggPos()
-							local far = Vector3.new(eggAt.X - spot.X, 0, eggAt.Z - spot.Z).Magnitude > 700
-							local memoKey = far and "ExitTPFar" or "ExitTPNear"
-							saeApi.SemiTune = saeApi.SemiTune or {}
-							local mode
-							if saeApi.SemiTune[memoKey] == nil then
-								mode = "tp"
-							else
-								mode = saeApi.SemiTune[memoKey] and "tp" or "walk"
-							end
-							local won = false
-							for attempt = 1, 2 do
-								if shouldCancelSteal(runToPlayer) then
-									break
-								end
-								if not inBiome() and attempt > 1 then
-									task.wait(0.25)
-									entered = enterBiome()
-									slog("second trip through the portal: in the biome = " .. tostring(entered))
-									if entered then
-										stepOnMarks()
+							pinFor(DODGE_TRIP, DODGE_TRIP_HOLD)
+							placeAt(at)
+							local mark = state.PulledAt
+							pinFor(at, r2Wait, function()
+								if state.PulledAt > mark then
+									mark = state.PulledAt
+									if state.RelocPos and (Vector3.new(state.RelocPos.X - at.X, 0, state.RelocPos.Z - at.Z).Magnitude <= 25) then
+										r2At = state.PulledAt
+										return true
 									end
 								end
-								if not inBiome() and not entered then
-									break
-								end
-								local out = true
-								if mode == "walk" then
-									out = walkOut()
-								end
-								local done = false
-								if mode == "walk" and far then
-									slog("far egg after the walk-out: no second teleport, flying to it")
-									break
-								end
-								if out then
-									done = holdOnEgg()
-								end
-								slog("exit mode " .. mode .. (done and " worked" or " failed"))
-								if done then
-									saeApi.SemiTune[memoKey] = mode == "tp"
-									won = true
-									break
-								end
-								mode = mode == "walk" and "tp" or "walk"
-							end
-
-							if won then
-								arrivedByTp = true
-								str2 = "Semi TP: clown on the egg"
-								slog("clown on the egg, carrying=" .. tostring(saeApi.Steal.Carrying))
-							else
-								if inBiome() then
-									walkOut()
-								end
-								if inBiome() then
-									str2 = "Portal: still in the biome"
-									slog("still in the biome after waiting")
-									unfreeze()
-									return false
-								end
-								task.wait(0.15)
-								if humanoid then
-									pcall(function()
-										humanoid.PlatformStand = false
-									end)
-								end
-								str2 = "Semi TP: clown out, flying to the egg"
-								slog("out of the biome, flying on")
-								legSpeed = 1.1
-							end
+								return false
+							end)
 						end
+					end
+					if not r2At and r1At then
+						placeAt(DODGE_BASE)
+						return false
+					end
+					pinFor(at, pickDelay)
+					local waited = 0
+					while not (saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(runToEgg.Uid)) and waited < 2.5 and not shouldCancelSteal(runToPlayer) do
+						local r = saeApi.Root()
+						if r and (r.Position - at).Magnitude > 1.5 then
+							placeAt(at)
+						end
+						local dt = RunService.Heartbeat:Wait()
+						waited += dt
+						pcall(grabEggTimed, runToEgg, runToPlayer, 0.4, nil)
+					end
+					if not (saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(runToEgg.Uid)) and not shouldCancelSteal(runToPlayer) then
+						pcall(grabEggTimed, runToEgg, runToPlayer, 1, nil)
+					end
+					if saeApi.Steal.Carrying and not saeApi.Steal.WrongEgg(runToEgg.Uid) then
+						arrivedByTp = true
+					else
+						placeAt(DODGE_BASE)
+						return false
 					end
 				end
 
@@ -10338,7 +9288,7 @@ local CFG = {
 }
 local FPS = { 60, 30, 0.15 }
 
-local state = { Carrying = false, Uid = nil, Delivered = 0, Busy = false, Cancel = false, Mult = 1, PulledAt = 0, HeldSeen = 0, GuessedDrop = false }
+local state = { Carrying = false, Uid = nil, Delivered = 0, Busy = false, Cancel = false, Mult = 1, PulledAt = 0, HeldSeen = 0, GuessedDrop = false, RelocPos = nil }
 
 if type(EggState) == "table" and type(EggState.CarryChanged) == "table" and type(EggState.CarryChanged.Connect) == "function" then
 	conns[#conns + 1] = EggState.CarryChanged:Connect(function(carryPayload)
@@ -10369,7 +9319,15 @@ end)
 
 pcall(function()
 	conns[#conns + 1] = remote("RE/RigSync/Refresh").OnClientEvent:Connect(function(rigRefreshAction)
-		if (type(rigRefreshAction) == "table" and rigRefreshAction.Action == "Relocate") or (type(rigRefreshAction) == "string" and rigRefreshAction:find('"Action":"Relocate"', 1, true)) then
+		if type(rigRefreshAction) == "table" and rigRefreshAction.Action == "Relocate" then
+			state.PulledAt = os.clock()
+			local a = rigRefreshAction.Arguments
+			if type(a) == "table" and tonumber(a[1]) and tonumber(a[2]) and tonumber(a[3]) then
+				state.RelocPos = Vector3.new(tonumber(a[1]), tonumber(a[2]), tonumber(a[3]))
+			else
+				state.RelocPos = nil
+			end
+		elseif type(rigRefreshAction) == "string" and rigRefreshAction:find('"Action":"Relocate"', 1, true) then
 			state.PulledAt = os.clock()
 		end
 	end)
@@ -11008,244 +9966,230 @@ local applyLag = CTN_NO_VIRTUALIZE(function()
 	return lag
 end)
 
-local instantTP = CTN_NO_VIRTUALIZE(function(uid)
+local treadmillMounted = CTN_NO_VIRTUALIZE(function()
+	local snapshot = remote("RF/Treadmill/AskRenderSnapshot")
+	if not snapshot or not snapshot:IsA("RemoteFunction") then
+		return nil
+	end
+	local ok, ids = pcall(snapshot.InvokeServer, snapshot)
+	if not ok or type(ids) ~= "table" then
+		return nil
+	end
+	return table.find(ids, localPlayer.UserId) ~= nil
+end)
+
+local treadmillStand = CTN_NO_VIRTUALIZE(function()
+	local ok, standAt = pcall(function()
+		local PlotState = require(ReplicatedStorage.Client.PlotState)
+		local slot = type(PlotState.ResolveLocalSlot) == "function" and PlotState.ResolveLocalSlot() or PlotState.GetMySlot()
+		local plots = type(PlotState.ResolveFolder) == "function" and PlotState.ResolveFolder() or PlotState.GetPlotsFolder()
+		local plot = plots and slot and plots:FindFirstChild(tostring(slot))
+		local bottom = plot and plot:FindFirstChild("TreadmillBottom")
+		if not (bottom and bottom:IsA("BasePart")) then
+			return nil
+		end
+		local character = localPlayer.Character
+		local hrp = character and character:FindFirstChild("HumanoidRootPart")
+		return bottom.Position + Vector3.new(0, hrp and hrp.Size.Y or 3, 0)
+	end)
+	return (ok and typeof(standAt) == "Vector3") and standAt or treadmillPoint()
+end)
+
+local treadmillReset = CTN_NO_VIRTUALIZE(function()
+	local wear = remote("RF/Treadmill/AskWearStill")
+	local doff = remote("RF/Treadmill/AskDoff")
+	local stand = treadmillStand()
+	if not (wear and doff and stand) or state.Cancel then
+		return false
+	end
+	place(stand)
+	local w = 0
+	while w < 0.15 and not state.Cancel do
+		w += RunService.Heartbeat:Wait()
+	end
+	local mountBy = os.clock() + 0.7
+	while not state.Cancel and os.clock() < mountBy do
+		pcall(wear.InvokeServer, wear)
+		local w2 = 0
+		while w2 < 0.08 and not state.Cancel do w2 += RunService.Heartbeat:Wait() end
+		if treadmillMounted() == true then break end
+	end
+	local w3 = 0
+	while w3 < 0.25 and not state.Cancel do w3 += RunService.Heartbeat:Wait() end
+	local releaseBy = os.clock() + 0.7
+	while not state.Cancel and os.clock() < releaseBy do
+		pcall(doff.InvokeServer, doff)
+		local w4 = 0
+		while w4 < 0.08 and not state.Cancel do w4 += RunService.Heartbeat:Wait() end
+		if treadmillMounted() == false then break end
+	end
+	return true
+end)
+
+local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 	local started = os.clock()
-	applyLag()
-	local lineX, lineY = lineInfo()
 	local r = root()
 	if not r then
 		return false
 	end
-	local laneZ = math.clamp(saeApi.SemiLaneZ or r.Position.Z, -425, -300)
-	local hopZ = math.clamp(r.Position.Z, -425, -300)
-	local semiFrozen = LinkhiveLib.IsSemiFrozen and LinkhiveLib.IsSemiFrozen() or false
-	local landing = Vector3.new(lineX + CFG.LandOffset, lineY + 3.35, laneZ)
-	local semiOnly = semiFrozen and saeApi.SemiKind ~= "decoy"
-	local semiEnd = semiFrozen or saeApi.SemiSlowRun == true
-
-	local hopStep = math.max(walkSpeed() * CFG.HopRatio * (semiOnly and 0.85 or 1), CFG.HopMin)
-	local hopY = r.Position.Y + CFG.HopLift
-	local x = r.Position.X
-	local retries = 0
-	local shrinks = 0
-	local hopFailed = false
-	local releaseCamera = semiFrozen and function() end or frozenCamera()
-	state.ReleaseCamera = releaseCamera
-	if not semiFrozen then
-		pcall(postClone)
+	local function held()
+		return state.Carrying and state.Uid == uid
 	end
-	fpsOn()
 
-	while x - hopStep > landing.X and not state.Cancel do
-		if not state.Carrying then
-			if not regrab(uid) then
-				hopFailed = true
+	local DODGE_LANE_Z = -382
+	local DODGE_Y = 152
+	local DODGE_DROP_POINT = Vector3.new(659.17, 70.83, -419.78)
+	local DODGE_BURST_STUDS = 855
+	local DODGE_BURST_SPEED = 5500
+	local DODGE_CRUISE_SPEED = 2200
+	local DODGE_DESCENT_STUDS = 120
+	local DODGE_DROP_WAIT = 0.2
+	local DODGE_MIN_DROP = 2.5
+	local DODGE_REGRAB_WAIT = 1.04
+	local RELAY_SAFE = Vector3.new(542.93, 71.5, -405.58)
+
+	local firstPick = state.HeldSeen or os.clock()
+	local dropX = DODGE_DROP_POINT.X
+	local lane = DODGE_LANE_Z
+	local cruiseY = DODGE_Y
+	local dropPos = DODGE_DROP_POINT
+	local startX = r.Position.X
+	local totalDist = math.abs(startX - dropX)
+	local dir = startX > dropX and -1 or 1
+	local travelled = 0
+	local pulls = 0
+	local firstFrame = true
+	local chainOk = true
+
+	status("Carrying egg")
+	while travelled < totalDist and not state.Cancel do
+		local dt = firstFrame and 0 or math.min(RunService.Heartbeat:Wait(), 0.1)
+		if not held() then
+			chainOk = false
+			break
+		end
+		local speed = travelled < DODGE_BURST_STUDS and DODGE_BURST_SPEED or DODGE_CRUISE_SPEED
+		local pulledBefore = state.PulledAt
+		travelled = math.min(travelled + speed * dt, totalDist)
+		local slowLen = DODGE_DESCENT_STUDS
+		local yNow = cruiseY
+		if slowLen > 0 and totalDist - travelled < slowLen then
+			yNow = cruiseY + (dropPos.Y - cruiseY) * (1 - (totalDist - travelled) / slowLen)
+		end
+		local frac = (slowLen > 0 and totalDist - travelled < slowLen) and (1 - (totalDist - travelled) / slowLen) or 0
+		place(Vector3.new(startX + dir * travelled, yNow, lane + (dropPos.Z - lane) * frac))
+		if firstFrame then
+			firstFrame = false
+		end
+		if state.PulledAt > pulledBefore then
+			pulls += 1
+			if pulls > 3 then
+				chainOk = false
 				break
-			end
-			local current = root()
-			if current then
-				x = math.min(x, current.Position.X)
-			end
-		else
-			local nextX = x - hopStep
-			status(string.format("Instant TP: hopping home, X %d", math.floor(nextX)))
-			local pulledBefore = state.PulledAt
-			local held = 0
-			while held < CFG.HopGap do
-				place(Vector3.new(nextX, hopY, hopZ))
-				held += RunService.Heartbeat:Wait()
-			end
-
-			local check = root()
-			local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position.X - nextX > 10 or check.AssemblyLinearVelocity.Magnitude > 150))
-			if pulled and state.Carrying and not state.Cancel then
-				retries += 1
-				CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
-				if retries > CFG.HopRetries then
-					if shrinks >= 2 then
-						hopFailed = true
-						break
-					end
-					shrinks += 1
-					retries = 0
-					hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.5)
-					CFG.HopGap = CFG.HopGapMax
-					status(string.format("Instant TP: pulled back too often, shorter hops (%d/2)", shrinks))
-				end
-				status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
-				local settle = 0
-				while settle < 0.12 and not state.Cancel do
-					place(Vector3.new(x, hopY, hopZ))
-					settle += RunService.Heartbeat:Wait()
-				end
-			else
-				x = nextX
-				CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
 			end
 		end
 	end
 
-	if (saeApi.EggFarAt or 0) >= started then
-		fpsOff()
+	if not chainOk or state.Cancel or not held() then
 		return false
 	end
 
-	if not hopFailed then
-		status("Instant TP: landing next to the line")
-		landing = Vector3.new(landing.X, groundY(landing, landing.Y), landing.Z)
+	local holdEnd = os.clock() + DODGE_DROP_WAIT
+	if firstPick then
+		holdEnd = math.max(holdEnd, firstPick + DODGE_MIN_DROP)
 	end
-	local function onSpot()
-		local current = root()
-		return current ~= nil and current.Position.X <= landing.X + 12 and math.abs(current.Position.Z - landing.Z) <= 12 and math.abs(current.Position.Y - landing.Y) <= 10 and os.clock() - state.PulledAt > 0.3
+	while os.clock() < holdEnd and not state.Cancel and held() do
+		place(dropPos)
+		RunService.Heartbeat:Wait()
 	end
-	local function land()
-		local current = root()
-		if current and current.Position.X <= landing.X + 1 and math.abs(current.Position.Z - landing.Z) <= 12 and math.abs(current.Position.Y - landing.Y) <= 10 then
-			pcall(function()
-				current.AssemblyLinearVelocity = Vector3.zero
-			end)
-			return
-		end
-		place(landing)
-	end
-	if not hopFailed then
-		land()
-		for attempt = 1, 5 do
-			local settle = 0
-			while settle < CFG.LandSettle and not state.Cancel do
-				settle += RunService.Heartbeat:Wait()
-			end
-			if state.Carrying and not onSpot() then
-				status("Instant TP: landing retry " .. attempt)
-				land()
-			else
-				break
-			end
-		end
-	else
-		status("Instant TP: hops refused, carrying the rest on foot")
-	end
-	dropClone()
 
-	if state.Carrying and not state.Cancel and not hopFailed then
-		saeApi.HoldForServer(CFG.DropDelay, function()
-			local current = root()
-			if current and (current.Position - landing).Magnitude > 1.5 then
-				place(landing)
-			end
-		end, function()
-			return state.Cancel or not state.Carrying
-		end)
-		if state.Carrying and not state.Cancel and not onSpot() then
-			land()
-			local settle = 0
-			while settle < CFG.LandSettle and not state.Cancel do
-				settle += RunService.Heartbeat:Wait()
-			end
-		end
-		if not state.Carrying or state.Cancel then
-		elseif not onSpot() then
-			status("Instant TP: not on the drop spot, going home with the egg")
-		else
-			status("Instant TP: dropping the egg")
-			pcall(function()
-				local list = semiFrozen and LinkhiveLib.SemiLog
-				local at = root()
-				if list and at then
-					list[#list + 1] = string.format("%.1f Instant TP: the clown drops the egg at x=%.0f z=%.0f (line %+.0f)", os.clock() % 1000, at.Position.X, at.Position.Z, at.Position.X - lineX)
-				end
-			end)
-			for dropTry = 1, 3 do
-				dropEgg()
-				local waited = 0
-				while state.Carrying and waited < 0.8 + saeApi.PingLag() and not state.Cancel do
-					waited += RunService.Heartbeat:Wait()
-				end
-				if not state.Carrying or state.Cancel then
-					break
-				end
-				status("Instant TP: the drop was not confirmed, trying again")
-				if not onSpot() then
-					land()
-				end
-			end
-			local current = root()
-			if current then
-				pcall(function()
-					current.AssemblyLinearVelocity = Vector3.zero
-					current.AssemblyAngularVelocity = Vector3.zero
-				end)
-			end
-			releaseCamera()
-			if semiFrozen and saeApi.SemiAtDrop == true then
-				saeApi.SemiFrozen = false
-				saeApi.SemiLaneZ = nil
-				pcall(LinkhiveLib.ReleaseCamera)
-			end
-			dropClone()
-			local dropped = not state.Carrying and not state.Cancel and droppedEgg(uid) or nil
-			if dropped then
-				local miss = dropped.X - landing.X
-				saeApi.DropExtra = miss > 25 and math.min((saeApi.DropExtra or 0) + 0.12, 0.8) or math.max((saeApi.DropExtra or 0) - 0.02, 0)
-			end
-			if eggTooFar(uid, dropped) then
-				fpsOff()
-				status("Instant TP: the egg dropped too far from the safe zone, starting over")
-				return false
-			end
-			status("Instant TP: taking the egg back")
-			local tookBack = grab(uid, 3) or regrab(uid)
-			for round = 1, 4 do
-				if tookBack or state.Cancel or (saeApi.EggFarAt or 0) >= started then
-					break
-				end
-				status("Instant TP: the egg is not in the hands yet, trying again")
-				tookBack = regrab(uid) or grab(uid, 2 + round * 0.5)
-			end
-			if not tookBack then
-				fpsOff()
-				status("Could not take the egg back")
-				return false
-			end
-			dropClone()
-		end
-	end
-	releaseCamera()
-
-	local ok = false
-	local function goHome()
-		if semiEnd then
-			for round = 1, 2 do
-				if tpHome(lineX, laneZ, started) then
-					return true
-				end
-				if not state.Carrying or state.Cancel then
-					return state.Delivered >= started
-				end
-				status(string.format("Instant TP: teleport home again (%d/2)", round))
-			end
-		end
-		return runHome(lineX, laneZ)
-	end
-	if state.Carrying then
-		ok = goHome()
-	end
-	local again = 0
-	while not ok and state.Delivered < started and not state.Cancel and again < 2 do
-		again += 1
-		status(string.format("Instant TP: not delivered yet, going home again (%d/2)", again))
-		if not state.Carrying and not regrab(uid) then
+	for attempt = 1, 4 do
+		if not held() or state.Cancel then
 			break
 		end
-		local r = root()
-		if r and r.Position.X > lineX + 8 then
-			place(Vector3.new(lineX + 8, math.max(r.Position.Y, lineY + 3.35), r.Position.Z))
+		local rr = root()
+		if rr and (rr.Position - dropPos).Magnitude > 1 then
+			place(dropPos)
+		end
+		dropEgg()
+		local dropUntil = os.clock() + 0.3
+		while held() and os.clock() < dropUntil and not state.Cancel do
+			place(dropPos)
 			RunService.Heartbeat:Wait()
 		end
-		ok = goHome()
 	end
-	fpsOff()
-	return ok or state.Delivered >= started
+
+	if held() then
+		return false
+	end
+
+	local droppedAt = os.clock()
+	status("Resetting treadmill")
+	treadmillReset()
+
+	place(dropPos)
+	local regrabEnd = droppedAt + DODGE_REGRAB_WAIT
+	while os.clock() < regrabEnd and not state.Cancel do
+		place(dropPos)
+		RunService.Heartbeat:Wait()
+	end
+
+	status("Taking egg back")
+	local waited = 0
+	while not held() and waited < 3 and not state.Cancel do
+		local rCur = root()
+		local dt = math.max(RunService.Heartbeat:Wait(), 1 / 240)
+		waited += dt
+		if rCur then
+			place(dropPos + Vector3.new(0, 3.2, 0))
+			local prompt = promptNear(dropPos, 14)
+			if prompt and typeof(fireproximityprompt) == "function" then
+				pcall(function() prompt.HoldDuration = 0 end)
+				pcall(fireproximityprompt, prompt)
+			end
+			task.spawn(takeEgg, uid)
+		end
+	end
+
+	if not held() then
+		return false
+	end
+
+	status("Delivering egg")
+	local bank = stealHome() or RELAY_SAFE
+	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.PlatformStand = false
+	end
+	local runEnd = os.clock() + 25
+	local lastRun = os.clock()
+	while not state.Cancel and state.Delivered < started and os.clock() < runEnd and held() do
+		local rr = root()
+		if not rr then
+			break
+		end
+		local nowRun = os.clock()
+		local dtRun = math.min(nowRun - lastRun, 0.1)
+		lastRun = nowRun
+		local toBank = Vector3.new(bank.X - rr.Position.X, 0, bank.Z - rr.Position.Z)
+		if toBank.Magnitude < 2 then
+			break
+		end
+		local stepLen = math.min(DODGE_CRUISE_SPEED * dtRun, toBank.Magnitude)
+		local dir2 = toBank.Unit
+		place(Vector3.new(rr.Position.X + dir2.X * stepLen, bank.Y, rr.Position.Z + dir2.Z * stepLen))
+		RunService.Heartbeat:Wait()
+	end
+
+	local depositBy = os.clock() + 8
+	while not state.Cancel and state.Delivered < started and os.clock() < depositBy do
+		RunService.Heartbeat:Wait()
+	end
+	return state.Delivered >= started
+end)
+
+local instantTP = CTN_NO_VIRTUALIZE(function(uid)
+	return relayFlow(uid)
 end)
 
 local decoy = { Clone = nil, Connection = nil, Camera = nil, FixedCFrame = CFrame.new(Vector3.new(528.5, 70.6, -364.6)) * CFrame.Angles(0, math.rad(90), 0), OriginalSubject = nil }
@@ -11566,16 +10510,10 @@ end)
 							task.wait(0.05)
 						end
 					end)
-					local ok, result = pcall(instantTP, uid)
+					local ok, result = pcall(relayFlow, uid)
 					running = false
-					pcall(dropClone)
-					if state.ReleaseCamera then
-						pcall(state.ReleaseCamera)
-						state.ReleaseCamera = nil
-					end
 					pcall(fpsOff)
 					if not ok then
-						status("Instant TP error: " .. tostring(result))
 						return false
 					end
 					return result == true
@@ -11900,13 +10838,14 @@ end)
 				if type(uid) ~= "string" then
 					uid = InstantEngine.lastUid()
 				end
-				if (not saeApi.AntiGuard.Enabled or saeApi.SafeCarry.GoMethod == "Semi TP") and type(uid) == "string" then
+				if type(uid) == "string" then
 					return InstantEngine.deliver(uid, function()
 						return shouldCancelSteal(instantPlayer)
 					end)
 				end
 				return saeApi.SafeCarry.LineDropHome(instantPlayer)
 			end)
+			saeApi.SafeCarry.RelayHome = saeApi.SafeCarry.InstantHome
 
 			saeApi.SafeCarry.InstantTPRun = CTN_NO_VIRTUALIZE(function(instantEgg, instantGen)
 				local instantUid = type(instantEgg) == "table" and instantEgg.Uid or nil
@@ -12031,11 +10970,9 @@ end)
 					end
 				end
 
-				if saeApi.SafeCarry.Teleport then
-					if saeApi.Steal.Carrying then
-						saeApi.ClearClones()
-					end
-					return saeApi.SafeCarry.InstantHome(deliverPlayer)
+				if saeApi.SafeCarry.Relay or saeApi.SafeCarry.Teleport then
+					saeApi.ClearClones()
+					return saeApi.SafeCarry.RelayHome(deliverPlayer)
 				end
 
 				if saeApi.SafeCarry.LineDrop then
@@ -23722,7 +22659,7 @@ do
 					S.MinRarity = 0
 					S.TargetRarities = {}
 					S.TargetCategories = {}
-					S.GoMethod = "Hop"
+					S.GoMethod = "Run"
 					S.CarryMethod = "Drop"
 					S.MaxCarry = 2500
 					S.Monster = "Nearest"
@@ -25833,8 +24770,7 @@ do
 							return false
 						end
 						task.wait((tonumber(cast.Wait) or 3) + 0.45)
-						if cast.Id then fireRemote("RE/Fishing/Cancel", cast.Id) end
-						local okq, seed = invoke("RF/GhostDogQuest/Cast")
+						local okq, seed = invoke("RF/GhostDogQuest/Cast", cast.Id)
 						if not (okq and type(seed) == "number") then
 							invoke("RF/GhostDogQuest/Abort")
 							say("Echo: the quest cast gave no chase")
@@ -26448,15 +25384,6 @@ do
 													sleepFor(0.4 + math.random() * 0.7, live)
 													local pr = m:FindFirstChildWhichIsA("ProximityPrompt", true) or (m.Parent and m.Parent:FindFirstChildWhichIsA("ProximityPrompt")) or nil
 													if pr then usePrompt(pr) else firePromptsNear(pos, 5) end
-													if typeof(firetouchinterest) == "function" and lp.Character then
-														local r = root()
-														local part = m:IsA("BasePart") and m or m:FindFirstChildWhichIsA("BasePart", true)
-														if r and part and (part.Position - r.Position).Magnitude <= 10 then
-															pcall(firetouchinterest, r, part, 0)
-															task.wait(0.1 + math.random() * 0.2)
-															pcall(firetouchinterest, r, part, 1)
-														end
-													end
 													sleepFor(1.2 + math.random() * 1.6, live)
 												end
 												did = true
@@ -26880,7 +25807,7 @@ do
 				sec:CreateDropdown({ Name = "Halloween Carry Method", Options = { "Drop", "Fast", "Walk" }, Default = S.CarryMethod,
 					Note = "How a stolen egg gets to the safe zone, where the game delivers it. Drop hops to the safe zone door, drops the egg, picks it up again and runs in (the game does not lose it that way). Fast flies smoothly at about 2.8x your walk speed (the game loses the egg above roughly 1000 studs/s or on any teleport hop). Walk runs at your normal speed",
 					Callback = function(v) if v == "Drop" or v == "Fast" or v == "Walk" then S.CarryMethod = v end end })
-				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Hop", "Fly", "Run" }, Default = S.GoMethod,
+				sec:CreateDropdown({ Name = "Halloween Go Method", Options = { "Run", "Hop", "Fly" }, Default = S.GoMethod,
 					Note = "How every Halloween feature moves you (steal, hit mobs, quest, star, pumpkins): Hop (inside the dimension: the Instant TP hops, fast and never stuck on walls; in the world it walks, since the server rewinds hops there), Fly (slow, above the ground) or Run (on the ground)",
 					Callback = function(v) if v == "Hop" or v == "Fly" or v == "Run" then S.GoMethod = v end end })
 				if saeApi.Method then
