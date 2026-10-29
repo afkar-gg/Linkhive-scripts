@@ -3569,6 +3569,11 @@ do
 				end
 			end)
 
+			saeApi.BeltRestCFrame = function(part)
+				local saved = beltSavedParts[part]
+				return saved and saved.CFrame or part.CFrame
+			end
+
 			saeApi.BeltHeld = function()
 				return n > 0
 			end
@@ -9531,7 +9536,6 @@ end)
 
 local takeEgg = CTN_NO_VIRTUALIZE(function(uid)
 	if type(uid) == "string" then
-		local didCall = false
 		if type(EggState) == "table" and type(EggState.CarryFieldEgg) == "function" then
 			local slotKey = nil
 			if type(AreaEggSlotIdentity) == "table" and type(AreaEggSlotIdentity.LooksLikeFirstAreaUid) == "function" and AreaEggSlotIdentity.LooksLikeFirstAreaUid(uid) then
@@ -9544,19 +9548,14 @@ local takeEgg = CTN_NO_VIRTUALIZE(function(uid)
 							slotKey = AreaEggSlotIdentity.SlotKey(rec.AreaId, rec.NestId)
 							break
 						end
-					end
 				end
 			end
-			local ok = pcall(EggState.CarryFieldEgg, uid, slotKey)
-			if ok then
-				didCall = true
 			end
+			pcall(EggState.CarryFieldEgg, uid, slotKey)
 		end
-		if not didCall then
-			local rf = remote("RF/EggWorld/AskFieldEggCarry")
-			if rf and typeof(rf) == "Instance" and rf:IsA("RemoteFunction") then
-				pcall(rf.InvokeServer, rf, { Uid = uid })
-			end
+		local rf = remote("RF/EggWorld/AskFieldEggCarry")
+		if rf and typeof(rf) == "Instance" and rf:IsA("RemoteFunction") then
+			pcall(rf.InvokeServer, rf, { Uid = uid })
 		end
 	end
 end)
@@ -10250,6 +10249,7 @@ local treadmillStand = CTN_NO_VIRTUALIZE(function()
 			return nil
 		end
 		pcall(function() bottom.CanCollide = true end)
+		local restCFrame = saeApi.BeltRestCFrame(bottom)
 		local character = localPlayer.Character
 		local hrp = character and character:FindFirstChild("HumanoidRootPart")
 		local hum = character and character:FindFirstChildOfClass("Humanoid")
@@ -10257,12 +10257,15 @@ local treadmillStand = CTN_NO_VIRTUALIZE(function()
 			return nil
 		end
 		local feet = hum.RigType == Enum.HumanoidRigType.R15 and (hrp.Size.Y * 0.5 + math.max(hum.HipHeight, 0.5)) or (hrp.Size.Y * 0.5 + 2)
-		return (bottom.CFrame * CFrame.new(0, bottom.Size.Y * 0.5 + feet + 0.05, 0)).Position
+		return (restCFrame * CFrame.new(0, bottom.Size.Y * 0.5 + feet + 0.05, 0)).Position
 	end)
 	return (ok and typeof(standAt) == "Vector3") and standAt or treadmillPoint()
 end)
 
 local treadmillReset = CTN_NO_VIRTUALIZE(function()
+	if type(saeApi) == "table" and type(saeApi.ResetBelt) == "function" then
+		saeApi.ResetBelt()
+	end
 	local wear = remote("RF/Treadmill/AskWearStill")
 	local doff = remote("RF/Treadmill/AskDoff")
 	local stand = treadmillStand()
