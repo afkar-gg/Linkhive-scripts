@@ -9579,7 +9579,7 @@ local CFG = {
 }
 local FPS = { 60, 30, 0.15 }
 
-local state = { Carrying = false, Uid = nil, Delivered = 0, Busy = false, Cancel = false, Mult = 1, PulledAt = 0, HeldSeen = 0, GuessedDrop = false, RelocPos = nil }
+local state = { Carrying = false, Uid = nil, Delivered = 0, Busy = false, Cancel = false, Mult = 1, PulledAt = 0, HeldSeen = 0, GuessedDrop = false, RelocPos = nil, WakeReq = 0 }
 
 if type(EggState) == "table" and type(EggState.CarryChanged) == "table" and type(EggState.CarryChanged.Connect) == "function" then
 	conns[#conns + 1] = EggState.CarryChanged:Connect(function(carryPayload)
@@ -9590,6 +9590,7 @@ if type(EggState) == "table" and type(EggState.CarryChanged) == "table" and type
 		state.GuessedDrop = false
 		if carrying then
 			state.HeldSeen = os.clock()
+			state.WakeReq = carryPayload.RunBackWakeDelayRequired
 		end
 		if carrying and type(carryPayload.Uid) == "string" then
 			state.Uid = carryPayload.Uid
@@ -9661,6 +9662,11 @@ end
 local function dropEgg()
 	if type(EggState) == "table" and type(EggState.DropFieldEgg) == "function" then
 		pcall(EggState.DropFieldEgg, "PlayerRequest")
+		pcall(EggState.DropFieldEgg, { Reason = "PlayerRequest" })
+	end
+	local rf = remote("RF/EggWorld/AskFieldEggDrop")
+	if rf and typeof(rf) == "Instance" and rf:IsA("RemoteFunction") then
+		pcall(rf.InvokeServer, rf, { Reason = "PlayerRequest" })
 	end
 end
 
@@ -9669,7 +9675,7 @@ local function promptNear(position, radius)
 	local best, bestDistance = nil, radius
 	for _, child in ipairs(workspace:GetChildren()) do
 		if child.Name == "SmartPromptPart" and child:IsA("BasePart") then
-			local prompt = child:FindFirstChild("CarryAreaEgg")
+			local prompt = child:FindFirstChild("CarryAreaEgg") or child:FindFirstChildWhichIsA("ProximityPrompt")
 			if prompt and prompt:IsA("ProximityPrompt") then
 				local distance = (child.Position - position).Magnitude
 				if distance < bestDistance then
@@ -9684,10 +9690,24 @@ end
 --!mv:vm skid
 local function heldByMe(uid)
 	local character = localPlayer.Character
-	if type(uid) ~= "string" or not character then
+	if not character then
+		return false
+	end
+	if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
+		local ok, cs = pcall(EggState.ReadCarryState)
+		if ok and type(cs) == "table" and cs.IsCarrying == true then
+			if type(uid) == "string" then
+				return cs.Uid == uid
+			end
+			return true
+		end
+	end
+	if type(uid) ~= "string" then
 		return false
 	end
 	local egg = workspace:FindFirstChild(uid)
+	local slots = workspace:FindFirstChild("AreaEggSlotsClient")
+	egg = egg or (slots and slots:FindFirstChild(uid))
 	if not egg then
 		return false
 	end
@@ -9707,11 +9727,18 @@ end
 task.spawn(function()
 	while alive do
 		task.wait(0.2)
+		local authoritativeCarrying = false
+		if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
+			local ok, cs = pcall(EggState.ReadCarryState)
+			if ok and type(cs) == "table" and cs.IsCarrying == true then
+				authoritativeCarrying = true
+			end
+		end
 		if not state.Carrying then
-			if state.GuessedDrop and heldByMe(state.Uid) then
+			if (state.GuessedDrop and heldByMe(state.Uid)) or authoritativeCarrying then
 				state.GuessedDrop, state.Carrying, state.HeldSeen = false, true, os.clock()
 			end
-		elseif heldByMe(state.Uid) then
+		elseif heldByMe(state.Uid) or authoritativeCarrying then
 			state.HeldSeen = os.clock()
 		elseif os.clock() - state.HeldSeen > 0.8 then
 			state.Carrying, state.GuessedDrop = false, true
@@ -10382,7 +10409,17 @@ local function relayFlow(uid)
 		return false
 	end
 	local function held()
-		return state.Carrying and state.Uid == uid
+		if not state.Carrying or state.Uid ~= uid then
+			if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
+				local ok, cs = pcall(EggState.ReadCarryState)
+				if ok and type(cs) == "table" and cs.IsCarrying == true and cs.Uid == uid then
+					state.Carrying = true
+					return true
+				end
+			end
+			return false
+		end
+		return true
 	end
 
 	local DODGE_LANE_Z = -382
@@ -10393,7 +10430,7 @@ local function relayFlow(uid)
 	local DODGE_CRUISE_SPEED = 2200
 	local DODGE_DESCENT_STUDS = 120
 	local DODGE_DROP_WAIT = 0.2
-	local DODGE_MIN_DROP = 2.5
+	local DODGE_MIN_DROP = 2.8
 	local DODGE_REGRAB_WAIT = 1.04
 	local RELAY_SAFE = Vector3.new(542.93, 71.5, -405.58)
 
@@ -10443,16 +10480,17 @@ local function relayFlow(uid)
 		return false
 	end
 
+	local minDrop = math.max(DODGE_MIN_DROP, tonumber(state.WakeReq) or 0)
 	local holdEnd = os.clock() + DODGE_DROP_WAIT
 	if firstPick then
-		holdEnd = math.max(holdEnd, firstPick + DODGE_MIN_DROP)
+		holdEnd = math.max(holdEnd, firstPick + minDrop)
 	end
 	while os.clock() < holdEnd and not state.Cancel and held() do
 		place(dropPos)
 		RunService.Heartbeat:Wait()
 	end
 
-	for attempt = 1, 4 do
+	for attempt = 1, 6 do
 		if not held() or state.Cancel then
 			break
 		end
@@ -10460,8 +10498,16 @@ local function relayFlow(uid)
 		if rr and (rr.Position - dropPos).Magnitude > 1 then
 			place(dropPos)
 		end
+		local settleUntil = os.clock() + (attempt == 1 and 0 or 0.15)
+		while os.clock() < settleUntil and not state.Cancel and held() do
+			place(dropPos)
+			RunService.Heartbeat:Wait()
+		end
+		if not held() then
+			break
+		end
 		dropEgg()
-		local dropUntil = os.clock() + 0.3
+		local dropUntil = os.clock() + 0.35
 		while held() and os.clock() < dropUntil and not state.Cancel do
 			place(dropPos)
 			RunService.Heartbeat:Wait()
@@ -10469,6 +10515,7 @@ local function relayFlow(uid)
 	end
 
 	if held() then
+		status("Drop failed, holding on field")
 		return false
 	end
 
@@ -10485,7 +10532,7 @@ local function relayFlow(uid)
 
 	status("Taking egg back")
 	local waited = 0
-	while not held() and waited < 3 and not state.Cancel do
+	while not held() and waited < 3.5 and not state.Cancel do
 		local rCur = root()
 		local dt = math.max(RunService.Heartbeat:Wait(), 1 / 240)
 		waited += dt
@@ -10531,7 +10578,15 @@ local function relayFlow(uid)
 	end
 
 	local depositBy = os.clock() + 8
+	local droppedHome = false
 	while not state.Cancel and state.Delivered < started and os.clock() < depositBy do
+		if not droppedHome and os.clock() > (started + 1) and held() then
+			local rr = root()
+			if rr and Vector3.new(bank.X - rr.Position.X, 0, bank.Z - rr.Position.Z).Magnitude < 10 then
+				droppedHome = true
+				dropEgg()
+			end
+		end
 		RunService.Heartbeat:Wait()
 	end
 	return state.Delivered >= started
@@ -11274,6 +11329,15 @@ end
 						end
 						delivered = instantTP(uid)
 						status(delivered and "Delivered" or "Delivery failed")
+						if not delivered and (state.Carrying or (type(EggState) == "table" and type(EggState.ReadCarryState) == "function" and EggState.ReadCarryState().IsCarrying)) then
+							for _ = 1, 5 do
+								dropEgg()
+								task.wait(0.2)
+								if not state.Carrying and not (type(EggState) == "table" and type(EggState.ReadCarryState) == "function" and EggState.ReadCarryState().IsCarrying) then
+									break
+								end
+							end
+						end
 						if toTreadmill and delivered and not state.Cancel then
 							goToTreadmill()
 						end
@@ -11910,6 +11974,18 @@ end
 					stopTeleport()
 					saeApi.Steal.Active = false
 					saeApi.Steal.LastFinishedAt = os.clock()
+					if not instantDelivered and (saeApi.Steal.Carrying or (type(EggState) == "table" and type(EggState.ReadCarryState) == "function" and EggState.ReadCarryState().IsCarrying)) then
+						for _ = 1, 5 do
+							if type(EggState) == "table" and type(EggState.DropFieldEgg) == "function" then
+								pcall(EggState.DropFieldEgg, "PlayerRequest")
+								pcall(EggState.DropFieldEgg, { Reason = "PlayerRequest" })
+							end
+							task.wait(0.2)
+							if not (type(EggState) == "table" and type(EggState.ReadCarryState) == "function" and EggState.ReadCarryState().IsCarrying) then
+								break
+							end
+						end
+					end
 					local methodName = isInstantSteal and "Instant Steal" or (isYslem and "Yslem" or "Instant TP")
 					if not instantOk then
 						str2 = methodName .. " error: " .. tostring(instantDelivered)
