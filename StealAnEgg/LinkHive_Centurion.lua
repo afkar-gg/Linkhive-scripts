@@ -10207,7 +10207,12 @@ local treadmillStand = CTN_NO_VIRTUALIZE(function()
 		end
 		local character = localPlayer.Character
 		local hrp = character and character:FindFirstChild("HumanoidRootPart")
-		return bottom.Position + Vector3.new(0, hrp and hrp.Size.Y or 3, 0)
+		local hum = character and character:FindFirstChildOfClass("Humanoid")
+		if not (hrp and hum) then
+			return nil
+		end
+		local feet = hum.RigType == Enum.HumanoidRigType.R15 and (hrp.Size.Y * 0.5 + math.max(hum.HipHeight, 0.5)) or (hrp.Size.Y * 0.5 + 2)
+		return (bottom.CFrame * CFrame.new(0, bottom.Size.Y * 0.5 + feet + 0.05, 0)).Position
 	end)
 	return (ok and typeof(standAt) == "Vector3") and standAt or treadmillPoint()
 end)
@@ -10363,6 +10368,11 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 	local droppedAt = os.clock()
 	status("Resetting treadmill")
 	treadmillReset()
+
+	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum then
+		hum.PlatformStand = false
+	end
 
 	place(dropPos)
 	local regrabEnd = droppedAt + DODGE_REGRAB_WAIT
