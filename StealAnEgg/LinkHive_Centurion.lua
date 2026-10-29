@@ -4563,9 +4563,11 @@ do
 			title.Text = "Stealing " .. tostring(petName or "Egg") .. "..."
 			title.TextXAlignment = Enum.TextXAlignment.Center
 			title.Parent = card
+			title.Name = "TitleLabel"
 			stealCoverTitleLabel = title
 
 			local sub = Instance.new("TextLabel")
+			sub.Name = "SubLabel"
 			sub.LayoutOrder = 2
 			sub.Size = UDim2.new(1, 0, 0, 32)
 			sub.BackgroundTransparency = 1
@@ -4578,6 +4580,7 @@ do
 			sub.Parent = card
 
 			local statusLabel = Instance.new("TextLabel")
+			statusLabel.Name = "StatusLabel"
 			statusLabel.LayoutOrder = 3
 			statusLabel.Size = UDim2.new(1, 0, 0, 22)
 			statusLabel.BackgroundTransparency = 1
@@ -9511,22 +9514,28 @@ pcall(function()
 end)
 
 local takeEgg = CTN_NO_VIRTUALIZE(function(uid)
-	if type(uid) == "string" and type(EggState) == "table" and type(EggState.CarryFieldEgg) == "function" then
-		local slotKey = nil
-		if type(AreaEggSlotIdentity) == "table" and type(AreaEggSlotIdentity.LooksLikeFirstAreaUid) == "function" and AreaEggSlotIdentity.LooksLikeFirstAreaUid(uid) then
-			local snap = type(EggState.ReadFieldEggs) == "function" and EggState.ReadFieldEggs()
-			local recs = snap and snap.Records
-			if type(recs) == "table" then
-				for i = 1, #recs do
-					local rec = recs[i]
-					if rec and rec.Uid == uid then
-						slotKey = AreaEggSlotIdentity.SlotKey(rec.AreaId, rec.NestId)
-						break
+	if type(uid) == "string" then
+		if type(EggState) == "table" and type(EggState.CarryFieldEgg) == "function" then
+			local slotKey = nil
+			if type(AreaEggSlotIdentity) == "table" and type(AreaEggSlotIdentity.LooksLikeFirstAreaUid) == "function" and AreaEggSlotIdentity.LooksLikeFirstAreaUid(uid) then
+				local snap = type(EggState.ReadFieldEggs) == "function" and EggState.ReadFieldEggs()
+				local recs = snap and snap.Records
+				if type(recs) == "table" then
+					for i = 1, #recs do
+						local rec = recs[i]
+						if rec and rec.Uid == uid then
+							slotKey = AreaEggSlotIdentity.SlotKey(rec.AreaId, rec.NestId)
+							break
+						end
 					end
 				end
 			end
+			pcall(EggState.CarryFieldEgg, uid, slotKey)
 		end
-		pcall(EggState.CarryFieldEgg, uid, slotKey)
+		local rf = remote("RF/EggWorld/AskFieldEggCarry")
+		if rf and typeof(rf) == "Instance" and rf:IsA("RemoteFunction") then
+			pcall(rf.InvokeServer, rf, { Uid = uid })
+		end
 	end
 end)
 
@@ -9643,6 +9652,9 @@ end)
 
 local status = CTN_NO_VIRTUALIZE(function(text)
 	str2 = text
+	if typeof(setStealCoverStatus) == "function" then
+		pcall(setStealCoverStatus, text)
+	end
 end)
 
 local frozenCamera = CTN_NO_VIRTUALIZE(function()
