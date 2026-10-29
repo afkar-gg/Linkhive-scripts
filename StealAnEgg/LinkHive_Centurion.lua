@@ -10383,13 +10383,15 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 
 	status("Taking egg back")
 	local waited = 0
-	while not held() and waited < 3.5 and not state.Cancel do
+	local eggCache = { At = 0, Pos = dropPos }
+	while not held() and waited < 5.0 and not state.Cancel do
 		local rCur = root()
 		local dt = math.max(RunService.Heartbeat:Wait(), 1 / 240)
 		waited += dt
 		if rCur then
-			place(dropPos + Vector3.new(0, 3.2, 0))
-			local prompt = promptNear(dropPos, 14)
+			local curEggPos = eggNow(uid, eggCache) or dropPos
+			place(curEggPos + Vector3.new(0, 3.0, 0))
+			local prompt = promptNear(curEggPos, 16) or promptNear(dropPos, 16)
 			if prompt and typeof(fireproximityprompt) == "function" then
 				pcall(function() prompt.HoldDuration = 0 end)
 				pcall(fireproximityprompt, prompt)
@@ -10428,15 +10430,18 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 		RunService.Heartbeat:Wait()
 	end
 
-	local depositBy = os.clock() + 8
-	local droppedHome = false
+	place(bank)
+	local depositBy = os.clock() + 6
 	while not state.Cancel and state.Delivered < started and os.clock() < depositBy do
-		if not droppedHome and os.clock() > (started + 1) and held() then
-			local rr = root()
-			if rr and Vector3.new(bank.X - rr.Position.X, 0, bank.Z - rr.Position.Z).Magnitude < 10 then
-				droppedHome = true
-				dropEgg()
+		if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
+			local ok, cs = pcall(EggState.ReadCarryState)
+			if ok and type(cs) == "table" and cs.IsCarrying == false and state.Carrying then
+				state.Delivered = os.clock()
+				break
 			end
+		end
+		if os.clock() > (depositBy - 2) and held() then
+			dropEgg()
 		end
 		RunService.Heartbeat:Wait()
 	end
