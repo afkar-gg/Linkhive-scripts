@@ -2478,7 +2478,8 @@ do
 					end)
 				end)
 			end
-			;(typeof(getgenv) == "function" and getgenv() or _G).LinkhiveToolKeeper = LinkhiveToolKeeper
+			local toolEnv = typeof(getgenv) == "function" and getgenv() or _G
+			toolEnv.LinkhiveToolKeeper = LinkhiveToolKeeper
 			task.defer(LinkhiveToolKeeper)
 			addCleanup(disconnectAll)
 		end
@@ -4579,7 +4580,16 @@ do
 		local function setStealCoverStatus(text)
 			if stealCoverStatusLabel and stealCoverGui then
 				pcall(function()
-					stealCoverStatusLabel.Text = tostring(text)
+					local t = tostring(text)
+					local lower = string.lower(t)
+					if lower:find("going") or lower:find("dodge") or lower:find("run") then
+						t = "Going to the egg..."
+					elseif lower:find("tak") or lower:find("grab") or lower:find("look") then
+						t = "Taking the egg..."
+					elseif lower:find("bring") or lower:find("deliver") or lower:find("drop") or lower:find("treadmill") then
+						t = "Bringing back..."
+					end
+					stealCoverStatusLabel.Text = t
 				end)
 			end
 		end
@@ -4710,6 +4720,7 @@ do
 		saeApi.SetStealCoverStatus = setStealCoverStatus
 		saeApi.ShowStealCover = showStealCover
 		saeApi.GetEggPetName = getEggPetName
+		pcall(function() (typeof(getgenv) == "function" and getgenv() or _G).saeApi = saeApi end)
 
 		saeApi.Method = {
 			Names = { "Normal", "Yslem", "Relay", "Delivery Stop", "Instant Steal" },
@@ -9588,7 +9599,7 @@ local CFG = {
 }
 local FPS = { 60, 30, 0.15 }
 
-local state = { Carrying = false, Uid = nil, Delivered = 0, Busy = false, Cancel = false, Mult = 1, PulledAt = 0, HeldSeen = 0, GuessedDrop = false, RelocPos = nil, WakeReq = 0 }
+local state = { Carrying = false, Uid = nil, Delivered = 0, Busy = false, Cancel = false, Mult = 1, PulledAt = 0, HeldSeen = 0, GuessedDrop = false, RelocPos = nil, WakeReq = 0, CarryAt = nil, Ragdoll = false }
 
 if type(EggState) == "table" and type(EggState.CarryChanged) == "table" and type(EggState.CarryChanged.Connect) == "function" then
 	conns[#conns + 1] = EggState.CarryChanged:Connect(function(carryPayload)
@@ -9599,7 +9610,12 @@ if type(EggState) == "table" and type(EggState.CarryChanged) == "table" and type
 		state.GuessedDrop = false
 		if carrying then
 			state.HeldSeen = os.clock()
+			if not state.Carrying then
+				state.CarryAt = os.clock()
+			end
 			state.WakeReq = carryPayload.RunBackWakeDelayRequired
+		else
+			state.CarryAt = nil
 		end
 		if carrying and type(carryPayload.Uid) == "string" then
 			state.Uid = carryPayload.Uid
@@ -9649,6 +9665,7 @@ end)
 --!mv:omit
 local function takeEgg(uid)
 	if type(uid) == "string" then
+		local didCall = false
 		if type(EggState) == "table" and type(EggState.CarryFieldEgg) == "function" then
 			local slotKey = nil
 			if type(AreaEggSlotIdentity) == "table" and type(AreaEggSlotIdentity.LooksLikeFirstAreaUid) == "function" and AreaEggSlotIdentity.LooksLikeFirstAreaUid(uid) then
@@ -9657,18 +9674,23 @@ local function takeEgg(uid)
 				if type(recs) == "table" then
 					for i = 1, #recs do
 						local rec = recs[i]
-						if rec and rec.Uid == uid then
+						if rec and rec.Uid == uid and rec.State == "Slot" then
 							slotKey = AreaEggSlotIdentity.SlotKey(rec.AreaId, rec.NestId)
 							break
 						end
 					end
 				end
 			end
-			pcall(EggState.CarryFieldEgg, uid, slotKey)
+			local ok = pcall(EggState.CarryFieldEgg, uid, slotKey)
+			if ok then
+				didCall = true
+			end
 		end
-		local rf = remote("RF/EggWorld/AskFieldEggCarry")
-		if rf and typeof(rf) == "Instance" and rf:IsA("RemoteFunction") then
-			pcall(rf.InvokeServer, rf, { Uid = uid })
+		if not didCall then
+			local rf = remote("RF/EggWorld/AskFieldEggCarry")
+			if rf and typeof(rf) == "Instance" and rf:IsA("RemoteFunction") then
+				pcall(rf.InvokeServer, rf, { Uid = uid })
+			end
 		end
 	end
 end
@@ -9677,7 +9699,6 @@ end
 local function dropEgg()
 	if type(EggState) == "table" and type(EggState.DropFieldEgg) == "function" then
 		pcall(EggState.DropFieldEgg, "PlayerRequest")
-		pcall(EggState.DropFieldEgg, { Reason = "PlayerRequest" })
 	end
 	local rf = remote("RF/EggWorld/AskFieldEggDrop")
 	if rf and typeof(rf) == "Instance" and rf:IsA("RemoteFunction") then
@@ -9781,6 +9802,17 @@ end
 
 --!mv:omit
 local function eggPosition(uid)
+	if type(EggState) == "table" and type(EggState.ReadFieldEggs) == "function" then
+		local ok, snap = pcall(EggState.ReadFieldEggs)
+		local recs = ok and type(snap) == "table" and snap.Records
+		if type(recs) == "table" then
+			for _, record in pairs(recs) do
+				if type(record) == "table" and record.Uid == uid and typeof(record.BottomCFrame) == "CFrame" then
+					return record.BottomCFrame.Position
+				end
+			end
+		end
+	end
 	for _, record in ipairs(snapshot()) do
 		if record.Uid == uid then
 			return record.BottomCFrame.Position
@@ -10380,6 +10412,7 @@ local function treadmillStand()
 		if not (bottom and bottom:IsA("BasePart")) then
 			return nil
 		end
+		pcall(function() bottom.CanCollide = true end)
 		local character = localPlayer.Character
 		local hrp = character and character:FindFirstChild("HumanoidRootPart")
 		local hum = character and character:FindFirstChildOfClass("Humanoid")
@@ -10400,24 +10433,59 @@ local function treadmillReset()
 	if not (wear and doff and stand) or state.Cancel then
 		return false
 	end
+	local approach = stand + Vector3.new(0, 0, 6)
+	local w0 = 0
+	while w0 < 0.18 and not state.Cancel do
+		place(approach)
+		w0 += RunService.Heartbeat:Wait()
+	end
 	local w = 0
 	while w < 0.15 and not state.Cancel do
 		place(stand)
 		w += RunService.Heartbeat:Wait()
 	end
-	pcall(wear.InvokeServer, wear)
-	local w2 = 0
-	while w2 < 0.2 and not state.Cancel do
+	local mounted = treadmillMounted() == true
+	local mountBy = os.clock() + 1.6
+	while not state.Cancel and not mounted and os.clock() < mountBy do
 		place(stand)
-		w2 += RunService.Heartbeat:Wait()
+		local ok, res = pcall(wear.InvokeServer, wear)
+		if ok and (res == true or tostring(res):find("Already")) then
+			mounted = true
+			break
+		end
+		local waitM = 0
+		while waitM < 0.08 and not state.Cancel do
+			place(stand)
+			waitM += RunService.Heartbeat:Wait()
+		end
+		if treadmillMounted() == true then
+			mounted = true
+			break
+		end
 	end
-	pcall(doff.InvokeServer, doff)
-	local w3 = 0
-	while w3 < 0.1 and not state.Cancel do
+	if mounted then
+		local holdM = 0
+		while holdM < 0.25 and not state.Cancel do
+			place(stand)
+			holdM += RunService.Heartbeat:Wait()
+		end
+	end
+	local released = false
+	local releaseBy = os.clock() + 0.8
+	while not state.Cancel and os.clock() < releaseBy do
 		place(stand)
-		w3 += RunService.Heartbeat:Wait()
+		pcall(doff.InvokeServer, doff)
+		local waitD = 0
+		while waitD < 0.08 and not state.Cancel do
+			place(stand)
+			waitD += RunService.Heartbeat:Wait()
+		end
+		if treadmillMounted() == false then
+			released = true
+			break
+		end
 	end
-	return true
+	return mounted and released
 end
 
 --!mv:omit
@@ -10428,17 +10496,18 @@ local function relayFlow(uid)
 		return false
 	end
 	local function held()
-		if not state.Carrying or state.Uid ~= uid then
-			if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
-				local ok, cs = pcall(EggState.ReadCarryState)
-				if ok and type(cs) == "table" and cs.IsCarrying == true and cs.Uid == uid then
+		if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
+			local ok, cs = pcall(EggState.ReadCarryState)
+			if ok and type(cs) == "table" then
+				if cs.IsCarrying == true and cs.Uid == uid then
 					state.Carrying = true
+					state.Uid = uid
 					return true
 				end
+				return false
 			end
-			return false
 		end
-		return true
+		return state.Carrying and state.Uid == uid
 	end
 
 	local DODGE_LANE_Z = -382
@@ -10452,8 +10521,9 @@ local function relayFlow(uid)
 	local DODGE_MIN_DROP = 2.8
 	local DODGE_REGRAB_WAIT = 1.04
 	local RELAY_SAFE = Vector3.new(542.93, 71.5, -405.58)
+	local DODGE_BASE = Vector3.new(540.4, 70.8, -383.3)
 
-	local firstPick = state.HeldSeen or os.clock()
+	local firstPick = state.CarryAt or state.HeldSeen or os.clock()
 	local dropX = DODGE_DROP_POINT.X
 	local lane = DODGE_LANE_Z
 	local cruiseY = DODGE_Y
@@ -10499,25 +10569,42 @@ local function relayFlow(uid)
 		return false
 	end
 
-	local minDrop = math.max(DODGE_MIN_DROP, tonumber(state.WakeReq) or 0)
-	local holdEnd = os.clock() + DODGE_DROP_WAIT
-	if firstPick then
-		holdEnd = math.max(holdEnd, firstPick + minDrop)
+	local function ragdollWait()
+		if not state.Ragdoll then
+			return
+		end
+		local stop = os.clock() + 6
+		while state.Ragdoll and os.clock() < stop and not state.Cancel do
+			local rCur = root()
+			if rCur then
+				pcall(function()
+					rCur.AssemblyLinearVelocity = Vector3.zero
+					rCur.AssemblyAngularVelocity = Vector3.zero
+				end)
+			end
+			RunService.Heartbeat:Wait()
+		end
+		state.Ragdoll = false
 	end
+
+	local minDrop = math.max(DODGE_MIN_DROP, (tonumber(state.WakeReq) or 0) + 0.35)
+	local holdEnd = math.max(os.clock() + 0.35, firstPick + minDrop)
 	while os.clock() < holdEnd and not state.Cancel and held() do
+		ragdollWait()
 		place(dropPos)
 		RunService.Heartbeat:Wait()
 	end
 
-	for attempt = 1, 6 do
+	for attempt = 1, 8 do
 		if not held() or state.Cancel then
 			break
 		end
+		ragdollWait()
 		local rr = root()
 		if rr and (rr.Position - dropPos).Magnitude > 1 then
 			place(dropPos)
 		end
-		local settleUntil = os.clock() + (attempt == 1 and 0 or 0.15)
+		local settleUntil = os.clock() + (attempt == 1 and 0.05 or 0.2)
 		while os.clock() < settleUntil and not state.Cancel and held() do
 			place(dropPos)
 			RunService.Heartbeat:Wait()
@@ -10530,6 +10617,22 @@ local function relayFlow(uid)
 		while held() and os.clock() < dropUntil and not state.Cancel do
 			place(dropPos)
 			RunService.Heartbeat:Wait()
+		end
+	end
+
+	if held() then
+		for retry = 1, 6 do
+			if not held() or state.Cancel then
+				break
+			end
+			ragdollWait()
+			place(dropPos + Vector3.new(0, 1.5, 0))
+			dropEgg()
+			local dropUntil = os.clock() + 0.4
+			while held() and os.clock() < dropUntil and not state.Cancel do
+				place(dropPos + Vector3.new(0, 1.5, 0))
+				RunService.Heartbeat:Wait()
+			end
 		end
 	end
 
@@ -10547,29 +10650,63 @@ local function relayFlow(uid)
 		hum.PlatformStand = false
 	end
 
-	place(dropPos)
+	local lineX = lineInfo()
+	local rAfter = root()
+	if rAfter and lineX and rAfter.Position.X < lineX + 2 then
+		local crossPt = Vector3.new(lineX + 6, 70.8, -383.3)
+		place(crossPt)
+		local wCross = 0
+		while wCross < 0.08 and not state.Cancel do
+			place(crossPt)
+			wCross += RunService.Heartbeat:Wait()
+		end
+		place(DODGE_BASE)
+		local wBase = 0
+		while wBase < 0.15 and not state.Cancel do
+			place(DODGE_BASE)
+			wBase += RunService.Heartbeat:Wait()
+		end
+	end
+
+	local eggCache = { At = 0, Pos = dropPos }
+	local curEggPos = eggNow(uid, eggCache) or dropPos
+	local regrabLand = landFor(curEggPos) or dropPos
+	place(regrabLand)
 	local regrabEnd = droppedAt + DODGE_REGRAB_WAIT
 	while os.clock() < regrabEnd and not state.Cancel do
-		place(dropPos)
+		place(regrabLand)
 		RunService.Heartbeat:Wait()
 	end
 
 	status("Taking egg back")
-	local waited = 0
-	local eggCache = { At = 0, Pos = dropPos }
-	while not held() and waited < 5.0 and not state.Cancel do
+	local waited, since = 0, 1
+	while not held() and waited < 8.0 and not state.Cancel do
+		ragdollWait()
 		local rCur = root()
 		local dt = math.max(RunService.Heartbeat:Wait(), 1 / 240)
 		waited += dt
+		since += dt
 		if rCur then
-			local curEggPos = eggNow(uid, eggCache) or dropPos
-			place(curEggPos + Vector3.new(0, 3.0, 0))
-			local prompt = promptNear(curEggPos, 16) or promptNear(dropPos, 16)
-			if prompt and typeof(fireproximityprompt) == "function" then
-				pcall(function() prompt.HoldDuration = 0 end)
-				pcall(fireproximityprompt, prompt)
+			curEggPos = eggNow(uid, eggCache) or curEggPos or dropPos
+			local grabPos = landFor(curEggPos) or curEggPos
+			place(grabPos)
+			pcall(function()
+				local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+				if humanoid then
+					humanoid.PlatformStand = false
+				end
+				rCur.AssemblyLinearVelocity = Vector3.zero
+				rCur.AssemblyAngularVelocity = Vector3.zero
+			end)
+			if since >= 0.15 then
+				since = 0
+				local prompt = promptNear(curEggPos, 16) or promptNear(dropPos, 16)
+				if prompt and typeof(fireproximityprompt) == "function" then
+					pcall(function() prompt.HoldDuration = 0 end)
+					pcall(fireproximityprompt, prompt)
+				end
+				task.spawn(takeEgg, uid)
 			end
-			task.spawn(takeEgg, uid)
 		end
 	end
 
@@ -10604,7 +10741,7 @@ local function relayFlow(uid)
 	end
 
 	place(bank)
-	local depositBy = os.clock() + 6
+	local depositBy = os.clock() + 5
 	while not state.Cancel and state.Delivered < started and os.clock() < depositBy do
 		if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
 			local ok, cs = pcall(EggState.ReadCarryState)
@@ -10613,10 +10750,29 @@ local function relayFlow(uid)
 				break
 			end
 		end
-		if os.clock() > (depositBy - 2) and held() then
-			dropEgg()
-		end
 		RunService.Heartbeat:Wait()
+	end
+	if state.Delivered < started and held() and not state.Cancel then
+		local lineX = lineInfo()
+		local rCur = root()
+		local laneZ = rCur and math.clamp(rCur.Position.Z, -425, -300) or -364
+		if lineX and rCur then
+			for _, step in ipairs({
+				Vector3.new(lineX + 12, bank.Y, laneZ),
+				Vector3.new(lineX - 12, bank.Y, laneZ),
+				Vector3.new(lineX + 12, bank.Y, laneZ),
+				bank,
+			}) do
+				place(step)
+				local waitStep = 0
+				while waitStep < 0.25 and not state.Cancel and state.Delivered < started do
+					waitStep += RunService.Heartbeat:Wait()
+				end
+				if state.Delivered >= started then
+					break
+				end
+			end
+		end
 	end
 	return state.Delivered >= started
 end
@@ -11296,6 +11452,13 @@ end
 						saeApi.ShowStealCover(petName or "Egg")
 						saeApi.SetStealCoverStatus("Going to the egg...")
 					end
+					if saeApi.Shield and type(saeApi.Swapped) == "function" then
+						pcall(saeApi.Shield, "steal", true)
+						local shieldWait = 0
+						while not saeApi.Swapped() and shieldWait < 2.0 and not state.Cancel do
+							shieldWait += RunService.Heartbeat:Wait()
+						end
+					end
 					local ok, err = pcall(MV_OMIT(function()
 						if useDecoy then
 							spawnDecoy()
@@ -11375,6 +11538,9 @@ end
 					running = false
 					if isYslem then
 						saeApi.HideStealCover()
+					end
+					if saeApi.Shield then
+						pcall(saeApi.Shield, "steal", false)
 					end
 					if useDecoy then
 						restoreAfterDecoy()
@@ -12004,10 +12170,9 @@ end
 					saeApi.Steal.Active = false
 					saeApi.Steal.LastFinishedAt = os.clock()
 					if not instantDelivered and (saeApi.Steal.Carrying or (type(EggState) == "table" and type(EggState.ReadCarryState) == "function" and EggState.ReadCarryState().IsCarrying)) then
-						for _ = 1, 5 do
+						for _ = 1, 8 do
 							if type(EggState) == "table" and type(EggState.DropFieldEgg) == "function" then
 								pcall(EggState.DropFieldEgg, "PlayerRequest")
-								pcall(EggState.DropFieldEgg, { Reason = "PlayerRequest" })
 							end
 							task.wait(0.2)
 							if not (type(EggState) == "table" and type(EggState.ReadCarryState) == "function" and EggState.ReadCarryState().IsCarrying) then
