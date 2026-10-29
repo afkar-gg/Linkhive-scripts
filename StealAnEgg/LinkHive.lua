@@ -5655,7 +5655,13 @@ do
 			if external and cancelUid == external.Token then
 				return external.Cancel() == true
 			end
-			return cancelUid ~= stealGeneration or not saeApi.Toggle(stealToggleRef, false)
+			if cancelUid ~= stealGeneration then
+				return true
+			end
+			if uid and forcedQueue[uid] then
+				return false
+			end
+			return not saeApi.Toggle(stealToggleRef, false)
 		end)
 
 		local computeNextReset
