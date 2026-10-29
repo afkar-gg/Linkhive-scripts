@@ -2006,6 +2006,9 @@ do
 			EggState = safeRequire(function()
 				return ReplicatedStorage.Client.EggState
 			end),
+			AreaEggSlotIdentity = safeRequire(function()
+				return ReplicatedStorage.Shared.Util.AreaEggSlotIdentity
+			end),
 			AreaEggs = safeRequire(function()
 				return ReplicatedStorage.Shared.Types.AreaEggs
 			end),
@@ -9408,6 +9411,7 @@ do
 			local InstantEngine = (function()
 				local conns, alive = {}, true
 				local EggState = tbl.EggState
+				local AreaEggSlotIdentity = tbl.AreaEggSlotIdentity
 				local remote = CTN_NO_VIRTUALIZE(function(name)
 					return networking:FindFirstChild(name)
 				end)
@@ -9473,7 +9477,16 @@ end)
 
 pcall(function()
 	conns[#conns + 1] = remote("RE/RigSync/Refresh").OnClientEvent:Connect(function(rigRefreshAction)
-		if type(rigRefreshAction) == "table" and rigRefreshAction.Action == "Relocate" then
+		if type(rigRefreshAction) == "string" then
+			local ok, decoded = pcall(function()
+				return HttpService:JSONDecode(rigRefreshAction)
+			end)
+			rigRefreshAction = ok and decoded or nil
+		end
+		if type(rigRefreshAction) ~= "table" then
+			return
+		end
+		if rigRefreshAction.Action == "Relocate" then
 			state.PulledAt = os.clock()
 			local a = rigRefreshAction.Arguments
 			if type(a) == "table" and tonumber(a[1]) and tonumber(a[2]) and tonumber(a[3]) then
@@ -9481,15 +9494,32 @@ pcall(function()
 			else
 				state.RelocPos = nil
 			end
-		elseif type(rigRefreshAction) == "string" and rigRefreshAction:find('"Action":"Relocate"', 1, true) then
-			state.PulledAt = os.clock()
+		elseif rigRefreshAction.Action == "BeginRagdoll" then
+			state.Ragdoll = true
+			state.RagdollAt = os.clock()
+		elseif rigRefreshAction.Action == "EndRagdoll" then
+			state.Ragdoll = false
 		end
 	end)
 end)
 
 local takeEgg = CTN_NO_VIRTUALIZE(function(uid)
 	if type(uid) == "string" and type(EggState) == "table" and type(EggState.CarryFieldEgg) == "function" then
-		pcall(EggState.CarryFieldEgg, uid)
+		local slotKey = nil
+		if type(AreaEggSlotIdentity) == "table" and type(AreaEggSlotIdentity.LooksLikeFirstAreaUid) == "function" and AreaEggSlotIdentity.LooksLikeFirstAreaUid(uid) then
+			local snap = type(EggState.ReadFieldEggs) == "function" and EggState.ReadFieldEggs()
+			local recs = snap and snap.Records
+			if type(recs) == "table" then
+				for i = 1, #recs do
+					local rec = recs[i]
+					if rec and rec.Uid == uid then
+						slotKey = AreaEggSlotIdentity.SlotKey(rec.AreaId, rec.NestId)
+						break
+					end
+				end
+			end
+		end
+		pcall(EggState.CarryFieldEgg, uid, slotKey)
 	end
 end)
 
@@ -10673,6 +10703,13 @@ local dodgeToEgg = CTN_NO_VIRTUALIZE(function(uid, egg, cancelFn)
 	local DODGE_R2_WAIT = 1.6
 	local DODGE_PICK_DELAY = 0.35
 
+	local lineX = lineInfo()
+	if r.Position.X < lineX + 2 then
+		local crossPt = Vector3.new(lineX + 6, 70.8, -383.3)
+		place(crossPt)
+		pinFor(crossPt, 0.08, nil, cancelFn)
+	end
+
 	place(DODGE_BASE)
 	pinFor(DODGE_BASE, 0.15, nil, cancelFn)
 	local ping = saeApi.PingLag()
@@ -10726,7 +10763,10 @@ local dodgeToEgg = CTN_NO_VIRTUALIZE(function(uid, egg, cancelFn)
 			since = 0
 			local prompt = promptNear(egg, 12)
 			if prompt and typeof(fireproximityprompt) == "function" then
-				pcall(function() prompt.HoldDuration = 0 end)
+				pcall(function()
+					prompt.Enabled = true
+					prompt.HoldDuration = 0
+				end)
 				pcall(fireproximityprompt, prompt)
 			end
 			pcall(takeEgg, uid)
@@ -11025,7 +11065,7 @@ end)
 						if (saeApi.SafeCarry.Teleport or isYslem) then
 							reached = dodgeToEgg(uid, egg, cancelFn)
 						end
-						if not reached then
+						if not reached and not isYslem then
 							reached = runToEgg(uid, egg)
 						end
 						if not reached then
