@@ -12138,7 +12138,7 @@ end)
 			end
 
 			scheduler.Add(CTN_NO_VIRTUALIZE(function()
-				if not saeApi.Toggle(stealToggleRef, false) then
+				if not saeApi.Toggle(stealToggleRef, false) and next(forcedQueue) == nil then
 					return false
 				end
 				local nightDeadline, fieldPhase, phaseNow = computeNextReset()
@@ -12304,15 +12304,7 @@ end)
 			end
 
 			local function isStealToggleOn()
-				if saeApi.Toggle(stealToggleRef, false) then
-					return true
-				end
-
-				if stealToggleRef and type(stealToggleRef.Set) == "function" then
-					pcall(stealToggleRef.Set, stealToggleRef, true)
-				end
-
-				return false
+				return saeApi.Toggle(stealToggleRef, false) == true
 			end
 
 			saeApi.CancelSteal = function(cancelledUid)
