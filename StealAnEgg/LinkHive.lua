@@ -10388,26 +10388,22 @@ local function treadmillReset()
 	if not (wear and doff and stand) or state.Cancel then
 		return false
 	end
-	place(stand)
 	local w = 0
 	while w < 0.15 and not state.Cancel do
+		place(stand)
 		w += RunService.Heartbeat:Wait()
 	end
-	local mountBy = os.clock() + 0.7
-	while not state.Cancel and os.clock() < mountBy do
-		pcall(wear.InvokeServer, wear)
-		local w2 = 0
-		while w2 < 0.08 and not state.Cancel do w2 += RunService.Heartbeat:Wait() end
-		if treadmillMounted() == true then break end
+	pcall(wear.InvokeServer, wear)
+	local w2 = 0
+	while w2 < 0.2 and not state.Cancel do
+		place(stand)
+		w2 += RunService.Heartbeat:Wait()
 	end
+	pcall(doff.InvokeServer, doff)
 	local w3 = 0
-	while w3 < 0.25 and not state.Cancel do w3 += RunService.Heartbeat:Wait() end
-	local releaseBy = os.clock() + 0.7
-	while not state.Cancel and os.clock() < releaseBy do
-		pcall(doff.InvokeServer, doff)
-		local w4 = 0
-		while w4 < 0.08 and not state.Cancel do w4 += RunService.Heartbeat:Wait() end
-		if treadmillMounted() == false then break end
+	while w3 < 0.1 and not state.Cancel do
+		place(stand)
+		w3 += RunService.Heartbeat:Wait()
 	end
 	return true
 end
