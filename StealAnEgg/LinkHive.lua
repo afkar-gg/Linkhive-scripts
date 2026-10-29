@@ -10942,6 +10942,9 @@ local function dodgeToEgg(uid, egg, cancelFn)
 			since = 0
 			local prompt = promptNear(egg, 12)
 			if prompt and typeof(fireproximityprompt) == "function" then
+				if prompt.Parent and prompt.Parent:IsA("BasePart") then
+					place(prompt.Parent.Position + Vector3.new(0, 2.8, 0))
+				end
 				pcall(function()
 					prompt.Enabled = true
 					prompt.HoldDuration = 0
