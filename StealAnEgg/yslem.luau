@@ -1523,8 +1523,23 @@ local function regrab(uid)
 		return false
 	end
 	if r and egg and gap > CFG.RegrabFar then
-		status("The egg fell far behind, teleporting onto it")
-		place(egg + Vector3.new(0, 3, 0))
+		status("The egg fell far behind, taking it back")
+		local startPos = r.Position
+		local targetPos = egg + Vector3.new(0, 3, 0)
+		local speed = math.max(walkSpeed() * (CFG.SpeedCap or 1.15) * (state.Mult or 1), 24)
+		local dist = (Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z)).Magnitude
+		local moved = 0
+		local lastT = os.clock()
+		while moved < dist and not state.Cancel do
+			local now = os.clock()
+			local dt = math.min(now - lastT, 0.1)
+			lastT = now
+			moved = math.min(moved + speed * dt, dist)
+			local frac = dist > 0 and (moved / dist) or 1
+			place(startPos:Lerp(targetPos, frac))
+			RunService.Heartbeat:Wait()
+		end
+		place(targetPos)
 	else
 		status("The egg fell close, taking it back")
 	end
@@ -2261,8 +2276,8 @@ local function relayFlow(uid, started, releaseCamera, semiFrozen)
 
 		local lineX = lineInfo()
 		local rAfter = root()
+		local crossPt = Vector3.new(lineX and (lineX + 14) or 566, 70.8, -383.3)
 		if rAfter and lineX and rAfter.Position.X < lineX + 2 then
-			local crossPt = Vector3.new(lineX + 14, 70.8, -383.3)
 			place(crossPt)
 			local wCross = 0
 			local crossTargetTime = math.max(0.35, 2.5 * netPing())
@@ -2273,17 +2288,39 @@ local function relayFlow(uid, started, releaseCamera, semiFrozen)
 		end
 
 		local back = clone.At or dropPos
-		place(back)
-		local regrabEnd = droppedAt + DODGE_REGRAB_WAIT
-		while os.clock() < regrabEnd and not state.Cancel do
-			place(back)
-			RunService.Heartbeat:Wait()
-		end
+		dropAt = eggNow(uid, { At = 0 }) or dropAt
+		local targetPos = landFor(dropAt or back) or (dropAt or back)
+		local rCur = root()
+		local startPos = rCur and rCur.Position or crossPt
+		local regrabSpeed = math.max(walkSpeed() * (CFG.SpeedCap or 1.15) * (state.Mult or 1), 24)
+		local moved = 0
+		local lastTime = os.clock()
 		progress(0.85, "Taking the egg back")
 		status("Dodge: taking the egg back")
-		dropAt = eggNow(uid, { At = 0 }) or dropAt
-		local regrabLand = landFor(dropAt or back) or (dropAt or back)
-		place(regrabLand)
+		while not state.Cancel do
+			local freshEgg = eggNow(uid, { At = 0 })
+			if freshEgg then
+				targetPos = landFor(freshEgg) or freshEgg
+			end
+			local dist = (Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z)).Magnitude
+			if moved >= dist then
+				break
+			end
+			local now = os.clock()
+			local dt = math.min(now - lastTime, 0.1)
+			lastTime = now
+			regrabSpeed = math.max(walkSpeed() * (CFG.SpeedCap or 1.15) * (state.Mult or 1), 24)
+			moved = math.min(moved + regrabSpeed * dt, dist)
+			local frac = dist > 0 and (moved / dist) or 1
+			place(startPos:Lerp(targetPos, frac))
+			RunService.Heartbeat:Wait()
+		end
+		place(targetPos)
+		local regrabEnd = droppedAt + DODGE_REGRAB_WAIT
+		while os.clock() < regrabEnd and not state.Cancel do
+			place(targetPos)
+			RunService.Heartbeat:Wait()
+		end
 
 		local waited, since = 0, 1
 		local got = held()
@@ -2354,7 +2391,8 @@ local function relayFlow(uid, started, releaseCamera, semiFrozen)
 				end
 				local aim = avoid(rr.Position, bank)
 				local flat = Vector3.new(aim.X - rr.Position.X, 0, aim.Z - rr.Position.Z)
-				local stepLen = math.min(DODGE_CRUISE_SPEED * dtRun, toBank.Magnitude)
+				local carrySpd = math.max(carrySpeed(toBank.Magnitude), walkSpeed() * (CFG.SpeedCap or 1.15) * (state.Mult or 1), 24)
+				local stepLen = math.min(carrySpd * dtRun, toBank.Magnitude)
 				local dir2 = flat.Magnitude > 0.01 and flat.Unit or toBank.Unit
 				place(Vector3.new(rr.Position.X + dir2.X * stepLen, bank.Y, rr.Position.Z + dir2.Z * stepLen))
 				RunService.Heartbeat:Wait()
