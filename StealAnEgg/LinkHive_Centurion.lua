@@ -4636,7 +4636,7 @@ do
 		pcall(function() (typeof(getgenv) == "function" and getgenv() or _G).saeApi = saeApi end)
 
 		saeApi.Method = {
-			Names = { "Normal", "Yslem", "Relay", "Delivery Stop", "Instant Steal" },
+			Names = { "Normal", "Blatant", "Delivery Stop", "Instant Steal" },
 			Current = CTN_NO_VIRTUALIZE(function()
 				local sc = saeApi.SafeCarry
 
@@ -4645,11 +4645,7 @@ do
 				end
 
 				if sc.Yslem then
-					return "Yslem"
-				end
-
-				if sc.Relay then
-					return "Relay"
+					return "Blatant"
 				end
 
 				if sc.LineDrop then
@@ -4662,24 +4658,24 @@ do
 				local ag = saeApi.AntiGuard
 
 				if not table.find(saeApi.Method.Names, name) then
-					name = "Yslem"
+					name = "Blatant"
 				end
 
 				saeApi.MethodApplying = true
 				sc.InstantSteal = name == "Instant Steal"
-				sc.Yslem = name == "Yslem"
-				sc.Relay = name == "Relay" or name == "Yslem"
+				sc.Yslem = name == "Blatant"
+				sc.Relay = name == "Blatant"
 				sc.StopMode = name == "Delivery Stop"
 				sc.LineDrop = name == "Delivery Stop"
 
-				if name == "Yslem" or name == "Relay" then
+				if name == "Blatant" then
 					saeApi.GoMethod.Apply("Teleport")
 				end
 				sc.Teleport = sc.GoMethod == "Teleport"
 				sc.HopStop = 48
 				sc.SnapPickup = false
 
-				if (name == "Relay" or name == "Yslem") and saeApi.GoMethod.Current() == "Fly" then
+				if name == "Blatant" and saeApi.GoMethod.Current() == "Fly" then
 					saeApi.GoMethod.Apply("Run")
 				end
 				sc.SpeedJitter = sc.LineDrop and 0 or 0.08
@@ -4868,9 +4864,9 @@ do
 
 		saeApi.SafeCarry.MethodHandle = autoStealSection:CreateDropdown({
 			Name = "Delivery Method",
-			Note = "Yslem (https://afkar.fyi/script/199294bahlil) / Relay / Normal (walk) / Delivery Stop / Instant Steal",
+			Note = "Blatant (https://afkar.fyi/script/199294bahlil) / Normal (walk) / Delivery Stop / Instant Steal",
 			Options = saeApi.Method.Names,
-			Default = "Yslem",
+			Default = "Blatant",
 			Callback = function(deliveryMethodName)
 				if saeApi.MethodReady and table.find(saeApi.Method.Names, deliveryMethodName) and saeApi.Method.Current() ~= deliveryMethodName then
 					saeApi.Method.Apply(deliveryMethodName)
@@ -11344,7 +11340,7 @@ end)
 				function E.deliver(uid, cancelFn)
 					state.Cancel = false
 					state.Uid = uid
-					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Yslem"
+					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Blatant"
 					if isYslem then
 						saeApi.SetStealCoverStatus("Bringing back...")
 					end
@@ -11493,7 +11489,7 @@ end)
 					end)
 
 					local delivered = false
-					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Yslem"
+					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Blatant"
 					if isYslem then
 						local petName = nil
 						pcall(function()
@@ -12226,7 +12222,7 @@ end)
 
 				if (saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal or saeApi.SafeCarry.Yslem) and saeApi.GoMethod.Active() ~= "Semi TP" then
 					local isInstantSteal = saeApi.SafeCarry.InstantSteal == true
-					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Yslem"
+					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Blatant"
 					if isYslem then
 						saeApi.ShowStealCover(saeApi.GetEggPetName(targetEgg))
 						saeApi.SetStealCoverStatus("Going to the egg...")
@@ -12255,7 +12251,7 @@ end)
 							end
 						end
 					end
-					local methodName = isInstantSteal and "Instant Steal" or (isYslem and "Yslem" or "Instant TP")
+					local methodName = isInstantSteal and "Instant Steal" or (isYslem and "Blatant" or "Instant TP")
 					if not instantOk then
 						str2 = methodName .. " error: " .. tostring(instantDelivered)
 					else
