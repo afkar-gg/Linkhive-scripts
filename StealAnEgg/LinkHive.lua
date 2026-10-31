@@ -4652,6 +4652,7 @@ do
 
 		saeApi.NoticeLib = LinkhiveLib
 
+		local TweenService = game:GetService("TweenService")
 		local stealCoverGui = nil
 		local stealCoverBg = nil
 		local stealCoverTitleLabel = nil
@@ -4703,20 +4704,25 @@ do
 		end
 
 		--!mv:omit
-		local function setStealCoverStatus(text)
-			if stealCoverStatusLabel and stealCoverGui then
+		local stealCoverStage = 1
+
+		--!mv:omit
+		local function setStealCoverStatus(stageOrText)
+			if stealCoverStatusLabel then
 				pcall(function()
-					local t = tostring(text or "")
-					local lower = string.lower(t)
-					local stage = 1
-					if lower:find("tak") or lower:find("grab") or lower:find("look") or lower:find("steal") then
-						stage = 2
-					elseif lower:find("bring") or lower:find("deliver") or lower:find("drop") or lower:find("treadmill") or lower:find("safe") then
-						stage = 3
+					local s = tostring(stageOrText or ""):lower()
+					if s == "safe" or s == "drop" or s == "3" or s:find("safe") or s:find("drop") then
+						stealCoverStage = 3
+					elseif s == "steal" or s == "prompt" or s == "grab" or s == "2" or s:find("steal") or s:find("prompt") then
+						stealCoverStage = math.max(stealCoverStage, 2)
+					elseif s == "teleport" or s == "going" or s == "1" then
+						if stealCoverStage < 2 then
+							stealCoverStage = 1
+						end
 					end
-					local s1 = stage == 1 and '<font color="#FFFFFF"><b>Teleporting to the egg...</b></font>' or '<font color="#777777">Teleporting to the egg...</font>'
-					local s2 = stage == 2 and '<font color="#FFFFFF"><b>Stealing the egg...</b></font>' or '<font color="#777777">Stealing the egg...</font>'
-					local s3 = stage == 3 and '<font color="#FFFFFF"><b>Bringing to the safe zone...</b></font>' or '<font color="#777777">Bringing to the safe zone...</font>'
+					local s1 = stealCoverStage == 1 and '<font color="#FFFFFF"><b>Teleporting to the egg...</b></font>' or '<font color="#777777">Teleporting to the egg...</font>'
+					local s2 = stealCoverStage == 2 and '<font color="#FFFFFF"><b>Stealing the egg...</b></font>' or '<font color="#777777">Stealing the egg...</font>'
+					local s3 = stealCoverStage == 3 and '<font color="#FFFFFF"><b>Bringing to the safe zone...</b></font>' or '<font color="#777777">Bringing to the safe zone...</font>'
 					stealCoverStatusLabel.Text = s1 .. ' <font color="#444444">|</font> ' .. s2 .. ' <font color="#444444">|</font> ' .. s3
 				end)
 			end
@@ -4739,13 +4745,14 @@ do
 		local function showStealCover(petName)
 			stealCoverGen += 1
 			local curGen = stealCoverGen
+			stealCoverStage = 1
 			local nameText = "Stealing " .. tostring(petName or "Egg") .. "..."
 
 			if stealCoverGui and stealCoverGui.Parent and stealCoverBg then
 				if stealCoverTitleLabel then
 					stealCoverTitleLabel.Text = nameText
 				end
-				setStealCoverStatus("going")
+				setStealCoverStatus("teleport")
 				pcall(function()
 					local tInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 					TweenService:Create(stealCoverBg, tInfo, { BackgroundTransparency = 0 }):Play()
@@ -4766,6 +4773,7 @@ do
 			screen.IgnoreGuiInset = true
 			screen.ResetOnSpawn = false
 			screen.DisplayOrder = 10
+			stealCoverGui = screen
 
 			local bg = Instance.new("Frame")
 			bg.Name = "Background"
@@ -4834,15 +4842,28 @@ do
 			statusLabel.TextColor3 = Color3.fromRGB(180, 180, 190)
 			statusLabel.TextTransparency = 1
 			statusLabel.RichText = true
+			statusLabel.Text = '<font color="#FFFFFF"><b>Teleporting to the egg...</b></font> <font color="#444444">|</font> <font color="#777777">Stealing the egg...</font> <font color="#444444">|</font> <font color="#777777">Bringing to the safe zone...</font>'
 			statusLabel.TextXAlignment = Enum.TextXAlignment.Center
 			statusLabel.Parent = bg
 			stealCoverStatusLabel = statusLabel
+			stealCoverStage = 1
+			setStealCoverStatus("teleport")
 
-			setStealCoverStatus("going")
-
-			local targetParent = guiParent()
+			local targetParent = nil
+			if typeof(gethui) == "function" then
+				pcall(function() targetParent = gethui() end)
+			end
 			if not targetParent then
+				pcall(function() targetParent = game:GetService("CoreGui") end)
+			end
+			if not targetParent and localPlayer then
 				targetParent = localPlayer:FindFirstChildOfClass("PlayerGui")
+			end
+			if not targetParent then
+				pcall(function()
+					local lp = game:GetService("Players").LocalPlayer
+					if lp then targetParent = lp:FindFirstChildOfClass("PlayerGui") end
+				end)
 			end
 			screen.Parent = targetParent
 			stealCoverGui = screen
@@ -6592,6 +6613,9 @@ do
 
 						if typeof(fireproximityprompt) == "function" then
 							pcall(fireproximityprompt, grabPrompt)
+							if typeof(saeApi) == "table" and type(saeApi.SetStealCoverStatus) == "function" then
+								pcall(saeApi.SetStealCoverStatus, "steal")
+							end
 						end
 					else
 						missStreak += 1
@@ -7164,6 +7188,9 @@ do
 
 							if typeof(fireproximityprompt) == "function" then
 								pcall(fireproximityprompt, timedPrompt)
+								if typeof(saeApi) == "table" and type(saeApi.SetStealCoverStatus) == "function" then
+									pcall(saeApi.SetStealCoverStatus, "steal")
+								end
 							end
 						else
 							carryFieldEggByUid(timedEgg.Uid)
@@ -7682,6 +7709,9 @@ do
 						end
 					elseif state == 45 then
 						pcall(fireproximityprompt, chasePrompt)
+						if typeof(saeApi) == "table" and type(saeApi.SetStealCoverStatus) == "function" then
+							pcall(saeApi.SetStealCoverStatus, "steal")
+						end
 
 						if saeApi.SafeCarry.Teleport then
 							task.spawn(carryFieldEggByUid, carryUid)
@@ -9189,6 +9219,9 @@ do
 
 					if steal.Carrying then
 						str2 = "Line Drop: dropping the egg next to the line"
+						if typeof(saeApi) == "table" and type(saeApi.SetStealCoverStatus) == "function" then
+							pcall(saeApi.SetStealCoverStatus, "safe")
+						end
 						local eggState = tbl.EggState
 
 						if type(eggState) == "table" and type(eggState.DropFieldEgg) == "function" then
@@ -9702,6 +9735,9 @@ do
 
 				if saeApi.Steal.Carrying then
 					task.wait(0.2)
+					if typeof(saeApi) == "table" and type(saeApi.SetStealCoverStatus) == "function" then
+						pcall(saeApi.SetStealCoverStatus, "safe")
+					end
 					local eggState = tbl.EggState
 
 					if type(eggState) == "table" and type(eggState.DropFieldEgg) == "function" then
@@ -9931,6 +9967,9 @@ end
 
 --!mv:omit
 local function dropEgg()
+	if typeof(saeApi) == "table" and type(saeApi.SetStealCoverStatus) == "function" then
+		pcall(saeApi.SetStealCoverStatus, "safe")
+	end
 	if type(EggState) == "table" and type(EggState.DropFieldEgg) == "function" then
 		pcall(EggState.DropFieldEgg, "PlayerRequest")
 	end
@@ -10062,9 +10101,6 @@ local function status(text)
 	str2 = text
 	if getgenv then
 		pcall(function() getgenv().__lh_status = text end)
-	end
-	if typeof(setStealCoverStatus) == "function" then
-		pcall(setStealCoverStatus, text)
 	end
 end
 
@@ -10846,6 +10882,9 @@ local function grab(uid, timeout)
 						prompt.HoldDuration = 0
 					end)
 					pcall(fireproximityprompt, prompt)
+					if typeof(saeApi) == "table" and type(saeApi.SetStealCoverStatus) == "function" then
+						pcall(saeApi.SetStealCoverStatus, "steal")
+					end
 				end
 				task.spawn(takeEgg, uid)
 			end
@@ -12264,6 +12303,9 @@ local function dodgeRoute(ctx)
 					prompt.HoldDuration = 0
 				end)
 				pcall(fireproximityprompt, prompt)
+				if typeof(saeApi) == "table" and type(saeApi.SetStealCoverStatus) == "function" then
+					pcall(saeApi.SetStealCoverStatus, "steal")
+				end
 			end
 			task.spawn(takeEgg, ctx.Uid)
 		end
@@ -12544,9 +12586,6 @@ end
 					state.Cancel = false
 					state.Uid = uid
 					local isYslem = saeApi.SafeCarry.Yslem or saeApi.SafeCarry.InstantSteal or saeApi.SafeCarry.Teleport or saeApi.Method.Current() == "Blatant" or saeApi.Method.Current() == "Instant Steal"
-					if isYslem then
-						saeApi.SetStealCoverStatus("Bringing back...")
-					end
 					if saeApi.Steal.Carrying == true and not state.Carrying then
 						state.Carrying, state.HeldSeen, state.GuessedDrop = true, os.clock(), false
 					end
@@ -12719,7 +12758,6 @@ end
 							end
 						end)
 						saeApi.ShowStealCover(petName or "Egg")
-						saeApi.SetStealCoverStatus("Going to the egg...")
 					end
 					if saeApi.Shield and type(saeApi.Swapped) == "function" then
 						pcall(saeApi.Shield, "steal", true)
@@ -12767,9 +12805,6 @@ end
 									return
 								end
 							end
-							if isYslem then
-								saeApi.SetStealCoverStatus("Going to the egg...")
-							end
 							status("Going to the egg")
 							local reached = false
 							if not useDecoy then
@@ -12805,9 +12840,6 @@ end
 							end
 							local inHandNow = state.Carrying and state.Uid == uid
 							if not inHandNow then
-								if isYslem then
-									saeApi.SetStealCoverStatus("Taking the egg...")
-								end
 								status("Taking the egg")
 							end
 							if not inHandNow and not grab(uid, 4) then
@@ -12842,9 +12874,6 @@ end
 									status("The egg would not come free")
 									return
 								end
-							end
-							if isYslem then
-								saeApi.SetStealCoverStatus("Bringing back...")
 							end
 							delivered = instantTP(uid)
 							if not delivered then
@@ -13535,7 +13564,6 @@ end
 					local isYslem = saeApi.SafeCarry.Yslem or saeApi.SafeCarry.InstantSteal or saeApi.SafeCarry.Teleport or saeApi.Method.Current() == "Blatant" or saeApi.Method.Current() == "Instant Steal"
 					if isYslem then
 						saeApi.ShowStealCover(saeApi.GetEggPetName(targetEgg))
-						saeApi.SetStealCoverStatus("Going to the egg...")
 					end
 					local instantOk, instantDelivered = pcall(function()
 						if isInstantSteal then
@@ -19758,6 +19786,9 @@ end
 			end
 
 			local ok = pcall(fireproximityprompt, nearestPrompt)
+			if typeof(saeApi) == "table" and type(saeApi.SetStealCoverStatus) == "function" then
+				pcall(saeApi.SetStealCoverStatus, "steal")
+			end
 
 			if ok and nearestPrompt.HoldDuration > 0 then
 				task.wait(nearestPrompt.HoldDuration + 0.1)
