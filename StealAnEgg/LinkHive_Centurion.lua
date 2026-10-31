@@ -4521,6 +4521,7 @@ do
 
 		local showStealCover = CTN_NO_VIRTUALIZE(function(petName)
 			hideStealCover()
+			--[[ TEMP: full-screen cover disabled so the game view stays visible
 			local screen = Instance.new("ScreenGui")
 			screen.Name = "LinkHiveStealCover"
 			screen.IgnoreGuiInset = true
@@ -4625,6 +4626,7 @@ do
 			end
 			screen.Parent = targetParent
 			stealCoverGui = screen
+			]]
 		end)
 
 		saeApi.HideStealCover = hideStealCover
@@ -9683,6 +9685,9 @@ end)
 
 local status = CTN_NO_VIRTUALIZE(function(text)
 	str2 = text
+	if getgenv then
+		pcall(function() getgenv().__lh_status = text end)
+	end
 	if typeof(setStealCoverStatus) == "function" then
 		pcall(setStealCoverStatus, text)
 	end
@@ -10037,9 +10042,25 @@ local regrab = CTN_NO_VIRTUALIZE(function(uid)
 	end
 	local r = root()
 	local egg = eggNow(uid, { At = 0 })
-	if r and egg and Vector3.new(r.Position.X - egg.X, 0, r.Position.Z - egg.Z).Magnitude > CFG.RegrabFar then
-		status("The egg fell far behind, teleporting onto it")
-		place(egg + Vector3.new(0, 3, 0))
+	local gap = r and egg and Vector3.new(r.Position.X - egg.X, 0, r.Position.Z - egg.Z).Magnitude or 0
+	if r and egg and gap > CFG.RegrabFar then
+		status("The egg fell far behind, taking it back")
+		local startPos = r.Position
+		local targetPos = egg + Vector3.new(0, 3, 0)
+		local speed = math.max(walkSpeed() * (CFG.SpeedCap or 1.15) * (state.Mult or 1), 24)
+		local dist = (Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z)).Magnitude
+		local moved = 0
+		local lastT = os.clock()
+		while moved < dist and not state.Cancel do
+			local now = os.clock()
+			local dt = math.min(now - lastT, 0.1)
+			lastT = now
+			moved = math.min(moved + speed * dt, dist)
+			local frac = dist > 0 and (moved / dist) or 1
+			place(startPos:Lerp(targetPos, frac))
+			RunService.Heartbeat:Wait()
+		end
+		place(targetPos)
 	else
 		status("The egg fell close, taking it back")
 	end
@@ -10324,7 +10345,102 @@ local treadmillReset = CTN_NO_VIRTUALIZE(function()
 			break
 		end
 	end
-	return mounted and released
+	local offBelt = stealHome and stealHome() or nil
+	if offBelt == nil or (Vector3.new(offBelt.X - stand.X, 0, offBelt.Z - stand.Z)).Magnitude < 20 then
+		offBelt = stand + Vector3.new(0, 0, 24)
+	end
+	local clearBy = os.clock() + 3.5
+	local nextMountCheck = 0
+	while not state.Cancel and os.clock() < clearBy do
+		pcall(doff.InvokeServer, doff)
+		place(offBelt)
+		local rNow = root()
+		local free = rNow ~= nil and rNow.Anchored ~= true
+			and Vector3.new(rNow.Position.X - offBelt.X, 0, rNow.Position.Z - offBelt.Z).Magnitude <= 14
+		if os.clock() >= nextMountCheck then
+			nextMountCheck = os.clock() + 0.2
+			local mountedNow = treadmillMounted()
+			if mountedNow == false then
+				released = true
+			end
+			if mountedNow == true then
+				free = false
+			end
+		end
+		if released and free then
+			break
+		end
+		RunService.Heartbeat:Wait()
+	end
+	return released
+end)
+
+local groundAt = CTN_NO_VIRTUALIZE(function(pos, from)
+	local found = nil
+	pcall(function()
+		local character = localPlayer.Character
+		local list = character and { character } or {}
+		local slots = workspace:FindFirstChild("AreaEggSlotsClient")
+		if slots then
+			list[#list + 1] = slots
+		end
+		local origin = Vector3.new(pos.X, from, pos.Z)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = list
+		params.IgnoreWater = true
+		local hit = workspace:Raycast(origin, Vector3.new(0, -400, 0), params)
+		if hit and hit.Instance.CanCollide then
+			found = hit.Position
+		end
+	end)
+	return found
+end)
+
+local standHeight = CTN_NO_VIRTUALIZE(function()
+	local h = 3
+	pcall(function()
+		local character = localPlayer.Character
+		local r = root()
+		local hum = character and character:FindFirstChildOfClass("Humanoid")
+		if character and r then
+			local box, boxSize = character:GetBoundingBox()
+			local value = r.Position.Y - (box.Position.Y - boxSize.Y / 2)
+			if value > 1 and value < 12 then
+				h = value
+			end
+			if hum and hum.HipHeight > 0.2 then
+				local exact = hum.HipHeight + r.Size.Y / 2
+				if exact > 1 and exact < 12 then
+					h = exact
+				end
+			end
+		end
+	end)
+	return h + 0.05
+end)
+
+local landFor = CTN_NO_VIRTUALIZE(function(egg)
+	local r = root()
+	local approachDir = nil
+	if r then
+		local flat = Vector3.new(r.Position.X - egg.X, 0, r.Position.Z - egg.Z)
+		if flat.Magnitude > 1 then
+			approachDir = flat.Unit
+		end
+	end
+	local dir = approachDir or Vector3.new(-1, 0, 0)
+	local stand = 2.5
+	local base = Vector3.new(egg.X + dir.X * stand, egg.Y + 3, egg.Z + dir.Z * stand)
+	local hit = groundAt(base, egg.Y + 6)
+	if hit and math.abs(hit.Y - egg.Y) < 12 then
+		return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
+	end
+	hit = groundAt(base, egg.Y + 40)
+	if hit and math.abs(hit.Y - egg.Y) < 40 then
+		return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
+	end
+	return base
 end)
 
 local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
@@ -10337,15 +10453,46 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 		if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
 			local ok, cs = pcall(EggState.ReadCarryState)
 			if ok and type(cs) == "table" then
-				if cs.IsCarrying == true and cs.Uid == uid then
-					state.Carrying = true
-					state.Uid = uid
+				if cs.IsCarrying == true then
+					if type(cs.Uid) == "string" and cs.Uid ~= uid then
+						return false
+					end
+					state.Carrying, state.Uid, state.HeldSeen = true, uid, os.clock()
 					return true
 				end
 				return false
 			end
 		end
-		return state.Carrying and state.Uid == uid
+		return state.Carrying and state.Uid == uid and os.clock() - (state.HeldSeen or 0) <= 0.8
+	end
+
+	local function awaitHeld(limit)
+		local stop = os.clock() + (limit or 0)
+		while not held() do
+			if state.Cancel or os.clock() >= stop then
+				return false
+			end
+			RunService.Heartbeat:Wait()
+		end
+		return true
+	end
+
+	local function eggRecord()
+		if type(EggState) ~= "table" or type(EggState.ReadFieldEggs) ~= "function" then
+			return nil, nil
+		end
+		local ok, snap = pcall(EggState.ReadFieldEggs)
+		local recs = ok and type(snap) == "table" and snap.Records or nil
+		if type(recs) ~= "table" then
+			return nil, nil
+		end
+		for _, rec in ipairs(recs) do
+			if type(rec) == "table" and rec.Uid == uid then
+				local pos = typeof(rec.BottomCFrame) == "CFrame" and rec.BottomCFrame.Position or nil
+				return pos, rec.State
+			end
+		end
+		return nil, nil
 	end
 
 	local DODGE_LANE_Z = -382
@@ -10356,10 +10503,12 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 	local DODGE_CRUISE_SPEED = 2200
 	local DODGE_DESCENT_STUDS = 120
 	local DODGE_DROP_WAIT = 0.2
-	local DODGE_MIN_DROP = 2.8
+	local DODGE_MIN_DROP = 2.5
 	local DODGE_REGRAB_WAIT = 1.04
 	local RELAY_SAFE = Vector3.new(542.93, 71.5, -405.58)
 	local DODGE_BASE = Vector3.new(540.4, 70.8, -383.3)
+	local REGRAB_ANCHOR = 48
+	local REGRAB_CHASE = 220
 
 	local firstPick = state.CarryAt or state.HeldSeen or os.clock()
 	local dropX = DODGE_DROP_POINT.X
@@ -10375,11 +10524,17 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 	local chainOk = true
 
 	status("Carrying egg")
+	local carryMissAt = nil
 	while travelled < totalDist and not state.Cancel do
 		local dt = firstFrame and 0 or math.min(RunService.Heartbeat:Wait(), 0.1)
-		if not held() then
-			chainOk = false
-			break
+		if held() then
+			carryMissAt = nil
+		else
+			carryMissAt = carryMissAt or os.clock()
+			if os.clock() - carryMissAt > 0.25 then
+				chainOk = false
+				break
+			end
 		end
 		local speed = travelled < DODGE_BURST_STUDS and DODGE_BURST_SPEED or DODGE_CRUISE_SPEED
 		local pulledBefore = state.PulledAt
@@ -10403,7 +10558,7 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 		end
 	end
 
-	if not chainOk or state.Cancel or not held() then
+	if not chainOk or state.Cancel or not awaitHeld(0.4) then
 		return false
 	end
 
@@ -10425,8 +10580,9 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 		state.Ragdoll = false
 	end
 
-	local minDrop = math.max(DODGE_MIN_DROP, (tonumber(state.WakeReq) or 0) + 0.35)
-	local holdEnd = math.max(os.clock() + 0.35, firstPick + minDrop)
+	local wakeDelay = state.WakeReq == true and 3.5 or (tonumber(state.WakeReq) or 0)
+	local minDrop = math.max(DODGE_MIN_DROP, wakeDelay + 0.35)
+	local holdEnd = math.max(os.clock() + DODGE_DROP_WAIT, firstPick + minDrop)
 	while os.clock() < holdEnd and not state.Cancel and held() do
 		ragdollWait()
 		place(dropPos)
@@ -10442,7 +10598,8 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 		if rr and (rr.Position - dropPos).Magnitude > 1 then
 			place(dropPos)
 		end
-		local settleUntil = os.clock() + (attempt == 1 and 0.05 or 0.2)
+		local ping = saeApi.PingLag()
+		local settleUntil = os.clock() + (attempt == 1 and 0 or math.max(0.15, 2 * ping))
 		while os.clock() < settleUntil and not state.Cancel and held() do
 			place(dropPos)
 			RunService.Heartbeat:Wait()
@@ -10451,7 +10608,7 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 			break
 		end
 		dropEgg()
-		local dropUntil = os.clock() + 0.35
+		local dropUntil = os.clock() + math.max(0.5, 2.5 * ping)
 		while held() and os.clock() < dropUntil and not state.Cancel do
 			place(dropPos)
 			RunService.Heartbeat:Wait()
@@ -10480,8 +10637,51 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 	end
 
 	local droppedAt = os.clock()
+	local dropAt = nil
+	local polled = 0
+	while polled < 3 and not state.Cancel do
+		dropAt = eggNow(uid, { At = 0 })
+		if dropAt then
+			break
+		end
+		place(dropPos)
+		task.wait(0.1)
+		polled += 0.1
+	end
+	if dropAt and (dropAt - dropPos).Magnitude > 1500 then
+		state.NestBack = true
+		status("The egg went back to its nest")
+		return false
+	end
 	status("Resetting treadmill")
 	treadmillReset()
+
+	local function beltFree()
+		for _ = 1, 4 do
+			place(DODGE_BASE)
+			RunService.Heartbeat:Wait()
+			local rChk = root()
+			if rChk and rChk.Anchored ~= true and (rChk.Position - DODGE_BASE).Magnitude <= 14 then
+				return true
+			end
+		end
+		return false
+	end
+
+	if not beltFree() then
+		local doffStuck = remote("RF/Treadmill/AskDoff")
+		local unstickBy = os.clock() + 3.5
+		while not state.Cancel and os.clock() < unstickBy do
+			if doffStuck then pcall(doffStuck.InvokeServer, doffStuck) end
+			if beltFree() then
+				break
+			end
+		end
+		if not beltFree() then
+			status("Stuck on the treadmill")
+			return false
+		end
+	end
 
 	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
 	if hum then
@@ -10490,34 +10690,86 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 
 	local lineX = lineInfo()
 	local rAfter = root()
+	local crossPt = Vector3.new(lineX and (lineX + 14) or 566, 70.8, -383.3)
 	if rAfter and lineX and rAfter.Position.X < lineX + 2 then
-		local crossPt = Vector3.new(lineX + 6, 70.8, -383.3)
 		place(crossPt)
 		local wCross = 0
-		while wCross < 0.08 and not state.Cancel do
+		local ping = saeApi.PingLag()
+		local crossTargetTime = math.max(0.35, 2.5 * ping)
+		while wCross < crossTargetTime and not state.Cancel do
 			place(crossPt)
 			wCross += RunService.Heartbeat:Wait()
-		end
-		place(DODGE_BASE)
-		local wBase = 0
-		while wBase < 0.15 and not state.Cancel do
-			place(DODGE_BASE)
-			wBase += RunService.Heartbeat:Wait()
 		end
 	end
 
 	local eggCache = { At = 0, Pos = dropPos }
-	local curEggPos = eggNow(uid, eggCache) or dropPos
-	local regrabLand = landFor(curEggPos) or dropPos
-	place(regrabLand)
+
+	local function regrabTarget()
+		local recordPos, recordState = eggRecord()
+		if recordState == "Carried" or recordState == "GuardCarried" or recordState == "Claimed" then
+			return nil, "taken"
+		end
+		local pos = eggNow(uid, eggCache) or recordPos
+		if not pos then
+			return nil, "gone"
+		end
+		local away = Vector3.new(pos.X - dropPos.X, 0, pos.Z - dropPos.Z).Magnitude
+		if away > REGRAB_CHASE then
+			return nil, recordState == "Slot" and "nest" or "far"
+		end
+		return pos, nil
+	end
+
+	local curEggPos, why = regrabTarget()
+	if why == "nest" then
+		status("The egg went back to its nest")
+		return false
+	end
+	if why == "taken" then
+		status("Another player took the egg")
+		return false
+	end
+	local anchorPos = dropPos
+	if curEggPos then
+		local away = Vector3.new(curEggPos.X - dropPos.X, 0, curEggPos.Z - dropPos.Z).Magnitude
+		if away <= REGRAB_ANCHOR then
+			anchorPos = curEggPos
+		end
+	end
+	local targetPos = landFor(anchorPos) or dropPos
+	local rCur = root()
+	local startPos = rCur and rCur.Position or crossPt
+	local regrabSpeed = math.max(walkSpeed() * (CFG.SpeedCap or 1.15) * (state.Mult or 1), 24)
+	local moved = 0
+	local lastTime = os.clock()
+	status("Taking egg back")
+	while not state.Cancel do
+		local freshTarget = regrabTarget()
+		if freshTarget then
+			targetPos = landFor(freshTarget) or freshTarget
+		end
+		local dist = (Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z)).Magnitude
+		if moved >= dist then
+			break
+		end
+		local now = os.clock()
+		local dt = math.min(now - lastTime, 0.1)
+		lastTime = now
+		regrabSpeed = math.max(walkSpeed() * (CFG.SpeedCap or 1.15) * (state.Mult or 1), 24)
+		moved = math.min(moved + regrabSpeed * dt, dist)
+		local frac = dist > 0 and (moved / dist) or 1
+		place(startPos:Lerp(targetPos, frac))
+		RunService.Heartbeat:Wait()
+	end
+	place(targetPos)
 	local regrabEnd = droppedAt + DODGE_REGRAB_WAIT
 	while os.clock() < regrabEnd and not state.Cancel do
-		place(regrabLand)
+		place(targetPos)
 		RunService.Heartbeat:Wait()
 	end
 
 	status("Taking egg back")
-	local waited, since = 0, 1
+	local waited, since, lost, missedAt = 0, 1, nil, nil
 	while not held() and waited < 8.0 and not state.Cancel do
 		ragdollWait()
 		local rCur = root()
@@ -10525,8 +10777,21 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 		waited += dt
 		since += dt
 		if rCur then
-			curEggPos = eggNow(uid, eggCache) or curEggPos or dropPos
-			local grabPos = landFor(curEggPos) or curEggPos
+			local target, reason = regrabTarget()
+			if reason then
+				missedAt = missedAt or os.clock()
+				if reason ~= "gone" or os.clock() - missedAt > 1.2 then
+					lost = reason
+					break
+				end
+			else
+				missedAt = nil
+				curEggPos = target
+			end
+			local grabPos = regrabLand
+			if curEggPos and Vector3.new(curEggPos.X - dropPos.X, 0, curEggPos.Z - dropPos.Z).Magnitude > REGRAB_ANCHOR then
+				grabPos = landFor(curEggPos) or regrabLand
+			end
 			place(grabPos)
 			pcall(function()
 				local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
@@ -10538,7 +10803,7 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 			end)
 			if since >= 0.15 then
 				since = 0
-				local prompt = promptNear(curEggPos, 16) or promptNear(dropPos, 16)
+				local prompt = promptNear(curEggPos or dropPos, 20) or promptNear(dropPos, 20)
 				if prompt and typeof(fireproximityprompt) == "function" then
 					pcall(function() prompt.HoldDuration = 0 end)
 					pcall(fireproximityprompt, prompt)
@@ -10548,7 +10813,14 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 		end
 	end
 
-	if not held() then
+	if not awaitHeld(0.4) then
+		if lost == "nest" then
+			status("The egg went back to its nest")
+		elseif lost == "taken" then
+			status("Another player took the egg")
+		elseif lost == "far" then
+			status("The egg moved out of reach")
+		end
 		return false
 	end
 
@@ -10560,7 +10832,8 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 	end
 	local runEnd = os.clock() + 25
 	local lastRun = os.clock()
-	while not state.Cancel and state.Delivered < started and os.clock() < runEnd and held() do
+	local arrived = false
+	while not state.Cancel and state.Delivered < started and os.clock() < runEnd do
 		local rr = root()
 		if not rr then
 			break
@@ -10570,25 +10843,52 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid)
 		lastRun = nowRun
 		local toBank = Vector3.new(bank.X - rr.Position.X, 0, bank.Z - rr.Position.Z)
 		if toBank.Magnitude < 2 then
+			arrived = true
 			break
 		end
-		local stepLen = math.min(DODGE_CRUISE_SPEED * dtRun, toBank.Magnitude)
+		if not held() then
+			break
+		end
+		local carrySpd = math.max(carrySpeed(toBank.Magnitude), walkSpeed() * (CFG.SpeedCap or 1.15) * (state.Mult or 1), 24)
+		local stepLen = math.min(carrySpd * dtRun, toBank.Magnitude)
 		local dir2 = toBank.Unit
 		place(Vector3.new(rr.Position.X + dir2.X * stepLen, bank.Y, rr.Position.Z + dir2.Z * stepLen))
 		RunService.Heartbeat:Wait()
 	end
 
+	if state.Delivered < started and not state.Cancel and not arrived and not held() then
+		if saeApi.InsideBase and saeApi.InsideBase() then
+			state.Delivered = os.clock()
+		else
+			status("Lost the egg on the way home")
+			return false
+		end
+	end
+
 	place(bank)
-	local depositBy = os.clock() + 5
+	local depositBy = os.clock() + math.max(4.0, 5 * saeApi.PingLag())
+	local lastDropTry = 0
 	while not state.Cancel and state.Delivered < started and os.clock() < depositBy do
-		if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
-			local ok, cs = pcall(EggState.ReadCarryState)
-			if ok and type(cs) == "table" and cs.IsCarrying == false and state.Carrying then
+		if not held() then
+			local lineX = lineInfo()
+			local rCur = root()
+			if rCur and lineX and rCur.Position.X < lineX - 2 then
 				state.Delivered = os.clock()
 				break
 			end
 		end
+		if os.clock() - lastDropTry > 0.45 then
+			lastDropTry = os.clock()
+			dropEgg()
+		end
+		place(bank)
 		RunService.Heartbeat:Wait()
+	end
+	if state.Delivered < started and not held() then
+		local verdictWait = os.clock() + math.max(2.0, 4 * saeApi.PingLag())
+		while not state.Cancel and state.Delivered < started and os.clock() < verdictWait do
+			RunService.Heartbeat:Wait()
+		end
 	end
 	if state.Delivered < started and held() and not state.Cancel then
 		local lineX = lineInfo()
@@ -10846,74 +11146,6 @@ local goToTreadmill = CTN_NO_VIRTUALIZE(function()
 	return true
 end)
 
-local groundAt = CTN_NO_VIRTUALIZE(function(pos, from)
-	local found = nil
-	pcall(function()
-		local character = localPlayer.Character
-		local list = character and { character } or {}
-		local slots = workspace:FindFirstChild("AreaEggSlotsClient")
-		if slots then
-			list[#list + 1] = slots
-		end
-		local origin = Vector3.new(pos.X, from, pos.Z)
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		params.FilterDescendantsInstances = list
-		params.IgnoreWater = true
-		local hit = workspace:Raycast(origin, Vector3.new(0, -400, 0), params)
-		if hit and hit.Instance.CanCollide then
-			found = hit.Position
-		end
-	end)
-	return found
-end)
-
-local standHeight = CTN_NO_VIRTUALIZE(function()
-	local h = 3
-	pcall(function()
-		local character = localPlayer.Character
-		local r = root()
-		local hum = character and character:FindFirstChildOfClass("Humanoid")
-		if character and r then
-			local box, boxSize = character:GetBoundingBox()
-			local value = r.Position.Y - (box.Position.Y - boxSize.Y / 2)
-			if value > 1 and value < 12 then
-				h = value
-			end
-			if hum and hum.HipHeight > 0.2 then
-				local exact = hum.HipHeight + r.Size.Y / 2
-				if exact > 1 and exact < 12 then
-					h = exact
-				end
-			end
-		end
-	end)
-	return h + 0.05
-end)
-
-local landFor = CTN_NO_VIRTUALIZE(function(egg)
-	local r = root()
-	local approachDir = nil
-	if r then
-		local flat = Vector3.new(r.Position.X - egg.X, 0, r.Position.Z - egg.Z)
-		if flat.Magnitude > 1 then
-			approachDir = flat.Unit
-		end
-	end
-	local dir = approachDir or Vector3.new(-1, 0, 0)
-	local stand = 2.5
-	local base = Vector3.new(egg.X + dir.X * stand, egg.Y + 3, egg.Z + dir.Z * stand)
-	local hit = groundAt(base, egg.Y + 6)
-	if hit and math.abs(hit.Y - egg.Y) < 12 then
-		return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
-	end
-	hit = groundAt(base, egg.Y + 40)
-	if hit and math.abs(hit.Y - egg.Y) < 40 then
-		return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
-	end
-	return base
-end)
-
 local pinFor = CTN_NO_VIRTUALIZE(function(point, t, stopWhen, cancelFn)
 	local w = 0
 	while w < t and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) do
@@ -10948,15 +11180,16 @@ local dodgeToEgg = CTN_NO_VIRTUALIZE(function(uid, egg, cancelFn)
 
 	local lineX = lineInfo()
 	if r.Position.X < lineX + 2 then
-		local crossPt = Vector3.new(lineX + 6, 70.8, -383.3)
+		local crossPt = Vector3.new(lineX + 14, 70.8, -383.3)
 		place(crossPt)
-		pinFor(crossPt, 0.08, nil, cancelFn)
+		pinFor(crossPt, 0.15, nil, cancelFn)
 	end
 
 	place(DODGE_BASE)
 	pinFor(DODGE_BASE, 0.15, nil, cancelFn)
 	local ping = saeApi.PingLag()
-	local r1Wait, r2Wait = DODGE_R1_WAIT + ping, DODGE_R2_WAIT + ping
+	local r1Wait = math.max(2.4, DODGE_R1_WAIT + ping * 3)
+	local r2Wait = math.max(3.2, DODGE_R2_WAIT + ping * 3)
 	local pickDelay = math.max(DODGE_PICK_DELAY, ping * 2.5)
 	local before = state.PulledAt
 
@@ -10994,7 +11227,8 @@ local dodgeToEgg = CTN_NO_VIRTUALIZE(function(uid, egg, cancelFn)
 
 	pinFor(at, math.max(0, (r2At or os.clock()) + pickDelay - os.clock()), nil, cancelFn)
 	local since, waited = 1, 0
-	while not (state.Carrying and state.Uid == uid) and waited < 2.5 and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) do
+	local grabLimit = math.max(4.5, 6 * ping)
+	while not (state.Carrying and state.Uid == uid) and waited < grabLimit and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) do
 		local curR = root()
 		if curR and (curR.Position - at).Magnitude > 1.5 then
 			place(at)
@@ -11374,6 +11608,31 @@ end)
 					end
 					if not ok then
 						status("Error: " .. tostring(err))
+					end
+					if not delivered then
+						local rStuck = root()
+						local needUnstick = rStuck ~= nil and rStuck.Anchored == true
+						if not needUnstick then
+							local okM, mNow = pcall(treadmillMounted)
+							needUnstick = okM and mNow == true
+						end
+						if needUnstick then
+							local doffClean = remote("RF/Treadmill/AskDoff")
+							local homePos = saeApi.StealHome and saeApi.StealHome() or nil
+							local unstickEnd = os.clock() + 3.5
+							while os.clock() < unstickEnd do
+								if doffClean then pcall(doffClean.InvokeServer, doffClean) end
+								if homePos then place(homePos) end
+								rStuck = root()
+								local freeNow = rStuck ~= nil and rStuck.Anchored ~= true
+									and (homePos == nil or (rStuck.Position - homePos).Magnitude <= 14)
+								local okM2, mNow2 = pcall(treadmillMounted)
+								if freeNow and not (okM2 and mNow2 == true) then
+									break
+								end
+								RunService.Heartbeat:Wait()
+							end
+						end
 					end
 					state.Busy = false
 
