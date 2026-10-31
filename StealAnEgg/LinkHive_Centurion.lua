@@ -3869,6 +3869,7 @@ do
 
 		local enabledAreas, n, targetRarities, targetCategories, forcedQueue, priorityUids, cancelledUids, flag, indexEggValues, minStealValue, carryHeightOffset
 		local maxRunSpeed, stopSteal, userCustomAreas
+		enabledAreas = {}
 
 		--!mv:omit
 		local ISLANDS = {
@@ -3978,7 +3979,7 @@ do
 								areaSet[areaId] = true
 								table.insert(areaList, areaId)
 							end
-							if enabledAreas[areaId] == nil and not userCustomAreas then
+							if enabledAreas and enabledAreas[areaId] == nil and not userCustomAreas then
 								enabledAreas[areaId] = true
 							end
 						end
@@ -11138,9 +11139,11 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 		local nextX = x - hopStep
 		status(string.format("Instant TP: hopping home, X %d", math.floor(nextX)))
 		local pulledBefore = state.PulledAt
+		local gy = groundY(Vector3.new(nextX, 70, hopZ), 70)
+		local thisHopY = math.max(gy + CFG.HopLift, hopY)
 		local held = 0
 		while held < CFG.HopGap do
-			place(Vector3.new(nextX, hopY, hopZ))
+			place(Vector3.new(nextX, thisHopY, hopZ))
 			held += RunService.Heartbeat:Wait()
 		end
 
@@ -11150,25 +11153,30 @@ local instantTP = CTN_NO_VIRTUALIZE(function(uid)
 			retries += 1
 			CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
 			if retries > CFG.HopRetries then
-				if shrinks >= 2 then
-					break
-				end
 				shrinks += 1
 				retries = 0
-				hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.5)
-				CFG.HopGap = CFG.HopGapMax
-				status(string.format("Instant TP: pulled back too often, shorter hops (%d/2)", shrinks))
+				if shrinks > 4 then
+					break
+				end
+				hopStep = math.max(hopStep * 0.7, CFG.HopMin * 0.5)
+				CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
+				status(string.format("Instant TP: pulled back too often, shorter hops (%d/4)", shrinks))
 			end
 			status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
 			local settle = 0
 			while settle < 0.12 and not state.Cancel do
-				place(Vector3.new(x, hopY, hopZ))
+				place(Vector3.new(x, thisHopY, hopZ))
 				settle += RunService.Heartbeat:Wait()
 			end
 		else
 			x = nextX
 			CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
 		end
+	end
+
+	if x > landing.X + 20 then
+		slog(string.format("Instant TP: could not finish hopping, stopped at X=%.0f (landing=%.0f)", x, landing.X))
+		return false
 	end
 
 	status("Instant TP: landing next to the line")
