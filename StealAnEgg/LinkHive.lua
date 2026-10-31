@@ -9678,7 +9678,16 @@ do
 				end
 				--!mv:omit
 				local function walkSpeed()
-					return saeApi.WalkSpeed()
+					local ok, result = pcall(function()
+						local leaderstats = localPlayer:FindFirstChild("leaderstats")
+						leaderstats = leaderstats and leaderstats:FindFirstChild("Speed")
+						local TreadmillUtil = require(ReplicatedStorage.Shared.Util.TreadmillUtil)
+						return leaderstats and TreadmillUtil.SpeedPowerToWalkSpeed(leaderstats.Value) or nil
+					end)
+					if ok and tonumber(result) and result > 0 then
+						return result
+					end
+					return math.max(saeApi.WalkSpeed(), 16)
 				end
 
 local CFG = {
@@ -11359,7 +11368,7 @@ local function instantTP(uid)
 		end
 	end
 
-	if x > landing.X + 20 then
+	if shrinks > 4 and x > landing.X + hopStep then
 		slog(string.format("Instant TP: could not finish hopping, stopped at X=%.0f (landing=%.0f)", x, landing.X))
 		return false
 	end
@@ -11396,9 +11405,13 @@ local function instantTP(uid)
 	dropClone()
 
 	if state.Carrying and not state.Cancel then
-		local delay = 0
-		while delay < CFG.DropDelay do
-			delay += RunService.Heartbeat:Wait()
+		local ping = netPing()
+		local validateDelay = math.max(0.25, ping * 2.5 + (saeApi.SafeCarry and saeApi.SafeCarry.PingExtra or 0.1))
+		status(string.format("Instant TP: validating safe zone (%.0f ms)", validateDelay * 1000))
+		local holdUntil = os.clock() + validateDelay
+		while os.clock() < holdUntil and state.Carrying and not state.Cancel do
+			place(landing)
+			RunService.Heartbeat:Wait()
 		end
 		if state.Carrying and not state.Cancel and not onSpot() then
 			land()
@@ -11418,7 +11431,14 @@ local function instantTP(uid)
 					slog(string.format("Instant TP: the clone drops the egg at x=%.0f z=%.0f (line %+.0f)", at.Position.X, at.Position.Z, at.Position.X - lineX))
 				end
 			end
-			for _ = 1, 3 do
+			for attempt = 1, 3 do
+				if attempt > 1 then
+					local retryWait = os.clock() + math.max(0.15, ping * 2)
+					while os.clock() < retryWait and state.Carrying and not state.Cancel do
+						place(landing)
+						RunService.Heartbeat:Wait()
+					end
+				end
 				dropEgg()
 				local waited = 0
 				while state.Carrying and waited < 0.8 and not state.Cancel do
