@@ -10371,23 +10371,82 @@ local treadmillReset = CTN_NO_VIRTUALIZE(function()
 	return released
 end)
 
+local getOffTreadmill = CTN_NO_VIRTUALIZE(function()
+	for _ = 1, 3 do
+		local r = root()
+		if not r or not r.Anchored or state.Cancel then
+			return true
+		end
+		local askDoff = remote("RF/Treadmill/AskDoff")
+		if askDoff and askDoff:IsA("RemoteFunction") then
+			pcall(askDoff.InvokeServer, askDoff)
+		end
+		local heldWait, limit = 0, 1.5 + (saeApi.PingLag and saeApi.PingLag() or 0.1)
+		while heldWait < limit and not state.Cancel do
+			local rr = root()
+			if not rr or not rr.Anchored then
+				return true
+			end
+			heldWait += RunService.Heartbeat:Wait()
+		end
+	end
+	local r = root()
+	return not (r and r.Anchored)
+end)
+
+local eggPart = CTN_NO_VIRTUALIZE(function(uid)
+	local node = workspace:FindFirstChild(uid)
+	local slots = workspace:FindFirstChild("AreaEggSlotsClient")
+	node = node or (slots and slots:FindFirstChild(uid))
+	if not node then
+		return nil
+	end
+	if node:IsA("BasePart") then
+		return node
+	end
+	return node:FindFirstChild("Hitbox", true) or node:FindFirstChildWhichIsA("BasePart", true)
+end)
+
+local groundSkip, groundSkipAt = nil, 0
 local groundAt = CTN_NO_VIRTUALIZE(function(pos, from)
 	local found = nil
 	pcall(function()
+		if not groundSkip or os.clock() - groundSkipAt > 1 then
+			groundSkip = {}
+			groundSkipAt = os.clock()
+			local slots = workspace:FindFirstChild("AreaEggSlotsClient")
+			if slots then
+				groundSkip[#groundSkip + 1] = slots
+			end
+			for _, child in ipairs(workspace:GetChildren()) do
+				if child:IsA("Model") and #child.Name == 32 and child:FindFirstChild("Hitbox") then
+					groundSkip[#groundSkip + 1] = child
+				end
+			end
+		end
 		local character = localPlayer.Character
 		local list = character and { character } or {}
-		local slots = workspace:FindFirstChild("AreaEggSlotsClient")
-		if slots then
-			list[#list + 1] = slots
+		for _, v in ipairs(groundSkip) do
+			list[#list + 1] = v
 		end
 		local origin = Vector3.new(pos.X, from, pos.Z)
 		local params = RaycastParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = list
 		params.IgnoreWater = true
-		local hit = workspace:Raycast(origin, Vector3.new(0, -400, 0), params)
-		if hit and hit.Instance.CanCollide then
-			found = hit.Position
+		pcall(function()
+			params.RespectCanCollide = true
+		end)
+		for _ = 1, 4 do
+			local hit = workspace:Raycast(origin, Vector3.new(0, -400, 0), params)
+			if not hit then
+				break
+			end
+			if hit.Material ~= Enum.Material.Water and hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 then
+				found = hit.Position
+				break
+			end
+			origin = hit.Position - Vector3.new(0, 0.05, 0)
 		end
 	end)
 	return found
@@ -10416,7 +10475,7 @@ local standHeight = CTN_NO_VIRTUALIZE(function()
 	return h + 0.05
 end)
 
-local landFor = CTN_NO_VIRTUALIZE(function(egg)
+local landFor = CTN_NO_VIRTUALIZE(function(egg, uid)
 	local r = root()
 	local approachDir = nil
 	if r then
@@ -10427,6 +10486,14 @@ local landFor = CTN_NO_VIRTUALIZE(function(egg)
 	end
 	local dir = approachDir or Vector3.new(-1, 0, 0)
 	local stand = 2.5
+	if uid then
+		pcall(function()
+			local part = eggPart(uid)
+			if part and part.CanCollide then
+				stand = math.clamp(math.sqrt(part.Size.X ^ 2 + part.Size.Z ^ 2) / 2 + 2.2, 2.5, 7)
+			end
+		end)
+	end
 	local base = Vector3.new(egg.X + dir.X * stand, egg.Y + 3, egg.Z + dir.Z * stand)
 	local hit = groundAt(base, egg.Y + 6)
 	if hit and math.abs(hit.Y - egg.Y) < 12 then
@@ -11162,9 +11229,27 @@ local dodgeToEgg = CTN_NO_VIRTUALIZE(function(uid, egg, cancelFn)
 	if not r then
 		return false
 	end
-	local at = landFor(egg)
+	getOffTreadmill()
+	local at = landFor(egg, uid)
 	if not at then
 		return false
+	end
+
+	local function held()
+		if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
+			local ok, cs = pcall(EggState.ReadCarryState)
+			if ok and type(cs) == "table" then
+				if cs.IsCarrying == true then
+					if not uid or not cs.Uid or cs.Uid == uid then
+						state.Carrying, state.Uid, state.HeldSeen = true, cs.Uid or uid, os.clock()
+						return true
+					end
+				else
+					return false
+				end
+			end
+		end
+		return state.Carrying and (not uid or not state.Uid or state.Uid == uid)
 	end
 
 	local DODGE_BASE = Vector3.new(540.4, 70.8, -383.3)
@@ -11173,13 +11258,6 @@ local dodgeToEgg = CTN_NO_VIRTUALIZE(function(uid, egg, cancelFn)
 	local DODGE_R1_WAIT = 1.2
 	local DODGE_R2_WAIT = 1.6
 	local DODGE_PICK_DELAY = 0.35
-
-	local lineX = lineInfo()
-	if r.Position.X < lineX + 2 then
-		local crossPt = Vector3.new(lineX + 14, 70.8, -383.3)
-		place(crossPt)
-		pinFor(crossPt, 0.15, nil, cancelFn)
-	end
 
 	place(DODGE_BASE)
 	pinFor(DODGE_BASE, 0.15, nil, cancelFn)
@@ -11224,7 +11302,7 @@ local dodgeToEgg = CTN_NO_VIRTUALIZE(function(uid, egg, cancelFn)
 	pinFor(at, math.max(0, (r2At or os.clock()) + pickDelay - os.clock()), nil, cancelFn)
 	local since, waited = 1, 0
 	local grabLimit = math.max(4.5, 6 * ping)
-	while not (state.Carrying and state.Uid == uid) and waited < grabLimit and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) do
+	while not held() and waited < grabLimit and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) do
 		local curR = root()
 		if curR and (curR.Position - at).Magnitude > 1.5 then
 			place(at)
@@ -11236,24 +11314,24 @@ local dodgeToEgg = CTN_NO_VIRTUALIZE(function(uid, egg, cancelFn)
 			since = 0
 			local prompt = promptNear(egg, 12)
 			if prompt and typeof(fireproximityprompt) == "function" then
-				if prompt.Parent and prompt.Parent:IsA("BasePart") then
-					place(prompt.Parent.Position + Vector3.new(0, 2.8, 0))
-				end
 				pcall(function()
-					prompt.Enabled = true
 					prompt.HoldDuration = 0
 				end)
 				pcall(fireproximityprompt, prompt)
 			end
-			pcall(takeEgg, uid)
+			task.spawn(takeEgg, uid)
 		end
 	end
 
-	if not (state.Carrying and state.Uid == uid) and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) then
+	if not held() and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) then
 		grab(uid, 1)
+		local grace = 0
+		while not held() and grace < math.max(1.5, 3 * ping) and not state.Cancel and not (type(cancelFn) == "function" and cancelFn() == true) do
+			grace += RunService.Heartbeat:Wait()
+		end
 	end
 
-	if not (state.Carrying and state.Uid == uid) then
+	if not held() then
 		place(DODGE_BASE)
 		return false
 	end
