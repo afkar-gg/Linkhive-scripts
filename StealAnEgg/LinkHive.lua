@@ -3954,28 +3954,100 @@ do
 		end
 
 		local enabledAreas, n, targetRarities, targetCategories, forcedQueue, priorityUids, cancelledUids, flag, indexEggValues, minStealValue, carryHeightOffset
-		local maxRunSpeed, stopSteal
+		local maxRunSpeed, stopSteal, userCustomAreas
+
+		--!mv:omit
+		local ISLANDS = {
+			{ "Forest", 600, 722 },
+			{ "Lake", 722, 901 },
+			{ "Desert", 901, 1125 },
+			{ "Jungle", 1125, 1405 },
+			{ "Snow", 1405, 1759 },
+			{ "Volcano", 1759, 2166 },
+			{ "Abyss Ocean", 2166, 2634 },
+			{ "Prehistoric", 2634, 3207 },
+			{ "Cosmic", 3207, 3928 },
+			{ "Cherry Blossom", 3928, 4411 },
+			{ "Titan Temple", 4411, 5577 },
+			{ "Light Dark", 5577, 6524 },
+			{ "Enchanted Forest", 6524, math.huge },
+		}
+
+		--!mv:omit
+		local function islandForPosition(pos)
+			if typeof(pos) ~= "Vector3" then
+				return nil
+			end
+			local x = pos.X
+			for _, island in ipairs(ISLANDS) do
+				if x >= island[2] and x < island[3] then
+					return island[1]
+				end
+			end
+			if x >= 6524 then
+				return "Enchanted Forest"
+			end
+			return nil
+		end
+
+		--!mv:omit
+		local function isOutsideArea(areaName, record)
+			if type(areaName) == "string" then
+				local a = string.lower(areaName)
+				if string.find(a, "halloween", 1, true)
+					or string.find(a, "dimension", 1, true)
+					or string.find(a, "event", 1, true)
+					or string.find(a, "minigame", 1, true)
+					or string.find(a, "lobby", 1, true)
+				then
+					return true
+				end
+			end
+			if type(record) == "table" and typeof(record.BottomCFrame) == "CFrame" then
+				local pos = record.BottomCFrame.Position
+				if pos.Y > 2500 or pos.Y < -500 or pos.X < 450 or pos.X > 25000 or pos.Z < -2000 or pos.Z > 1000 then
+					return true
+				end
+			end
+			return false
+		end
 
 		do
 			local areaList = {
 				"Forest",
-				"Desert",
-				"Snow",
 				"Lake",
+				"Desert",
 				"Jungle",
+				"Snow",
 				"Volcano",
+				"Abyss Ocean",
 				"Prehistoric",
 				"Cosmic",
-				"Abyss Ocean",
 				"Cherry Blossom",
-				"Light Dark",
 				"Titan Temple",
+				"Light Dark",
+				"Enchanted Forest",
 			}
 
 			local areaSet = {}
 
 			for _, areaName in ipairs(areaList) do
 				areaSet[areaName] = true
+			end
+
+			local areasDir = tbl.Areas and tbl.Areas.Directory
+			if type(areasDir) == "table" then
+				for id, data in pairs(areasDir) do
+					local name = type(data) == "table" and (data.DisplayName or data._id or data.Name) or tostring(id)
+					if type(name) == "string" and not isOutsideArea(name) and not areaSet[name] then
+						areaSet[name] = true
+						table.insert(areaList, name)
+					end
+					if type(id) == "string" and not isOutsideArea(id) and not areaSet[id] then
+						areaSet[id] = true
+						table.insert(areaList, id)
+					end
+				end
 			end
 
 			task.spawn(function()
@@ -3989,9 +4061,14 @@ do
 					for _, record in pairs(result.Records) do
 						local areaId = type(record) == "table" and record.AreaId or nil
 
-						if type(areaId) == "string" and not areaSet[areaId] then
-							areaSet[areaId] = true
-							table.insert(areaList, areaId)
+						if type(areaId) == "string" and not isOutsideArea(areaId, record) then
+							if not areaSet[areaId] then
+								areaSet[areaId] = true
+								table.insert(areaList, areaId)
+							end
+							if enabledAreas[areaId] == nil and not userCustomAreas then
+								enabledAreas[areaId] = true
+							end
 						end
 					end
 				end
@@ -4083,6 +4160,7 @@ do
 				end,
 			})
 
+			userCustomAreas = false
 			for _, areaNameLoop in ipairs(areaList) do
 				enabledAreas[areaNameLoop] = true
 			end
@@ -4093,21 +4171,27 @@ do
 				Default = areaList,
 				Callback = function(areaSelected)
 					local selectedAreas = {}
+					local count = 0
 
 					if type(areaSelected) == "table" then
 						for k, areaValue in pairs(areaSelected) do
 							if areaValue == true and type(k) == "string" then
 								selectedAreas[k] = true
+								count += 1
 							elseif type(areaValue) == "string" then
 								selectedAreas[areaValue] = true
+								count += 1
 							end
 						end
 					end
 
-					if next(selectedAreas) == nil then
+					if count == 0 or count >= #areaList then
+						userCustomAreas = false
 						for _, fallbackAreaName in ipairs(areaList) do
 							selectedAreas[fallbackAreaName] = true
 						end
+					else
+						userCustomAreas = true
 					end
 
 					enabledAreas = selectedAreas
@@ -5949,7 +6033,19 @@ do
 					local flag5 = uid2 and priorityUids[uid2] == true or false
 					local flag6 = includeAll ~= true and flag and uid2 and indexEggValues[tostring(record.AssetCategory)] or nil
 					local flag7 = includeAll ~= true and saeApi.Steal.RiftPriority == true and uid2 ~= nil and saeApi.Steal.RiftNeeds[tostring(record.AssetCategory)] == true
-					local flag8 = includeAll == true or forcedEntry ~= nil or flag5 or flag7 or flag6 ~= nil or enabledAreas[tostring(record.AreaId)] == true
+					local rawArea = type(record.AreaId) == "string" and record.AreaId or nil
+					local eggPos = typeof(record.BottomCFrame) == "CFrame" and record.BottomCFrame.Position or nil
+					local areaName = rawArea or (eggPos and islandForPosition(eggPos)) or "Forest"
+					local isOutside = isOutsideArea(areaName, record)
+					local areaAllowed = false
+					if not isOutside then
+						if not userCustomAreas then
+							areaAllowed = true
+						else
+							areaAllowed = (rawArea and enabledAreas[rawArea] == true) or enabledAreas[areaName] == true
+						end
+					end
+					local flag8 = (includeAll == true and not isOutside) or forcedEntry ~= nil or flag5 or flag7 or flag6 ~= nil or areaAllowed
 					local flag9 = includeAll ~= true and forcedEntry == nil and cancelledUids[uid2] == true
 					local flag10 = priorUids ~= nil and priorUids[uid2] == true
 					flag4 = flag4 and typeof(record.BottomCFrame) == "CFrame"
@@ -6876,8 +6972,14 @@ do
 				local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
 				world = world and world:FindFirstChild("Areas")
 				world = world and world:FindFirstChild("GuardAreas")
-				local areaId = world and guardArea and guardArea.AreaId and world:FindFirstChild(guardArea.AreaId)
-				return areaId and areaId:FindFirstChild("Guard") or nil
+				if not world or not guardArea or not guardArea.AreaId then
+					return nil
+				end
+				local name = tostring(guardArea.AreaId)
+				local folder = world:FindFirstChild(name)
+					or world:FindFirstChild(string.gsub(name, "%s+", ""))
+					or world:FindFirstChild(string.gsub(name, "%s+", "") .. "Zone")
+				return folder and folder:FindFirstChild("Guard") or nil
 			end
 
 			isGuardSleeping = MV_OMIT(function(sleepArea)
@@ -11422,12 +11524,247 @@ local function instantTP(uid)
 end
 
 --!mv:omit
+local function inBiome()
+	local r = root()
+	return r ~= nil and r.Position.Y > 5000
+end
+
+--!mv:omit
+local function jumpNow()
+	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum and not hum.PlatformStand then
+		pcall(function()
+			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+			hum.Jump = true
+		end)
+	end
+end
+
+--!mv:omit
+local function zoneRoots()
+	local out = {}
+	local base = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+	base = base and base:FindFirstChild("Build")
+	for _, name in ipairs({ "FuseBiomeZone", "EnchantedTreeInterior" }) do
+		local node = base and base:FindFirstChild(name)
+		if node then
+			out[#out + 1] = node
+		end
+	end
+	return out
+end
+
+--!mv:omit
+local function zoneExits()
+	local list, all = {}, {}
+	for _, zone in ipairs(zoneRoots()) do
+		for _, d in ipairs(zone:GetDescendants()) do
+			all[#all + 1] = d
+		end
+	end
+	local good = { "exit", "leave", "return", "back", "home", "portal", "gate", "door", "out", "teleport", "warp", "spawn", "lobby", "world", "main" }
+	local bad = { "fusion", "shrine", "pad", "place", "sell", "buy", "shop", "lion", "whale" }
+	local function score(inst, extra)
+		local label = string.lower(inst.Name .. " " .. (inst.Parent and inst.Parent.Name or "") .. " " .. (extra or ""))
+		for _, w in ipairs(bad) do
+			if string.find(label, w, 1, true) then
+				return 0
+			end
+		end
+		for _, w in ipairs(good) do
+			if string.find(label, w, 1, true) then
+				return 1
+			end
+		end
+		return 0
+	end
+	pcall(function()
+		for _, d in ipairs(all) do
+			if d:IsA("ProximityPrompt") and score(d, d.ActionText .. " " .. d.ObjectText) > 0 then
+				list[#list + 1] = d
+			elseif d:IsA("BasePart") and d.Size.Magnitude < 250 and score(d) > 0 then
+				list[#list + 1] = d
+			end
+			if #list >= 16 then
+				break
+			end
+		end
+	end)
+	return list
+end
+
+--!mv:omit
+local function leaveByExits()
+	local list = zoneExits()
+	local function posOf(c)
+		if c:IsA("ProximityPrompt") then
+			local part = c.Parent
+			local reach = math.max(3, math.min(c.MaxActivationDistance - 1.5, 8))
+			if part and part:IsA("BasePart") then
+				return part.Position, reach
+			end
+			if part and part:IsA("Attachment") then
+				return part.WorldPosition, reach
+			end
+			return nil, 0
+		end
+		return c.Position, 1.5
+	end
+	local tried = {}
+	local deadline = os.clock() + 16
+	while os.clock() < deadline and not state.Cancel do
+		if not inBiome() then
+			return true
+		end
+		local r0 = root()
+		if not r0 then
+			break
+		end
+		local best, bestD, bestReach, bestPos
+		for _, c in ipairs(list) do
+			if not tried[c] and c.Parent then
+				local tp, rc = posOf(c)
+				if tp then
+					local d = (tp - r0.Position).Magnitude
+					if semi.ExitPath and c:GetFullName() == semi.ExitPath then
+						d = d - 1e6
+					end
+					if not bestD or d < bestD then
+						best, bestD, bestReach, bestPos = c, d, rc, tp
+					end
+				end
+			end
+		end
+		if not best then
+			break
+		end
+		tried[best] = true
+		slog("walking to " .. best.Name)
+		bestD = math.max(bestD, 0)
+		local speed = math.max(walkSpeed() * 1.1, walkSpeed() * 1.8, 22)
+		local legEnd = os.clock() + math.min(bestD / speed + 1.5, 7)
+		local lastJump = 0
+		while os.clock() < legEnd and os.clock() < deadline and not state.Cancel do
+			if not inBiome() then
+				pcall(function()
+					semi.ExitPath = best:GetFullName()
+				end)
+				slog("out through " .. best.Name)
+				return true
+			end
+			local r = root()
+			local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+			if not r or not hum then
+				break
+			end
+			local flat = Vector3.new(bestPos.X - r.Position.X, 0, bestPos.Z - r.Position.Z)
+			local dist = (r.Position - bestPos).Magnitude
+			if best:IsA("ProximityPrompt") and dist <= bestReach + 1 then
+				if typeof(fireproximityprompt) == "function" then
+					pcall(fireproximityprompt, best)
+				end
+				local w = 0
+				while w < 1.2 and inBiome() and not state.Cancel do
+					w += RunService.Heartbeat:Wait()
+				end
+				break
+			end
+			pcall(function()
+				hum:MoveTo(bestPos)
+				if flat.Magnitude > 2 then
+					local dir = flat.Unit
+					r.AssemblyLinearVelocity = Vector3.new(dir.X * speed, r.AssemblyLinearVelocity.Y, dir.Z * speed)
+				end
+			end)
+			if os.clock() - lastJump > 0.7 and (dist < 14 or (r.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude < 1) then
+				lastJump = os.clock()
+				jumpNow()
+			end
+			RunService.Heartbeat:Wait()
+		end
+	end
+	return not inBiome()
+end
+
+--!mv:omit
+local function walkOut()
+	status("Semi TP: waiting for the return")
+	local t0 = os.clock()
+	while inBiome() and os.clock() - t0 < 5.5 and not state.Cancel do
+		RunService.Heartbeat:Wait()
+	end
+	if not inBiome() then
+		return true
+	end
+	leaveByExits()
+	if not inBiome() then
+		return true
+	end
+	local arrival = root() and root().Position or nil
+	local backDirs = {}
+	do
+		local r = root()
+		if r then
+			local look = r.CFrame.LookVector
+			local flat = Vector3.new(look.X, 0, look.Z)
+			if flat.Magnitude > 0.1 then
+				backDirs[#backDirs + 1] = -flat.Unit
+				backDirs[#backDirs + 1] = flat.Unit
+			end
+		end
+		backDirs[#backDirs + 1] = Vector3.new(-1, 0, 0)
+	end
+	local stepsDone = 0
+	for _, dir in ipairs(backDirs) do
+		for _ = 1, 2 do
+			if not inBiome() or state.Cancel then
+				break
+			end
+			local r = root()
+			if r and arrival then
+				local origin = r.Position
+				local moveEnd = os.clock() + 0.45
+				while inBiome() and os.clock() < moveEnd and not state.Cancel do
+					pcall(function()
+						r.AssemblyLinearVelocity = Vector3.new(dir.X * 110, 0, dir.Z * 110)
+					end)
+					RunService.Heartbeat:Wait()
+					if (r.Position - origin).Magnitude >= 30 or r.Position.Y < arrival.Y - 6 then
+						break
+					end
+				end
+				pcall(function()
+					r.AssemblyLinearVelocity = Vector3.zero
+				end)
+			end
+			stepsDone += 1
+			task.wait(0.15)
+		end
+		if not inBiome() then
+			break
+		end
+		if arrival and root() then
+			place(arrival)
+		end
+	end
+	slog("went back " .. stepsDone .. " times, inBiome=" .. tostring(inBiome()))
+	local t1 = os.clock()
+	while inBiome() and os.clock() - t1 < 8 and not state.Cancel do
+		RunService.Heartbeat:Wait()
+	end
+	return not inBiome()
+end
+
+--!mv:omit
 local function returnFront(cancelFn)
 	local function cancelled()
 		return alive == false or state.Cancel or (type(cancelFn) == "function" and cancelFn() == true)
 	end
 	local reached = false
 	pcall(function()
+		if inBiome() then
+			walkOut()
+		end
 		local waited = 0
 		while root() and root().Position.Y > 5000 and waited < 8 and not cancelled() do
 			waited += RunService.Heartbeat:Wait()
@@ -11874,6 +12211,12 @@ semi.DodgeRoute = dodgeRoute
 
 --!mv:omit
 local function semiGo(uid, egg)
+	if inBiome() then
+		walkOut()
+		if state.Cancel then
+			return false, "cancelled"
+		end
+	end
 	local startRoot = root()
 	if not startRoot then
 		return false, "Semi TP: no character yet"
@@ -12335,6 +12678,9 @@ end
 								end
 							end
 							state.NestBack = false
+							if inBiome() then
+								walkOut()
+							end
 							local r1 = root()
 							local lineX1 = lineInfo()
 							if r1 and r1.Position.Y < 5000 and r1.Position.X > lineX1 + 800 and (egg - r1.Position).Magnitude > 100 then
