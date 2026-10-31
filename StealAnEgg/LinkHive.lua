@@ -204,7 +204,7 @@ do
 		local roots = {guiParent(), game:GetService("CoreGui"), Players.LocalPlayer:FindFirstChild("PlayerGui")}
 		for _, root in ipairs(roots) do
 			if typeof(root) == "Instance" then
-				for _, name in ipairs({HUB_NAME, "LinkhiveGui", "LinkhiveOverlay", "LinkhiveSteal"}) do
+				for _, name in ipairs({HUB_NAME, "LinkhiveGui", "LinkhiveOverlay", "LinkhiveSteal", "LinkHiveStealCover"}) do
 					local old = root:FindFirstChild(name)
 					if old then pcall(old.Destroy, old) end
 				end
@@ -215,6 +215,7 @@ do
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "LinkhiveGui"
 	gui.ResetOnSpawn = false
+	gui.DisplayOrder = 100
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	gui.IgnoreGuiInset = true
 	pcall(function() gui.Parent = guiParent() end)
@@ -1458,6 +1459,7 @@ do
 					if afWin._logo then watch(afWin._logo) end
 					local winGui = afWin.Gui or guiParent():FindFirstChild(HUB_NAME)
 					if winGui then
+						pcall(function() winGui.DisplayOrder = 100 end)
 						local sliceStart = os.clock()
 						for i, d in ipairs(winGui:GetDescendants()) do
 							watch(d)
@@ -4651,35 +4653,71 @@ do
 		saeApi.NoticeLib = LinkhiveLib
 
 		local stealCoverGui = nil
-		local stealCoverStatusLabel = nil
+		local stealCoverBg = nil
 		local stealCoverTitleLabel = nil
+		local stealCoverSubLabel = nil
+		local stealCoverStatusLabel = nil
+		local stealCoverGen = 0
 
 		--!mv:omit
 		local function hideStealCover()
-			if stealCoverGui then
-				pcall(function()
-					stealCoverGui:Destroy()
-				end)
+			stealCoverGen += 1
+			local curGen = stealCoverGen
+			local currentGui = stealCoverGui
+			local currentBg = stealCoverBg
+			local currentTitle = stealCoverTitleLabel
+			local currentSub = stealCoverSubLabel
+			local currentStatus = stealCoverStatusLabel
+
+			if not currentGui or not currentGui.Parent then
 				stealCoverGui = nil
-				stealCoverStatusLabel = nil
+				stealCoverBg = nil
 				stealCoverTitleLabel = nil
+				stealCoverSubLabel = nil
+				stealCoverStatusLabel = nil
+				return
 			end
+
+			pcall(function()
+				local tInfo = TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+				if currentBg then TweenService:Create(currentBg, tInfo, { BackgroundTransparency = 1 }):Play() end
+				if currentTitle then TweenService:Create(currentTitle, tInfo, { TextTransparency = 1 }):Play() end
+				if currentSub then TweenService:Create(currentSub, tInfo, { TextTransparency = 1 }):Play() end
+				if currentStatus then TweenService:Create(currentStatus, tInfo, { TextTransparency = 1 }):Play() end
+			end)
+
+			task.delay(0.3, function()
+				if stealCoverGen == curGen then
+					if currentGui then
+						pcall(function() currentGui:Destroy() end)
+					end
+					if stealCoverGui == currentGui then
+						stealCoverGui = nil
+						stealCoverBg = nil
+						stealCoverTitleLabel = nil
+						stealCoverSubLabel = nil
+						stealCoverStatusLabel = nil
+					end
+				end
+			end)
 		end
 
 		--!mv:omit
 		local function setStealCoverStatus(text)
 			if stealCoverStatusLabel and stealCoverGui then
 				pcall(function()
-					local t = tostring(text)
+					local t = tostring(text or "")
 					local lower = string.lower(t)
-					if lower:find("going") or lower:find("dodge") or lower:find("run") then
-						t = "Going to the egg..."
-					elseif lower:find("tak") or lower:find("grab") or lower:find("look") then
-						t = "Taking the egg..."
-					elseif lower:find("bring") or lower:find("deliver") or lower:find("drop") or lower:find("treadmill") then
-						t = "Bringing back..."
+					local stage = 1
+					if lower:find("tak") or lower:find("grab") or lower:find("look") or lower:find("steal") then
+						stage = 2
+					elseif lower:find("bring") or lower:find("deliver") or lower:find("drop") or lower:find("treadmill") or lower:find("safe") then
+						stage = 3
 					end
-					stealCoverStatusLabel.Text = t
+					local s1 = stage == 1 and '<font color="#FFFFFF"><b>Teleporting to the egg...</b></font>' or '<font color="#777777">Teleporting to the egg...</font>'
+					local s2 = stage == 2 and '<font color="#FFFFFF"><b>Stealing the egg...</b></font>' or '<font color="#777777">Stealing the egg...</font>'
+					local s3 = stage == 3 and '<font color="#FFFFFF"><b>Bringing to the safe zone...</b></font>' or '<font color="#777777">Bringing to the safe zone...</font>'
+					stealCoverStatusLabel.Text = s1 .. ' <font color="#444444">|</font> ' .. s2 .. ' <font color="#444444">|</font> ' .. s3
 				end)
 			end
 		end
@@ -4699,46 +4737,54 @@ do
 
 		--!mv:omit
 		local function showStealCover(petName)
-			hideStealCover()
-			--[[ TEMP: full-screen cover disabled so the game view stays visible
+			stealCoverGen += 1
+			local curGen = stealCoverGen
+			local nameText = "Stealing " .. tostring(petName or "Egg") .. "..."
+
+			if stealCoverGui and stealCoverGui.Parent and stealCoverBg then
+				if stealCoverTitleLabel then
+					stealCoverTitleLabel.Text = nameText
+				end
+				setStealCoverStatus("going")
+				pcall(function()
+					local tInfo = TweenInfo.new(0.3, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+					TweenService:Create(stealCoverBg, tInfo, { BackgroundTransparency = 0 }):Play()
+					if stealCoverTitleLabel then TweenService:Create(stealCoverTitleLabel, tInfo, { TextTransparency = 0 }):Play() end
+					if stealCoverSubLabel then TweenService:Create(stealCoverSubLabel, tInfo, { TextTransparency = 0 }):Play() end
+					if stealCoverStatusLabel then TweenService:Create(stealCoverStatusLabel, tInfo, { TextTransparency = 0 }):Play() end
+				end)
+				return
+			end
+
+			if stealCoverGui then
+				pcall(function() stealCoverGui:Destroy() end)
+				stealCoverGui = nil
+			end
+
 			local screen = Instance.new("ScreenGui")
 			screen.Name = "LinkHiveStealCover"
 			screen.IgnoreGuiInset = true
 			screen.ResetOnSpawn = false
-			screen.DisplayOrder = 999999
+			screen.DisplayOrder = 10
 
 			local bg = Instance.new("Frame")
+			bg.Name = "Background"
 			bg.Size = UDim2.fromScale(1, 1)
 			bg.Position = UDim2.fromScale(0, 0)
-			bg.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
-			bg.BackgroundTransparency = 0
+			bg.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+			bg.BackgroundTransparency = 1
 			bg.BorderSizePixel = 0
-			bg.Active = true
+			bg.Active = false
 			bg.Parent = screen
+			stealCoverBg = bg
 
-			local card = Instance.new("Frame")
-			card.Size = UDim2.fromOffset(460, 140)
-			card.AnchorPoint = Vector2.new(0.5, 0.5)
-			card.Position = UDim2.fromScale(0.5, 0.5)
-			card.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
-			card.BorderSizePixel = 0
-			card.Parent = bg
-
-			local corner = Instance.new("UICorner")
-			corner.CornerRadius = UDim.new(0, 12)
-			corner.Parent = card
-
-			local stroke = Instance.new("UIStroke")
-			stroke.Color = Color3.fromRGB(50, 50, 60)
-			stroke.Thickness = 1.2
-			stroke.Parent = card
-
-			local pad = Instance.new("UIPadding")
-			pad.PaddingTop = UDim.new(0, 16)
-			pad.PaddingBottom = UDim.new(0, 16)
-			pad.PaddingLeft = UDim.new(0, 20)
-			pad.PaddingRight = UDim.new(0, 20)
-			pad.Parent = card
+			local centerFrame = Instance.new("Frame")
+			centerFrame.Name = "CenterContainer"
+			centerFrame.Size = UDim2.new(1, -40, 0, 100)
+			centerFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+			centerFrame.Position = UDim2.fromScale(0.5, 0.5)
+			centerFrame.BackgroundTransparency = 1
+			centerFrame.Parent = bg
 
 			local list = Instance.new("UIListLayout")
 			list.FillDirection = Enum.FillDirection.Vertical
@@ -4746,66 +4792,68 @@ do
 			list.VerticalAlignment = Enum.VerticalAlignment.Center
 			list.SortOrder = Enum.SortOrder.LayoutOrder
 			list.Padding = UDim.new(0, 8)
-			list.Parent = card
+			list.Parent = centerFrame
 
 			local title = Instance.new("TextLabel")
+			title.Name = "TitleLabel"
 			title.LayoutOrder = 1
-			title.Size = UDim2.new(1, 0, 0, 26)
+			title.Size = UDim2.new(1, 0, 0, 32)
 			title.BackgroundTransparency = 1
 			title.Font = Enum.Font.GothamBold
-			title.TextSize = 20
-			title.TextColor3 = Color3.fromRGB(245, 245, 250)
-			title.Text = "Stealing " .. tostring(petName or "Egg") .. "..."
+			title.TextSize = 22
+			title.TextColor3 = Color3.fromRGB(255, 255, 255)
+			title.Text = nameText
+			title.TextTransparency = 1
 			title.TextXAlignment = Enum.TextXAlignment.Center
-			title.Parent = card
-			title.Name = "TitleLabel"
+			title.Parent = centerFrame
 			stealCoverTitleLabel = title
 
 			local sub = Instance.new("TextLabel")
 			sub.Name = "SubLabel"
 			sub.LayoutOrder = 2
-			sub.Size = UDim2.new(1, 0, 0, 32)
+			sub.Size = UDim2.new(1, 0, 0, 24)
 			sub.BackgroundTransparency = 1
 			sub.Font = Enum.Font.Gotham
-			sub.TextSize = 12
+			sub.TextSize = 13
 			sub.TextColor3 = Color3.fromRGB(160, 160, 170)
-			sub.Text = "If it's failed, your stats is too low or ping is too high. try another steal method."
+			sub.Text = "If the steal failed, your account stats were too low. or your ping were too high."
+			sub.TextTransparency = 1
 			sub.TextWrapped = true
 			sub.TextXAlignment = Enum.TextXAlignment.Center
-			sub.Parent = card
+			sub.Parent = centerFrame
+			stealCoverSubLabel = sub
 
 			local statusLabel = Instance.new("TextLabel")
 			statusLabel.Name = "StatusLabel"
-			statusLabel.LayoutOrder = 3
-			statusLabel.Size = UDim2.new(1, 0, 0, 22)
+			statusLabel.Size = UDim2.new(1, -40, 0, 30)
+			statusLabel.AnchorPoint = Vector2.new(0.5, 1)
+			statusLabel.Position = UDim2.new(0.5, 0, 1, -40)
 			statusLabel.BackgroundTransparency = 1
 			statusLabel.Font = Enum.Font.GothamMedium
-			statusLabel.TextSize = 14
-			statusLabel.TextColor3 = Color3.fromRGB(245, 180, 50)
-			statusLabel.Text = "Going to the egg..."
+			statusLabel.TextSize = 13
+			statusLabel.TextColor3 = Color3.fromRGB(180, 180, 190)
+			statusLabel.TextTransparency = 1
+			statusLabel.RichText = true
 			statusLabel.TextXAlignment = Enum.TextXAlignment.Center
-			statusLabel.Parent = card
+			statusLabel.Parent = bg
 			stealCoverStatusLabel = statusLabel
 
-			local targetParent = nil
-			if typeof(gethui) == "function" then
-				pcall(function()
-					targetParent = gethui()
-				end)
-			end
-			if not targetParent then
-				local coreGui = game:GetService("CoreGui")
-				pcall(function()
-					local _ = coreGui.Name
-					targetParent = coreGui
-				end)
-			end
+			setStealCoverStatus("going")
+
+			local targetParent = guiParent()
 			if not targetParent then
 				targetParent = localPlayer:FindFirstChildOfClass("PlayerGui")
 			end
 			screen.Parent = targetParent
 			stealCoverGui = screen
-			]]
+
+			pcall(function()
+				local tInfo = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+				TweenService:Create(bg, tInfo, { BackgroundTransparency = 0 }):Play()
+				TweenService:Create(title, tInfo, { TextTransparency = 0 }):Play()
+				TweenService:Create(sub, tInfo, { TextTransparency = 0 }):Play()
+				TweenService:Create(statusLabel, tInfo, { TextTransparency = 0 }):Play()
+			end)
 		end
 
 		saeApi.HideStealCover = hideStealCover
@@ -12495,7 +12543,7 @@ end
 				function E.deliver(uid, cancelFn)
 					state.Cancel = false
 					state.Uid = uid
-					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Blatant"
+					local isYslem = saeApi.SafeCarry.Yslem or saeApi.SafeCarry.InstantSteal or saeApi.SafeCarry.Teleport or saeApi.Method.Current() == "Blatant" or saeApi.Method.Current() == "Instant Steal"
 					if isYslem then
 						saeApi.SetStealCoverStatus("Bringing back...")
 					end
@@ -12659,7 +12707,7 @@ end
 					end)
 
 					local delivered = false
-					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Blatant"
+					local isYslem = saeApi.SafeCarry.Yslem or saeApi.SafeCarry.InstantSteal or saeApi.SafeCarry.Teleport or saeApi.Method.Current() == "Blatant" or saeApi.Method.Current() == "Instant Steal"
 					if isYslem then
 						local petName = nil
 						pcall(function()
@@ -13484,7 +13532,7 @@ end
 
 				if (saeApi.SafeCarry.Teleport or saeApi.SafeCarry.InstantSteal or saeApi.SafeCarry.Yslem) and saeApi.GoMethod.Active() ~= "Semi TP" then
 					local isInstantSteal = saeApi.SafeCarry.InstantSteal == true
-					local isYslem = saeApi.SafeCarry.Yslem or saeApi.Method.Current() == "Blatant"
+					local isYslem = saeApi.SafeCarry.Yslem or saeApi.SafeCarry.InstantSteal or saeApi.SafeCarry.Teleport or saeApi.Method.Current() == "Blatant" or saeApi.Method.Current() == "Instant Steal"
 					if isYslem then
 						saeApi.ShowStealCover(saeApi.GetEggPetName(targetEgg))
 						saeApi.SetStealCoverStatus("Going to the egg...")
@@ -23603,6 +23651,7 @@ lib.AntiGuardUI = AntiGuardUI
 
 local setFlashRequest = AntiGuardUI.SetFlash or function() end
 local ScreenGui = AntiGuardUI.ScreenGui or Instance.new("ScreenGui")
+pcall(function() ScreenGui.DisplayOrder = 100 end)
 local findCarriedModel
 
 findCarriedModel = MV_OMIT(function()

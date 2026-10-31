@@ -273,8 +273,12 @@ def centurion():
                     else:
                         m = re.match(rb"function ([A-Za-z_]\w*)(.*)$", rest)
                         new = head + m.group(1) + b" = " + macro + b"(function" + m.group(2)
-                    edits.append((l0, 0, l0, len(lines[l0]), new))
-                    edits.append((l1, c1, l1, c1, b")"))
+                    if l0 == l1:
+                        new = new.rstrip(b"\r") + b")" + (b"\r" if lines[l0].endswith(b"\r") else b"")
+                        edits.append((l0, 0, l0, len(lines[l0]), new))
+                    else:
+                        edits.append((l0, 0, l0, len(lines[l0]), new))
+                        edits.append((l1, c1, l1, c1, b")"))
                     walk(node["func"], True)
                     return
         if t == "AstExprCall" and node["func"].get("type") == "AstExprGlobal" and node["func"].get("global") == "MV_OMIT":
@@ -300,13 +304,16 @@ def centurion():
             for k in range(l0 + 1, l1 + 1):
                 lines[k] = None
     out = [l for i, l in enumerate(lines) if l is not None and i not in dropped]
-    assert out[0] == b"if not MV_OBFUSCATED then"
-    end = out.index(b"end")
+    nl = b"\r\n" if out and out[0].endswith(b"\r") else b"\n"
+    assert out[0].rstrip(b"\r") == b"if not MV_OBFUSCATED then"
+    end = next(i for i, l in enumerate(out) if l.rstrip(b"\r") == b"end")
     shim = [b"if not CTN_OBFUSCATED then",
             b'\tlocal shimEnv = typeof(getgenv) == "function" and getgenv() or _G',
             b"\tshimEnv.CTN_NO_VIRTUALIZE = function(fn) return fn end",
             b"\tshimEnv.CTN_JIT = function(fn) return fn end",
             b"end"]
+    if nl == b"\r\n":
+        shim = [s + b"\r" for s in shim]
     CENTURION.write_bytes(b"\n".join(shim + out[end + 1:]))
     print(f"wrote {CENTURION.name}: {len(edits)} edits")
     return 0
