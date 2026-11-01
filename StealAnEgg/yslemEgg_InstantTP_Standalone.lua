@@ -1711,9 +1711,9 @@ local function instantTP(uid)
 	local viewFrozen = viewState ~= nil
 	local extSemiFrozen = false
 	local semiFrozen = viewFrozen or extSemiFrozen
-	local laneZ = math.clamp(r.Position.Z, -425, -300)
+	local landing = DODGE_DROP_POINT
+	local laneZ = landing.Z
 	local hopZ = math.clamp(r.Position.Z, -425, -300)
-	local landing = Vector3.new(lineX + CFG.LandOffset, lineY + 3.35, laneZ)
 	local semiKind = viewFrozen and semi.Kind or nil
 	local semiPlain = viewFrozen and semi.Plain or false
 	local semiSlowRun = viewFrozen and semi.SlowRun or false
@@ -1790,15 +1790,15 @@ local function instantTP(uid)
 		return false
 	end
 
-	status("Instant TP: landing next to the line")
+	status("Instant TP: landing at the drop spot")
 	landing = Vector3.new(landing.X, groundY(landing, landing.Y), landing.Z)
 	local function onSpot()
 		local current = root()
-		return current ~= nil and current.Position.X <= landing.X + 12 and math.abs(current.Position.Y - landing.Y) <= 10
+		return current ~= nil and (Vector3.new(current.Position.X - landing.X, 0, current.Position.Z - landing.Z)).Magnitude <= 12 and math.abs(current.Position.Y - landing.Y) <= 10
 	end
 	local function land()
 		local current = root()
-		if current and current.Position.X <= landing.X + 1 and math.abs(current.Position.Y - landing.Y) <= 10 then
+		if current and (Vector3.new(current.Position.X - landing.X, 0, current.Position.Z - landing.Z)).Magnitude <= 3 and math.abs(current.Position.Y - landing.Y) <= 10 then
 			pcall(function()
 				current.AssemblyLinearVelocity = Vector3.zero
 			end)
