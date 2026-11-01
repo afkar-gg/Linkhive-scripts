@@ -1338,9 +1338,10 @@ local function groundY(position, fallback)
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = { localPlayer.Character }
 		params.IgnoreWater = true
-		local hit = workspace:Raycast(Vector3.new(position.X, 500, position.Z), Vector3.new(0, -600, 0), params)
-		if hit and hit.Position.Y > -50 and hit.Position.Y < 400 then
-			y = hit.Position.Y + 3
+		params.RespectCanCollide = true
+		local hit = workspace:Raycast(position + Vector3.new(0, 60, 0), Vector3.new(0, -140, 0), params)
+		if hit and hit.Material ~= Enum.Material.Water and math.abs(hit.Position.Y - fallback) < 40 then
+			y = hit.Position.Y + 3.5
 		end
 	end)
 	return y
@@ -1682,10 +1683,11 @@ local function landFor(at, uid, approachDir, high)
 	end
 	local base = Vector3.new(at.X + dir.X * stand, at.Y + 3, at.Z + dir.Z * stand)
 	if high then
-		local hitHigh = groundAt(base, high)
-		if hitHigh and math.abs(hitHigh.Y - at.Y) < 40 then
-			return Vector3.new(base.X, hitHigh.Y + standHeight(), base.Z)
+		local top = groundAt(base, at.Y + 160)
+		if top and math.abs(top.Y - at.Y) < 150 then
+			return Vector3.new(base.X, top.Y + standHeight(), base.Z)
 		end
+		return nil
 	end
 	local hit = groundAt(base, at.Y + 6)
 	if hit and math.abs(hit.Y - at.Y) < 12 then
@@ -1903,6 +1905,11 @@ local function instantTP(uid)
 				releaseView()
 			end
 			dropClone()
+			local restealDelay = math.max(0.05, ping * 1.5)
+			local waitStart = os.clock()
+			while os.clock() - waitStart < restealDelay and not state.Cancel do
+				RunService.Heartbeat:Wait()
+			end
 			status("Instant TP: taking the egg back")
 			local tookBack = grab(uid, 3) or regrab(uid)
 			for _ = 1, 3 do
@@ -2383,23 +2390,7 @@ local function dodgeRoute(ctx)
 		return state.Carrying and (not ctx.Uid or not state.Uid or state.Uid == ctx.Uid)
 	end
 	local function near(a, b, d)
-		return (Vector3.new(a.X - b.X, 0, a.Z - b.Z)).Magnitude <= d
-	end
-	local eggPos = ctx.EggPos()
-	if not eggPos then
-		return false
-	end
-	local from = root() and root().Position or Vector3.zero
-	local at = landFor(eggPos, ctx.Uid, nil, math.max(from.Y + 20, 140)) or eggPos
-	local function placeAt(p)
-		local r = root()
-		if r then
-			pcall(function()
-				r.CFrame = CFrame.new(p) * r.CFrame.Rotation
-				r.AssemblyLinearVelocity = Vector3.zero
-				r.AssemblyAngularVelocity = Vector3.zero
-			end)
-		end
+		return a and b and (Vector3.new(a.X - b.X, 0, a.Z - b.Z)).Magnitude <= d
 	end
 	local function pinFor(point, t, stopWhen)
 		local w = 0
@@ -2408,15 +2399,25 @@ local function dodgeRoute(ctx)
 				return true
 			end
 			local r = root()
-			if r and (r.Position - point).Magnitude > 1.5 then
-				placeAt(point)
+			if r and (r.Position - point).Magnitude > 1 then
+				place(point)
 			end
 			w += RunService.Heartbeat:Wait()
 		end
 		return stopWhen ~= nil and stopWhen() or false
 	end
-
-	placeAt(DODGE_BASE)
+	if not root() then
+		return false
+	end
+	getOffTreadmill()
+	local eggPos = ctx.EggPos()
+	local at = ctx.LandFor(eggPos)
+	if not at then
+		slog("Dodge route: no ground next to the egg")
+		return false
+	end
+	local from = DODGE_BASE
+	place(DODGE_BASE)
 	pinFor(DODGE_BASE, 0.15)
 	local ping = netPing()
 	local r1Wait = math.max(2.4, DODGE_R1_WAIT + ping * 3)
@@ -2433,12 +2434,15 @@ local function dodgeRoute(ctx)
 	local r1At = r1 and state.PulledAt or nil
 	local r2At = nil
 	if r1At then
-		local nearAt = state.RelocPos and near(state.RelocPos, at, 25)
-		if nearAt then
+		local toStart = state.RelocPos and near(state.RelocPos, at, 25) and "the arrival" or (state.RelocPos and string.format("%.0f %.0f %.0f", state.RelocPos.X, state.RelocPos.Y, state.RelocPos.Z) or "?")
+		slog(string.format("Dodge route: R1 %.2f s after the jump, target %s", r1At - jumpAt, toStart))
+		if state.RelocPos and near(state.RelocPos, at, 25) then
 			r2At = r1At
 		else
+			local tripStart = os.clock()
 			pinFor(DODGE_TRIP, DODGE_TRIP_HOLD)
-			placeAt(at)
+			place(at)
+			slog(string.format("Dodge route: round trip held %.2f s, back on the arrival", os.clock() - tripStart))
 			local mark = state.PulledAt
 			pinFor(at, r2Wait, function()
 				if state.PulledAt > mark then
@@ -2451,10 +2455,14 @@ local function dodgeRoute(ctx)
 				return false
 			end)
 		end
+	else
+		slog(string.format("Dodge route: no Relocate within %.2f s after the jump (ping %.0f ms)", r1Wait, ping * 1000))
 	end
-	if not r2At and r1At then
-		placeAt(DODGE_BASE)
-		slog("Dodge route: jump rejected (r1)")
+	if r2At then
+		slog(string.format("Dodge route: R2 to the arrival %.2f s after R1", r2At - (r1At or r2At)))
+	elseif r1At then
+		slog("Dodge route: no R2 to the arrival: the server did not accept the jump, back to the base")
+		place(DODGE_BASE)
 		return false
 	end
 	progress(0.3, "Jump accepted")
@@ -2465,16 +2473,16 @@ local function dodgeRoute(ctx)
 	while not held() and waited < grabLimit and not state.Cancel do
 		local r = root()
 		local egg = ctx.EggPos() or eggPos
-		if r and egg and (r.Position - at).Magnitude > 1.5 then
-			placeAt(at)
+		if r and (r.Position - at).Magnitude > 1.5 then
+			place(at)
 		end
 		local dt = RunService.Heartbeat:Wait()
 		waited += dt
 		since += dt
-		if since >= 0.1 then
+		if since >= CFG.GrabInterval then
 			since = 0
-			local prompt = promptNear(egg, 10)
-			if prompt then
+			local prompt = promptNear(egg, 12)
+			if prompt and typeof(fireproximityprompt) == "function" then
 				pcall(function()
 					prompt.HoldDuration = 0
 				end)
@@ -2495,10 +2503,10 @@ local function dodgeRoute(ctx)
 	end
 	slog(string.format("Dodge route: carrying=%s %.2f s after the jump", tostring(held()), os.clock() - jumpAt))
 	if not held() then
-		placeAt(DODGE_BASE)
+		place(DODGE_BASE)
 		return false
 	end
-	return true
+	return "near"
 end
 
 semi.DodgeRoute = dodgeRoute
@@ -2512,8 +2520,10 @@ local function semiGo(uid, egg)
 	end
 	local startRoot = root()
 	if not startRoot then
-		return false, "no character"
+		return false, "Semi TP: no character yet"
 	end
+	local character = localPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local startCF = startRoot.CFrame
 	local cache = { At = 0, Pos = egg }
 	local function eggPos()
@@ -2521,38 +2531,111 @@ local function semiGo(uid, egg)
 	end
 
 	local camera = workspace.CurrentCamera
-	local startCam = camera and camera.CFrame or nil
-	local wasForced = viewState and viewState.Forced
-	if not freezeView(localPlayer.Character, Vector3.new(0, 0, 0), startCam, wasForced) then
-		return false, "freeze failed"
-	end
-	semi.Kind = "dodge"
-	semi.Home = startCF.Position
+	local camOffset = camera and (camera.CFrame.Position - startRoot.Position) or Vector3.new(0, 8, 14)
+	local camRot = camera and camera.CFrame.Rotation or CFrame.new()
+
+	semi.Kind, semi.AtDrop, semi.Home, semi.Plain = nil, false, nil, false
+	slog(string.format("Semi TP from %.0f,%.0f,%.0f to the egg %.0f,%.0f,%.0f", startRoot.Position.X, startRoot.Position.Y, startRoot.Position.Z, egg.X, egg.Y, egg.Z))
 
 	if Vector3.new(egg.X - startRoot.Position.X, 0, egg.Z - startRoot.Position.Z).Magnitude <= 60 then
 		semi.Kind = "decoy"
 		semi.AtDrop = true
-		return true, { Plain = true }
+		local spotAt = startRoot.Position
+		local okFreeze = freezeView(character, Vector3.zero, nil)
+		semi.Home = okFreeze and spotAt or nil
+		slog("egg close: decoy at home, frozen=" .. tostring(okFreeze))
+		return true, { Decoy = true }
 	end
 
+	semi.Kind = "semi"
+	semi.AtDrop = true
+	for _ = 1, 3 do
+		RunService.Heartbeat:Wait()
+	end
+	local shieldSince = os.clock()
+	while not swapped() and os.clock() - shieldSince < 5 and not state.Cancel do
+		pcall(function()
+			local r0 = root()
+			if r0 then
+				r0.AssemblyLinearVelocity = Vector3.zero
+			end
+			if humanoid then
+				humanoid:Move(Vector3.zero, false)
+			end
+		end)
+		RunService.Heartbeat:Wait()
+	end
+	slog(string.format("shield=%s after %.2f s", tostring(swapped()), os.clock() - shieldSince))
+	local safeStand = Vector3.new(RELAY_SAFE.X, groundY(RELAY_SAFE, RELAY_SAFE.Y), RELAY_SAFE.Z)
+	local atNow = root()
+	local lineNow = lineInfo()
+	local needMove = atNow and Vector3.new(atNow.Position.X - safeStand.X, 0, atNow.Position.Z - safeStand.Z).Magnitude > 3
+	if needMove then
+		if atNow.Position.X > lineNow + 100 then
+			status("Semi TP: hopping back to the base first")
+			returnFront()
+			if state.Cancel then
+				return false, "cancelled"
+			end
+		end
+		status("Semi TP: going to the safe-zone point")
+		place(safeStand)
+		for _ = 1, 8 do
+			RunService.Heartbeat:Wait()
+		end
+		pcall(function()
+			local r1 = root()
+			if r1 then
+				r1.AssemblyLinearVelocity = Vector3.zero
+				r1.AssemblyAngularVelocity = Vector3.zero
+			end
+		end)
+	end
+	local freezeAt = root()
+	local freezeSpot = freezeAt and freezeAt.Position or safeStand
+	local function freezeNow()
+		return freezeView(character, Vector3.zero, CFrame.new(freezeSpot + camOffset) * camRot)
+	end
+	local okFreeze = freezeNow()
+	if not okFreeze then
+		releaseView()
+		okFreeze = freezeNow()
+	end
+	semi.Home = okFreeze and freezeSpot or nil
+	slog("player frozen at the safe-zone point = " .. tostring(okFreeze))
+	for _ = 1, 6 do
+		RunService.Heartbeat:Wait()
+	end
+	pcall(function()
+		local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+		if hum then
+			semi.Rotate = { Hum = hum, Old = hum.AutoRotate }
+			hum.AutoRotate = false
+		end
+	end)
+
+	local approachDir = nil
+	pcall(function()
+		local flat = Vector3.new(startRoot.Position.X - egg.X, 0, startRoot.Position.Z - egg.Z)
+		if flat.Magnitude > 1 then
+			approachDir = flat.Unit
+		end
+	end)
+	local function landForAt(at, high)
+		return landFor(at, uid, approachDir, high)
+	end
+	semi.LandFor = landForAt
+
 	status("Dodge: jump to the egg")
-	local touchWon = dodgeRoute({ Uid = uid, EggPos = eggPos, LandFor = landFor, Grab = grab })
+	local touchWon = dodgeRoute({ Uid = uid, EggPos = eggPos, LandFor = landForAt, Grab = grab })
 	slog("Dodge route: " .. tostring(touchWon))
 	if not touchWon then
 		releaseView()
-		local r = root()
-		if r then
-			pcall(function()
-				r.CFrame = startCF
-				r.AssemblyLinearVelocity = Vector3.zero
-				r.AssemblyAngularVelocity = Vector3.zero
-			end)
-		end
-		task.wait(0.2)
-		return false, "Dodge: the jump to the egg was not accepted"
+		fpsOff()
+		place(safeStand)
+		return false, "dodge route failed"
 	end
-	semi.Plain = true
-	return true, { Arrived = true, Plain = false, Decoy = true, Ratio = 1.05 }
+	return true, { Arrived = touchWon == "near" }
 end
 
 local blackout = { Enabled = true, Gui = nil, Sounds = {}, Links = {}, MasterOld = nil }
