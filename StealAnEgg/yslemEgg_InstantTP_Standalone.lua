@@ -1,6 +1,5 @@
 -- yslemEgg | Instant TP
--- Pick a pet (icon + value), press Steal. Dodge full: the player stays frozen where they stand, the body (the clown) jumps from the base onto the egg,
--- plants a clown, takes the egg, drops it, visits the treadmill, comes back through the clown and delivers.
+-- Pick a pet (icon + value), press Steal.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,38 +8,30 @@ local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local localPlayer = Players.LocalPlayer
 
-
-
------------------------------------------------------------------- settings
 local CFG = {
-	SpeedCap = 1.15, -- never above 115% of the walk speed
-	HopRatio = 1.515, -- hop distance = walk speed * ratio (a distance, not a speed)
+	SpeedCap = 1.15,
+	HopRatio = 1.515,
 	HopMin = 40,
-	HopGap = 0.06, -- seconds between two hops (learned: grows after a pull-back, shrinks after a clean hop)
+	HopGap = 0.06,
 	HopGapMin = 0.06,
 	HopGapMax = 0.2,
+	BaseGapMin = 0.06,
+	BaseGapMax = 0.2,
+	BaseSettle = 0.08,
 	HopRetries = 6,
-	HopLift = 42, -- height of the hops above the start
-	DimStep = 40, -- inside the Halloween dimension a teleport is a step of 40 studs per frame
-	LandOffset = 14, -- landing spot in front of the line
+	HopLift = 42,
+	DimStep = 40,
+	LandOffset = 14,
 	LandSettle = 0.08,
 	DropDelay = 0.05,
 	GrabInterval = 0.03,
-	RegrabFar = 40, -- egg further than this: teleport onto it, otherwise run to it
-	Height = 70, -- the safe-zone run starts above the base and comes down
+	RegrabFar = 40,
+	Height = 70,
 	ClimbShare = 0.5,
 	CarryRatio = 0.9,
 	EasyRatio = 1.3,
 }
 
--- Method: Relay: the drop lane (randomised a little each time) and the safe-zone point where the egg is banked
-local RELAY_DROP = Vector3.new(554.071, 70.276, -395.573)
-local RELAY_JITTER = 16
-local RELAY_STEP = 500
-local RELAY_LIFT = 40
-local RELAY_GAP_MIN = 0.14
-local RELAY_GAP_MAX = 0.16
-local RELAY_PACE_RATIO = 7.5
 local RELAY_SAFE = Vector3.new(542.93, 71.5, -405.58)
 local PRE_GRAB_DELAY = 1.5
 local RUN_RATIO = 1.05
@@ -61,25 +52,8 @@ local DODGE_TRIP_HOLD = 0.15
 local DODGE_R1_WAIT = 1.2
 local DODGE_R2_WAIT = 1.6
 local DODGE_PICK_DELAY = 0.35
-local ISLAND_BACK = 2
-local ISLANDS = {
-	{ "Forest", 600, 661 },
-	{ "Lake", 722, 811 },
-	{ "Desert", 901, 1013 },
-	{ "Jungle", 1125, 1265 },
-	{ "Snow", 1405, 1582 },
-	{ "Volcano", 1759, 1962 },
-	{ "Abyss Ocean", 2166, 2400 },
-	{ "Prehistoric", 2634, 2920 },
-	{ "Cosmic", 3207, 3567 },
-	{ "Cherry Blossom", 3928, 4170 },
-	{ "Titan Temple", 4411, 5129 },
-	{ "Light Dark", 5577, 6000 },
-	{ "Enchanted Forest", 6524, math.huge },
-}
+local MAX_ATTEMPTS = 3
 
-
------------------------------------------------------------------- game handles
 local function safeRequire(getter)
 	local ok, result = pcall(function()
 		return require(getter())
@@ -91,6 +65,8 @@ local networkingFolder = ReplicatedStorage:WaitForChild("Packages"):WaitForChild
 local EggState = safeRequire(function() return ReplicatedStorage.Client.EggState end)
 local Assets = safeRequire(function() return ReplicatedStorage.Data.Assets end)
 local Mutations = safeRequire(function() return ReplicatedStorage.Shared.Modules.Mutations end)
+local AreaEggSlotIdentity = safeRequire(function() return ReplicatedStorage.Shared.Identity.AreaEggSlotIdentity end)
+local TreadmillUtil = safeRequire(function() return ReplicatedStorage.Shared.Util.TreadmillUtil end)
 
 local function remote(name)
 	return networkingFolder:FindFirstChild(name)
@@ -101,28 +77,7 @@ local function root()
 	return character and character:FindFirstChild("HumanoidRootPart")
 end
 
--- "Humanoid Swap" (the default shield): the character runs on a copy of its humanoid,
--- the original is kept out of the character while we steal.
 local shield = { Original = nil, Clone = nil, Links = {}, Connection = nil, Added = nil }
-
-local function walkSpeed()
-	local character = localPlayer.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local speed = humanoid and humanoid.WalkSpeed or 16
-	if shield.Original and shield.Original.Health > 0 then
-		speed = math.min(speed, shield.Original.WalkSpeed)
-	end
-	local ok, result = pcall(function()
-		local stat = localPlayer:FindFirstChild("leaderstats")
-		stat = stat and stat:FindFirstChild("Speed")
-		local util = require(ReplicatedStorage.Shared.Util.TreadmillUtil)
-		return stat and util.SpeedPowerToWalkSpeed(stat.Value) or nil
-	end)
-	if ok and type(result) == "number" and result > 0 then
-		speed = math.min(speed, result)
-	end
-	return speed
-end
 
 local function shieldControls(humanoid)
 	pcall(function()
@@ -296,9 +251,9 @@ local function shieldStop()
 	shieldUndo()
 end
 
------------------------------------------------------------------- carry / delivery state
 local alive = true
-local state = { Carrying = false, Uid = nil, Delivered = 0, Busy = false, Cancel = false, Mult = 1, PulledAt = 0, HeldSeen = 0, GuessedDrop = false }
+local state = { Carrying = false, Uid = nil, Delivered = 0, Busy = false, Cancel = false, Mult = 1, PulledAt = 0, HeldSeen = 0, GuessedDrop = false, RelocPos = nil, WakeReq = 0, CarryAt = nil, Ragdoll = false }
+local semi = { Dodge = true, DodgeGo = true, TakeFirstHit = true, WakeWait = 2.8, Frozen = false, Home = nil, Kind = nil, AtDrop = false, SlowRun = false, Fails = 0, ResetDone = false, Rotate = nil, ExitPath = nil, Log = {} }
 
 local function progress(frac, text)
 	local f = state.Progress
@@ -307,10 +262,74 @@ local function progress(frac, text)
 	end
 end
 
+local function swapped()
+	return shield.Clone ~= nil and shield.Original ~= nil
+end
+
+local function walkSpeed()
+	local ok, result = pcall(function()
+		local leaderstats = localPlayer:FindFirstChild("leaderstats")
+		leaderstats = leaderstats and leaderstats:FindFirstChild("Speed")
+		return leaderstats and TreadmillUtil and TreadmillUtil.SpeedPowerToWalkSpeed(leaderstats.Value) or nil
+	end)
+	if ok and tonumber(result) and result > 0 then
+		return result
+	end
+	local character = localPlayer.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	local speed = humanoid and humanoid.WalkSpeed or 16
+	if shield.Original and shield.Original.Health > 0 then
+		speed = math.max(speed, shield.Original.WalkSpeed)
+	end
+	return math.max(speed, 16)
+end
+
+local function netPing()
+	local ping = 0.1
+	pcall(function()
+		local stats = game:GetService("Stats")
+		local item = stats.Network.ServerStatsItem["Data Ping"]
+		ping = item:GetValue() / 1000
+	end)
+	if ping == 0.1 then
+		pcall(function()
+			ping = localPlayer:GetNetworkPing()
+		end)
+	end
+	return math.clamp(tonumber(ping) or 0.1, 0.02, 1.5)
+end
+
+local function applyLag()
+	local lag = netPing()
+	CFG.HopGapMin = CFG.BaseGapMin + lag * 0.5
+	CFG.HopGapMax = math.max(CFG.BaseGapMax, CFG.HopGapMin + 0.14)
+	CFG.LandSettle = CFG.BaseSettle + lag * 0.6
+	CFG.HopGap = math.max(CFG.HopGap, CFG.HopGapMin)
+	return lag
+end
+
+local function slog(msg)
+	local r = root()
+	local entry = string.format("%.1f %s | y=%s", os.clock() % 1000, msg, r and string.format("%.0f", r.Position.Y) or "nil")
+	local list = semi.Log
+	list[#list + 1] = entry
+	if #list > 300 then
+		table.remove(list, 1)
+	end
+end
+
+pcall(function()
+	if typeof(getgenv) == "function" then
+		getgenv().YslemSemiReport = function()
+			return table.concat(semi.Log, "\n")
+		end
+	end
+end)
+
 if type(EggState) == "table" and type(EggState.CarryChanged) == "table" and type(EggState.CarryChanged.Connect) == "function" then
-	EggState.CarryChanged:Connect(function(arg)
-		local carrying = type(arg) == "table" and arg.IsCarrying == true
-		if carrying and arg.GuardDisabled == true then
+	EggState.CarryChanged:Connect(function(carryPayload)
+		local carrying = type(carryPayload) == "table" and carryPayload.IsCarrying == true
+		if carrying and carryPayload.GuardDisabled == true then
 			carrying = false
 		end
 		state.GuessedDrop = false
@@ -320,11 +339,13 @@ if type(EggState) == "table" and type(EggState.CarryChanged) == "table" and type
 				state.CarryAt = os.clock()
 				state.CarryLogged = false
 			end
-			state.WakeReq = arg.RunBackWakeDelayRequired
+			state.WakeReq = carryPayload.RunBackWakeDelayRequired
+		else
+			state.CarryAt = nil
 		end
-		if carrying and type(arg.Uid) == "string" then
-			state.Uid = arg.Uid
-			local mult = tonumber(arg.SpeedMultiplier)
+		if carrying and type(carryPayload.Uid) == "string" then
+			state.Uid = carryPayload.Uid
+			local mult = tonumber(carryPayload.SpeedMultiplier)
 			if mult and mult > 0 then
 				state.Mult = mult
 			end
@@ -347,37 +368,43 @@ pcall(function()
 	end)
 end)
 
--- the server pulling us back ("Relocate") is noted so the hop is simply repeated
 pcall(function()
-	remote("RE/RigSync/Refresh").OnClientEvent:Connect(function(arg)
-		if type(arg) == "string" then
+	remote("RE/RigSync/Refresh").OnClientEvent:Connect(function(rigRefreshAction)
+		if type(rigRefreshAction) == "string" then
 			local ok, decoded = pcall(function()
-				return game:GetService("HttpService"):JSONDecode(arg)
+				return game:GetService("HttpService"):JSONDecode(rigRefreshAction)
 			end)
-			arg = ok and decoded or nil
+			rigRefreshAction = ok and decoded or nil
 		end
-		if type(arg) ~= "table" then
+		if type(rigRefreshAction) ~= "table" then
 			return
 		end
-		if arg.Action == "Relocate" then
+		if rigRefreshAction.Action == "Relocate" then
 			state.PulledAt = os.clock()
-			local a = arg.Arguments
+			local a = rigRefreshAction.Arguments
 			if type(a) == "table" and tonumber(a[1]) and tonumber(a[2]) and tonumber(a[3]) then
 				state.RelocPos = Vector3.new(tonumber(a[1]), tonumber(a[2]), tonumber(a[3]))
 			else
 				state.RelocPos = nil
 			end
-		elseif arg.Action == "BeginRagdoll" then
+		elseif rigRefreshAction.Action == "BeginRagdoll" then
 			state.Ragdoll = true
 			state.RagdollAt = os.clock()
-			state.RagdollArgs = type(arg.Arguments) == "table" and arg.Arguments or nil
+			state.RagdollArgs = type(rigRefreshAction.Arguments) == "table" and rigRefreshAction.Arguments or nil
 			local r = root()
 			if r then
 				pcall(function()
 					r.AssemblyLinearVelocity = Vector3.zero
 				end)
 			end
-		elseif arg.Action == "EndRagdoll" then
+			pcall(function()
+				local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+				if hum then
+					hum.PlatformStand = false
+					hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+				end
+			end)
+		elseif rigRefreshAction.Action == "EndRagdoll" then
 			state.Ragdoll = false
 			state.RagdollEnd = os.clock()
 		end
@@ -385,8 +412,14 @@ pcall(function()
 end)
 
 local function takeEgg(uid)
-	if type(uid) == "string" and type(EggState) == "table" and type(EggState.CarryFieldEgg) == "function" then
-		pcall(EggState.CarryFieldEgg, uid)
+	if type(uid) == "string" then
+		if type(EggState) == "table" and type(EggState.CarryFieldEgg) == "function" then
+			pcall(EggState.CarryFieldEgg, uid)
+		end
+		local rf = remote("RF/EggWorld/AskFieldEggCarry")
+		if rf and typeof(rf) == "Instance" and rf:IsA("RemoteFunction") then
+			pcall(rf.InvokeServer, rf, { Uid = uid })
+		end
 	end
 end
 
@@ -394,14 +427,17 @@ local function dropEgg()
 	if type(EggState) == "table" and type(EggState.DropFieldEgg) == "function" then
 		pcall(EggState.DropFieldEgg, "PlayerRequest")
 	end
+	local rf = remote("RF/EggWorld/AskFieldEggDrop")
+	if rf and typeof(rf) == "Instance" and rf:IsA("RemoteFunction") then
+		pcall(rf.InvokeServer, rf, { Reason = "PlayerRequest" })
+	end
 end
 
--- the prompt of the egg itself (nearest egg prompt to the egg's position), never one of another egg
 local function promptNear(position, radius)
 	local best, bestDistance = nil, radius
 	for _, child in ipairs(workspace:GetChildren()) do
 		if child.Name == "SmartPromptPart" and child:IsA("BasePart") then
-			local prompt = child:FindFirstChild("CarryAreaEgg")
+			local prompt = child:FindFirstChild("CarryAreaEgg") or child:FindFirstChildWhichIsA("ProximityPrompt")
 			if prompt and prompt:IsA("ProximityPrompt") then
 				local distance = (child.Position - position).Magnitude
 				if distance < bestDistance then
@@ -413,71 +449,71 @@ local function promptNear(position, radius)
 	return best
 end
 
--- the carried egg is welded to the character: used to catch a missed carry signal
 local function heldByMe(uid)
 	local character = localPlayer.Character
-	if type(uid) ~= "string" or not character then
+	if not character then
 		return false
 	end
-	local egg = workspace:FindFirstChild(uid)
-	if not egg then
-		return false
-	end
-	for _, d in ipairs(egg:GetDescendants()) do
-		if d:IsA("WeldConstraint") or d:IsA("JointInstance") then
-			local ok, a, b = pcall(function()
-				return d.Part0, d.Part1
-			end)
-			if ok and ((a and a:IsDescendantOf(character)) or (b and b:IsDescendantOf(character))) then
-				return true
-			end
+	for _, child in ipairs(character:GetChildren()) do
+		if child:IsA("Model") and child.Name == uid then
+			return true
 		end
 	end
 	return false
 end
 
-task.spawn(function()
-	while alive do
-		task.wait(0.2)
-		if not state.Carrying then
-			if state.GuessedDrop and heldByMe(state.Uid) then
-				state.GuessedDrop, state.Carrying, state.HeldSeen = false, true, os.clock()
-			end
-		elseif heldByMe(state.Uid) then
-			state.HeldSeen = os.clock()
-		elseif os.clock() - state.HeldSeen > 0.8 then
-			state.Carrying, state.GuessedDrop = false, true
-		end
-	end
-end)
-
 local function snapshot()
-	local list = {}
-	local ok, result = pcall(function()
-		return remote("RF/EggWorld/AskFieldEggSnapshot"):InvokeServer()
-	end)
-	local records = ok and type(result) == "table" and result.Records or nil
-	if type(records) ~= "table" then
-		return list
-	end
-	for _, record in pairs(records) do
-		if type(record) == "table" and type(record.Uid) == "string" and (record.State == "Slot" or record.State == "Dropped") and typeof(record.BottomCFrame) == "CFrame" then
-			list[#list + 1] = record
+	if type(EggState) == "table" and type(EggState.ReadFieldEggs) == "function" then
+		local ok, result = pcall(EggState.ReadFieldEggs)
+		if ok and type(result) == "table" and type(result.Records) == "table" then
+			return result.Records
 		end
 	end
-	return list
+	return {}
+end
+
+local function eggPart(uid)
+	local node = workspace:FindFirstChild(uid)
+	local slots = workspace:FindFirstChild("AreaEggSlotsClient")
+	node = node or (slots and slots:FindFirstChild(uid))
+	if not node then
+		return nil
+	end
+	if node:IsA("BasePart") then
+		return node
+	end
+	return node:FindFirstChild("Hitbox", true) or node:FindFirstChildWhichIsA("BasePart", true)
+end
+
+local function eggPos(uid)
+	if type(AreaEggSlotIdentity) == "table" and type(AreaEggSlotIdentity.FromUid) == "function" then
+		local ok, area, index = pcall(AreaEggSlotIdentity.FromUid, uid)
+		if ok and area and index then
+			local areas = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+			areas = areas and areas:FindFirstChild("Areas")
+			local targetArea = areas and areas:FindFirstChild(area)
+			local eggSlots = targetArea and targetArea:FindFirstChild("EggSlots")
+			local slot = eggSlots and eggSlots:FindFirstChild(index)
+			if slot and slot:IsA("BasePart") then
+				return slot.Position, slot
+			end
+		end
+	end
+	return nil, nil
 end
 
 local function eggPosition(uid)
-	for _, record in ipairs(snapshot()) do
-		if record.Uid == uid then
-			return record.BottomCFrame.Position
-		end
+	local eggPartInst = eggPart(uid)
+	if eggPartInst then
+		return eggPartInst.Position
+	end
+	local fromArea, _ = eggPos(uid)
+	if fromArea then
+		return fromArea
 	end
 	return nil
 end
 
------------------------------------------------------------------- egg info for the list (icon, name, value)
 local function describe(record)
 	local directory = type(Assets) == "table" and Assets.Directory or nil
 	local entry = type(directory) == "table" and directory[tostring(record.AssetCategory)] or nil
@@ -519,29 +555,7 @@ local function money(value)
 	return string.format("$%d/s", math.floor(value + 0.5))
 end
 
------------------------------------------------------------------- Instant TP logic
 local status = function(text) end
-
-local semi = { Dodge = true, DodgeGo = true, TakeFirstHit = true, WakeWait = 2.8, Frozen = false, Home = nil, Kind = nil, AtDrop = false, SlowRun = false, Fails = 0, ResetDone = false, Rotate = nil, ExitPath = nil, Log = {} }
-local inDimensionNow = function()
-	return localPlayer.Character ~= nil and localPlayer:GetAttribute("InHalloweenDimension") == true
-end
-local method = "Relay"
-
-local function slog(msg)
-	local r = root()
-	local list = semi.Log
-	list[#list + 1] = string.format("%.1f %s | y=%s", os.clock() % 1000, msg, r and string.format("%.0f", r.Position.Y) or "nil")
-	if #list > 300 then
-		table.remove(list, 1)
-	end
-end
-
-pcall(function()
-	getgenv().YslemSemiReport = function()
-		return table.concat(semi.Log, "\n")
-	end
-end)
 
 local function frozenCamera()
 	local camera = workspace.CurrentCamera
@@ -561,12 +575,10 @@ local function frozenCamera()
 	end
 end
 
--- FPS dip: 50 / 40 (never below 40), the pause between two switches is 200 ms while the ping is 200 ms or less,
--- otherwise it follows the ping (read once, when the dip starts). Only during the delivery.
-local userFps = 240
+local userFps = 60
 pcall(function()
 	if typeof(getfpscap) == "function" then
-		local cap = tonumber(getfpscap())
+		local cap = getfpscap()
 		if cap and (cap == 0 or cap >= 60) then
 			userFps = cap
 		end
@@ -591,14 +603,6 @@ local function dipInterval()
 		return 0.2
 	end
 	return math.clamp(ping / 1000, 0.2, 1)
-end
-
-local function netPing()
-	local ping = 0.1
-	pcall(function()
-		ping = localPlayer:GetNetworkPing()
-	end)
-	return math.clamp(tonumber(ping) or 0.1, 0, 1)
 end
 
 local fpsGen = 0
@@ -628,7 +632,6 @@ local function fpsOff()
 	restoreFps()
 end
 
--- a still copy of the player stays where the egg was taken during the flight; removed on arrival
 local stealClone = nil
 local function dropClone()
 	local copy = stealClone
@@ -680,12 +683,26 @@ local function postClone()
 	end
 end
 
------------------------------------------------------------------- Semi TP: frozen view (the player stays still while the body works)
-local viewState = nil
-
 local function randomName()
 	return string.format("%08x", math.random(0, 2147483647))
 end
+
+local clone = { At = nil }
+local function plantclone(pos)
+	pcall(postClone)
+	local copy = stealClone
+	local r = root()
+	if copy and r then
+		pcall(function()
+			copy.Name = randomName()
+			copy:PivotTo(CFrame.new(pos) * r.CFrame.Rotation)
+		end)
+	end
+	clone.At = pos
+	slog(string.format("clone planted at %.1f %.1f %.1f", pos.X, pos.Y, pos.Z))
+end
+
+local viewState = nil
 
 local function cloneModel(model, parent)
 	local map = {}
@@ -711,182 +728,182 @@ local function cloneModel(model, parent)
 	end
 	result.Name = randomName()
 	for _, d in ipairs(result:GetDescendants()) do
-		if d:IsA("LuaSourceContainer") or d:IsA("Sound") or d:IsA("ForceField") or d:IsA("JointInstance") or d:IsA("Constraint") or d:IsA("WeldConstraint") or d:IsA("BodyMover") or d:IsA("ProximityPrompt") or d:IsA("BillboardGui") then
+		if d:IsA("LuaSourceContainer") or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("Sound") then
 			pcall(function()
 				d:Destroy()
+			end)
+		elseif d:IsA("Humanoid") then
+			pcall(function()
+				d.PlatformStand = true
+				d.AutoRotate = false
+				d.WalkSpeed = 0
+				d.JumpPower = 0
+				d.JumpHeight = 0
+				d.BreakJointsOnDeath = false
+				d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				d.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 			end)
 		elseif d:IsA("BasePart") then
 			d.Anchored = true
 			d.CanCollide = false
-			d.CanQuery = false
 			d.CanTouch = false
-		elseif d:IsA("Humanoid") then
-			d.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-			d.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+			d.CanQuery = false
 		end
 	end
-	result.Parent = parent
+	result.Parent = parent or workspace
 	return result
 end
 
 local promptSaved = nil
 local function hidePrompts(hide)
-	pcall(function()
-		local service = game:GetService("ProximityPromptService")
-		if hide then
-			promptSaved = promptSaved or { guis = {}, max = nil }
-			if promptSaved.max == nil then
-				local okMax, current = pcall(function()
-					return service.MaxPromptsVisible
-				end)
-				if okMax then
-					promptSaved.max = current
+	if hide and not promptSaved then
+		promptSaved = {}
+		pcall(function()
+			for _, d in ipairs(workspace:GetDescendants()) do
+				if d:IsA("ProximityPrompt") and d.Enabled then
+					promptSaved[d] = true
+					d.Enabled = false
 				end
 			end
+		end)
+		local added
+		added = workspace.DescendantAdded:Connect(function(d)
+			if promptSaved and d:IsA("ProximityPrompt") and d.Enabled then
+				promptSaved[d] = true
+				d.Enabled = false
+			end
+		end)
+		promptSaved._conn = added
+	elseif not hide and promptSaved then
+		if promptSaved._conn then
 			pcall(function()
-				service.MaxPromptsVisible = 0
+				promptSaved._conn:Disconnect()
 			end)
-			local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
-			if playerGui then
-				for _, promptGui in ipairs(playerGui:GetChildren()) do
-					local guiName = string.lower(promptGui.Name)
-					if promptGui:IsA("ScreenGui") and promptGui.Enabled and not string.find(guiName, "yslem", 1, true)
-						and (string.find(guiName, "prompt", 1, true) or string.find(guiName, "interact", 1, true)) then
-						promptGui.Enabled = false
-						promptSaved.guis[#promptSaved.guis + 1] = promptGui
-					end
-				end
-			end
-		elseif promptSaved then
-			local saved = promptSaved
-			promptSaved = nil
-			for _, promptGui in ipairs(saved.guis) do
+		end
+		for p in pairs(promptSaved) do
+			if p ~= "_conn" and typeof(p) == "Instance" and p.Parent ~= nil then
 				pcall(function()
-					promptGui.Enabled = true
-				end)
-			end
-			if saved.max ~= nil then
-				pcall(function()
-					service.MaxPromptsVisible = saved.max
+					p.Enabled = true
 				end)
 			end
 		end
-	end)
+		promptSaved = nil
+	end
 end
 
 local sinkName = nil
 local touchSaved = nil
 local function sinkInput(on)
-	pcall(function()
-		local cas = game:GetService("ContextActionService")
-		if on then
-			if sinkName then
-				return
+	local ContextActionService = game:GetService("ContextActionService")
+	if on and not sinkName then
+		sinkName = "SemiSink_" .. randomName()
+		ContextActionService:BindActionAtPriority(sinkName, function()
+			return Enum.ContextActionResult.Sink
+		end, false, 3000,
+			Enum.PlayerActions.CharacterForward,
+			Enum.PlayerActions.CharacterBackward,
+			Enum.PlayerActions.CharacterLeft,
+			Enum.PlayerActions.CharacterRight,
+			Enum.PlayerActions.CharacterJump
+		)
+		pcall(function()
+			local guiService = game:GetService("GuiService")
+			touchSaved = guiService.TouchControlsEnabled
+			guiService.TouchControlsEnabled = false
+		end)
+	elseif not on and sinkName then
+		ContextActionService:UnbindAction(sinkName)
+		sinkName = nil
+		pcall(function()
+			if touchSaved ~= nil then
+				game:GetService("GuiService").TouchControlsEnabled = touchSaved
 			end
-			sinkName = "YslemFreeze" .. tostring(math.random(100000, 999999))
-			cas:BindActionAtPriority(sinkName, function()
-				return Enum.ContextActionResult.Sink
-			end, false, 3000, Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D, Enum.KeyCode.Up, Enum.KeyCode.Down,
-				Enum.KeyCode.Left, Enum.KeyCode.Right, Enum.KeyCode.Space, Enum.KeyCode.Thumbstick1, Enum.KeyCode.ButtonA)
-		elseif sinkName then
-			local name = sinkName
-			sinkName = nil
-			cas:UnbindAction(name)
-		end
-	end)
-	pcall(function()
-		local playerGui = localPlayer:FindFirstChildOfClass("PlayerGui")
-		local touch = playerGui and playerGui:FindFirstChild("TouchGui")
-		if on then
-			if touch and touch:IsA("ScreenGui") and not touchSaved then
-				touchSaved = { Gui = touch, Enabled = touch.Enabled }
-				touch.Enabled = false
-			end
-		elseif touchSaved then
-			local saved = touchSaved
-			touchSaved = nil
-			saved.Gui.Enabled = saved.Enabled
-		end
-	end)
+		end)
+		touchSaved = nil
+	end
 end
 
 local function viewControls(on)
-	hidePrompts(not on)
-	sinkInput(not on)
-	pcall(function()
-		local scripts = localPlayer:FindFirstChild("PlayerScripts")
-		local module = scripts and scripts:FindFirstChild("PlayerModule")
-		if module then
-			local controls = require(module):GetControls()
-			if on then
-				controls:Enable()
-			else
-				controls:Disable()
+	local scripts = localPlayer:FindFirstChild("PlayerScripts")
+	local module = scripts and scripts:FindFirstChild("PlayerModule")
+	if module then
+		local ok, loaded = pcall(require, module)
+		if ok and type(loaded) == "table" and type(loaded.GetControls) == "function" then
+			local controls = loaded:GetControls()
+			if type(controls) == "table" then
+				if on and type(controls.Enable) == "function" then
+					pcall(controls.Enable, controls)
+				elseif not on and type(controls.Disable) == "function" then
+					pcall(controls.Disable, controls)
+				end
 			end
 		end
-	end)
+	end
 end
 
 local function releaseView()
 	local view = viewState
+	viewState = nil
 	if not view then
 		return
-	end
-	viewState = nil
-	semi.Frozen = false
-	viewControls(true)
-	if view.BindName then
-		pcall(function()
-			RunService:UnbindFromRenderStep(view.BindName)
-		end)
 	end
 	if view.Link then
 		pcall(function()
 			view.Link:Disconnect()
 		end)
 	end
-	if view.Beat then
+	if view.TouchLink then
 		pcall(function()
-			view.Beat:Disconnect()
+			view.TouchLink:Disconnect()
 		end)
 	end
-	for _, part in ipairs(view.Hidden) do
+	if view.Copy then
 		pcall(function()
-			part.LocalTransparencyModifier = 0
+			view.Copy:Destroy()
 		end)
 	end
-	for _, extra in ipairs(view.Extras) do
+	local camera = workspace.CurrentCamera
+	if camera then
 		pcall(function()
-			extra.Inst.Enabled = extra.Prev
+			camera.CameraType = view.OldCamType or Enum.CameraType.Custom
+			camera.CameraSubject = view.OldSubject
 		end)
 	end
+	hidePrompts(false)
+	sinkInput(false)
+	viewControls(true)
 	pcall(function()
-		view.Camera.CameraType = view.CameraType
-		if view.Follow then
-			local liveChar = localPlayer.Character
-			local liveHum = liveChar and liveChar:FindFirstChildOfClass("Humanoid")
-			if liveHum then
-				view.Camera.CameraSubject = liveHum
+		local scripts = localPlayer:FindFirstChild("PlayerScripts")
+		local module = scripts and scripts:FindFirstChild("PlayerModule")
+		if module then
+			local camMod = require(module):GetCameras()
+			if camMod and type(camMod.activeCameraController) == "table" then
+				local controller = camMod.activeCameraController
+				if type(controller.Reset) == "function" then
+					controller:Reset()
+				end
 			end
 		end
 	end)
-	for _, copy in ipairs(view.Copies) do
-		pcall(function()
-			copy:Destroy()
-		end)
-	end
+	slog("frozen view off")
 end
 
 local function freezeView(character, offset, cameraCFrame, forced)
+	if viewState then
+		return true
+	end
 	local camera = workspace.CurrentCamera
-	if viewState or not character or not camera then
+	if not camera or not character then
 		return false
 	end
-	offset = offset or Vector3.zero
-	local view = { Camera = camera, CameraType = camera.CameraType, CameraCFrame = cameraCFrame or camera.CFrame, Copies = {}, Hidden = {}, Parts = {}, Extras = {} }
+	local copy = cloneModel(character)
+	if not copy then
+		return false
+	end
+	local view = { Character = character, Copy = copy, OldCamType = camera.CameraType, OldSubject = camera.CameraSubject, Offset = offset or Vector3.zero, FixedCamCF = cameraCFrame or camera.CFrame }
 	viewState = view
 	view.Forced = forced == true
-	view.Follow = getgenv().YslemCamFollow ~= false
+	view.Follow = (typeof(getgenv) == "function" and getgenv().YslemCamFollow ~= false) or true
 	if not view.Forced then
 		task.delay(120, function()
 			if viewState == view then
@@ -895,175 +912,113 @@ local function freezeView(character, offset, cameraCFrame, forced)
 		end)
 	end
 
-	local hiddenSet, extraSet = {}, {}
-	for _, d in ipairs(character:GetDescendants()) do
-		if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then
-			hiddenSet[d] = true
-			view.Hidden[#view.Hidden + 1] = d
-			if d:IsA("BasePart") then
-				view.Parts[#view.Parts + 1] = d
-			end
-		end
-	end
-	local lastScan = os.clock()
+	pcall(function()
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = view.FixedCamCF
+		camera.CameraSubject = copy:FindFirstChild("Humanoid") or copy:FindFirstChild("HumanoidRootPart") or copy:FindFirstChild("Head")
+	end)
+	sinkInput(true)
+	viewControls(false)
+	hidePrompts(true)
 
-	local function scanExtras()
-		for _, d in ipairs(character:GetDescendants()) do
-			if not extraSet[d] and (d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("ParticleEmitter") or d:IsA("Trail") or d:IsA("Beam")
-				or d:IsA("Highlight") or d:IsA("Fire") or d:IsA("Smoke") or d:IsA("Sparkles") or d:IsA("Light")) then
-				extraSet[d] = true
-				local okEnabled, enabledValue = pcall(function()
-					return d.Enabled
-				end)
-				view.Extras[#view.Extras + 1] = { Inst = d, Prev = okEnabled and enabledValue or false }
+	local r = character:FindFirstChild("HumanoidRootPart")
+	local cr = copy:FindFirstChild("HumanoidRootPart")
+	if r and cr then
+		cr.CFrame = r.CFrame
+	end
+
+	local function scanExtras(rootPart)
+		local list = {}
+		for _, name in ipairs({ "BodyVelocity", "BodyPosition", "BodyGyro", "LinearVelocity", "VectorForce", "AlignPosition", "AlignOrientation" }) do
+			local obj = rootPart:FindFirstChild(name)
+			if obj then
+				list[#list + 1] = obj
 			end
 		end
+		return list
 	end
-	pcall(scanExtras)
 
 	local function tick()
-		if os.clock() - lastScan > 0.5 then
-			lastScan = os.clock()
-			if view.Semi then
-				hidePrompts(true)
-			end
-			pcall(function()
-				for _, d in ipairs(character:GetDescendants()) do
-					if not hiddenSet[d] and (d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture")) then
-						hiddenSet[d] = true
-						view.Hidden[#view.Hidden + 1] = d
-						if d:IsA("BasePart") then
-							view.Parts[#view.Parts + 1] = d
-						end
-					end
-				end
-				for _, copy in ipairs(view.Copies) do
-					if copy.Parent ~= camera then
-						copy.Parent = camera
-					end
-				end
-				scanExtras()
-			end)
+		if not viewState or viewState ~= view then
+			return
 		end
-		local shown = view.Follow and 0 or 1
-		pcall(function()
-			for _, part in ipairs(view.Parts) do
-				if part.LocalTransparencyModifier ~= shown then
-					part.LocalTransparencyModifier = shown
-				end
+		local current = localPlayer.Character
+		if not current then
+			return
+		end
+		local curR = current:FindFirstChild("HumanoidRootPart")
+		if curR then
+			for _, obj in ipairs(scanExtras(curR)) do
+				pcall(function()
+					obj.Enabled = false
+				end)
 			end
-		end)
-		if #view.Extras > 0 then
+		end
+		local cam = workspace.CurrentCamera
+		if cam then
 			pcall(function()
-				for _, extra in ipairs(view.Extras) do
-					if extra.Inst.Enabled then
-						extra.Inst.Enabled = false
-					end
+				cam.CameraType = Enum.CameraType.Scriptable
+				if view.Follow and curR then
+					local targetPos = curR.Position
+					local eye = view.FixedCamCF.Position
+					cam.CFrame = CFrame.lookAt(eye, targetPos)
+				else
+					cam.CFrame = view.FixedCamCF
 				end
 			end)
 		end
-		pcall(function()
-			local live = workspace.CurrentCamera
-			if live and live ~= camera then
-				camera = live
-				view.Camera = live
-			end
-			if view.Follow then
-				local liveChar = localPlayer.Character
-				local liveHum = liveChar and liveChar:FindFirstChildOfClass("Humanoid")
-				if liveHum then
-					if camera.CameraType ~= Enum.CameraType.Custom then
-						camera.CameraType = Enum.CameraType.Custom
-					end
-					if camera.CameraSubject ~= liveHum then
-						camera.CameraSubject = liveHum
-					end
-					return
-				end
-			end
-			if camera.CameraType ~= Enum.CameraType.Scriptable then
-				camera.CameraType = Enum.CameraType.Scriptable
-			end
-			camera.CFrame = view.CameraCFrame
+	end
+
+	view.Link = RunService.RenderStepped:Connect(tick)
+	pcall(function()
+		local UserInputService2 = game:GetService("UserInputService")
+		view.TouchLink = UserInputService2.TouchStarted:Connect(function()
+			pcall(function()
+				game:GetService("GuiService").TouchControlsEnabled = false
+			end)
 		end)
-	end
-
-	tick()
-	view.BindName = randomName()
-	if not pcall(function()
-		RunService:BindToRenderStep(view.BindName, Enum.RenderPriority.Last.Value + 1, tick)
-	end) then
-		view.BindName = nil
-		view.Link = RunService.RenderStepped:Connect(tick)
-	end
-	view.Beat = RunService.Heartbeat:Connect(tick)
-
-	local ok, copy = false, nil
-	if not view.Follow then
-		ok, copy = pcall(cloneModel, character, camera)
-	end
-	if ok and copy then
-		if offset.Magnitude > 0.01 then
-			for _, d in ipairs(copy:GetDescendants()) do
-				if d:IsA("BasePart") then
-					pcall(function()
-						d.CFrame = d.CFrame + offset
-					end)
-				end
-			end
-		end
-		view.Copies[#view.Copies + 1] = copy
-	end
-
-	view.Semi = true
-	viewControls(false)
-	semi.Frozen = true
+	end)
+	slog("frozen view on")
 	return true
 end
 
--- Auto Steal cancelled while frozen: the body first goes back to where the copy waits, then camera and controls return
 local function releaseBackHome(home)
-	local frozen = viewState
-	if not frozen then
-		return
-	end
-	if typeof(home) ~= "Vector3" then
-		releaseView()
-		return
-	end
-	local started = os.clock()
-	while os.clock() - started < 7 and viewState == frozen do
-		local r = root()
-		if not r or r.Position.Y < 5000 then
-			break
-		end
-		RunService.Heartbeat:Wait()
-	end
-	for _ = 1, 10 do
-		if viewState ~= frozen then
-			return
-		end
-		local r = root()
+	local r = root()
+	local homeFlat = Vector3.new(home.X, 0, home.Z)
+	local lineX = lineInfo()
+	local function placeAt(p)
 		if r then
 			pcall(function()
-				r.CFrame = CFrame.new(home) * r.CFrame.Rotation
+				r.CFrame = CFrame.new(p) * r.CFrame.Rotation
 				r.AssemblyLinearVelocity = Vector3.zero
 				r.AssemblyAngularVelocity = Vector3.zero
 			end)
 		end
-		RunService.Heartbeat:Wait()
 	end
-	if viewState == frozen then
-		releaseView()
+	if r and r.Position.X > lineX + 10 then
+		local startPos = r.Position
+		local targetPos = Vector3.new(home.X, math.max(r.Position.Y, home.Y + 3), home.Z)
+		local speed = math.max(walkSpeed() * (CFG.SpeedCap or 1.15) * 1.5, 40)
+		local dist = (Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z)).Magnitude
+		local moved = 0
+		local lastT = os.clock()
+		while moved < dist and not state.Cancel do
+			local now = os.clock()
+			local dt = math.min(now - lastT, 0.1)
+			lastT = now
+			moved = math.min(moved + speed * dt, dist)
+			local frac = dist > 0 and (moved / dist) or 1
+			placeAt(startPos:Lerp(targetPos, frac))
+			RunService.Heartbeat:Wait()
+		end
 	end
+	if r then
+		placeAt(Vector3.new(home.X, home.Y + 3, home.Z))
+		task.wait(0.1)
+	end
+	releaseView()
 end
 
-local function swapped()
-	local character = localPlayer.Character
-	return shield.Clone ~= nil and character ~= nil and shield.Clone.Parent == character
-end
-
------------------------------------------------------------------- map helpers
 local function lineInfo()
 	local world = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
 	world = world and world:FindFirstChild("Areas")
@@ -1101,7 +1056,14 @@ local function place(position)
 	end)
 end
 
--- portals / arenas / teleporters are walked around 
+local function boundsOf(instance)
+	if instance:IsA("Model") then
+		return instance:GetBoundingBox()
+	elseif instance:IsA("BasePart") then
+		return instance.CFrame, instance.Size
+	end
+end
+
 local dangerCache, dangerAt = {}, 0
 local function dangers()
 	if os.clock() - dangerAt < 5 then
@@ -1110,13 +1072,7 @@ local function dangers()
 	dangerAt = os.clock()
 	local list = {}
 	local function add(inst)
-		local ok, cf, size = pcall(function()
-			if inst:IsA("Model") then
-				return inst:GetBoundingBox()
-			elseif inst:IsA("BasePart") then
-				return inst.CFrame, inst.Size
-			end
-		end)
+		local ok, cf, size = pcall(boundsOf, inst)
 		if ok and cf and size then
 			local half = Vector3.new(math.abs(size.X), 0, math.abs(size.Z)) * 0.5
 			local rot = (cf - cf.Position):VectorToWorldSpace(half)
@@ -1158,21 +1114,37 @@ local function dangers()
 	return list
 end
 
--- if the straight line crosses a danger zone, aim at the corner of it instead
 local function avoid(from, to)
-	for _, d in ipairs(dangers()) do
+	local list = dangers()
+	for i = 1, #list do
+		local d = list[i]
 		local x0, x1, z0, z1 = d.MinX - 12, d.MaxX + 12, d.MinZ - 12, d.MaxZ + 12
 		local inside = from.X >= x0 and from.X <= x1 and from.Z >= z0 and from.Z <= z1
 		if not inside then
 			local t0, t1, hit = 0, 1, true
-			for _, axis in ipairs({ { from.X, to.X - from.X, x0, x1 }, { from.Z, to.Z - from.Z, z0, z1 } }) do
-				local pos, delta, lo, hi = axis[1], axis[2], axis[3], axis[4]
+			local pos, delta = from.X, to.X - from.X
+			if math.abs(delta) < 1e-6 then
+				if pos < x0 or pos > x1 then
+					hit = false
+				end
+			else
+				local ta, tb = (x0 - pos) / delta, (x1 - pos) / delta
+				if ta > tb then
+					ta, tb = tb, ta
+				end
+				t0, t1 = math.max(t0, ta), math.min(t1, tb)
+				if t0 > t1 then
+					hit = false
+				end
+			end
+			if hit then
+				pos, delta = from.Z, to.Z - from.Z
 				if math.abs(delta) < 1e-6 then
-					if pos < lo or pos > hi then
+					if pos < z0 or pos > z1 then
 						hit = false
 					end
 				else
-					local ta, tb = (lo - pos) / delta, (hi - pos) / delta
+					local ta, tb = (z0 - pos) / delta, (z1 - pos) / delta
 					if ta > tb then
 						ta, tb = tb, ta
 					end
@@ -1199,7 +1171,6 @@ local function avoid(from, to)
 	return to
 end
 
--- current position of an egg lying in the world (cheap), with the snapshot as fallback
 local function eggNow(uid, cache)
 	local node = workspace:FindFirstChild(uid)
 	local slots = workspace:FindFirstChild("AreaEggSlotsClient")
@@ -1276,185 +1247,52 @@ local function ragdollWait()
 	return true
 end
 
--- go to the egg: straight on the ground at 115% of the walk speed (never faster), or, after the Semi TP exit, in the air
--- at the given ratio with a cruise height above the egg. From the base side it first walks out to the safe-zone point.
-local function runToEgg(uid, egg, opts)
-	opts = opts or {}
-	local ratio = math.min(opts.Ratio or CFG.SpeedCap, CFG.SpeedCap)
-	local height = opts.Height or 0
-	local lineX = lineInfo()
-	local home = homePoint()
-	local character = localPlayer.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		humanoid.PlatformStand = false
-		if character:FindFirstChildWhichIsA("Tool") then
-			pcall(function()
-				humanoid:UnequipTools()
-			end)
-		end
-	end
-
-	local r = root()
-	if not r then
-		return false
-	end
-	local stage = "field"
-	if not opts.Field and r.Position.X < lineX - 2 and Vector3.new(r.Position.X - home.X, 0, r.Position.Z - home.Z).Magnitude > 20 then
-		stage = "safe"
-	end
-
-	local runY = egg.Y + 3
-	local function snapToHeight(target)
-		local at = root()
-		local current = localPlayer.Character
-		if not at or not current or math.abs(at.Position.Y - target) < 1 or math.abs(at.Position.Y - target) > 90 then
-			return false
-		end
-		pcall(function()
-			current:PivotTo(CFrame.new(Vector3.new(at.Position.X, target, at.Position.Z)) * at.CFrame.Rotation)
-			at.AssemblyLinearVelocity = Vector3.new(at.AssemblyLinearVelocity.X, 0, at.AssemblyLinearVelocity.Z)
-		end)
-		return true
-	end
-	if stage == "field" and height > 0.5 then
-		snapToHeight(runY + height)
-	end
-
-	local started, lastCheck, lastPos, lastTake = os.clock(), os.clock(), r.Position, 0
-	while os.clock() - started < 120 and not state.Cancel do
-		if ragdollWait() then
-			started += 1
-		end
-		r = root()
-		if not r then
-			return false
-		end
-		local flatEgg = Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z)
+local function grab(uid, timeout)
+	local cache = { At = 0 }
+	local started, lastPrompt = os.clock(), 0
+	while os.clock() - started < (timeout or 3) and not state.Cancel do
 		if state.Carrying and state.Uid == uid then
-			break
+			return true
 		end
-		if stage == "field" and flatEgg.Magnitude <= 2.5 and (height <= 0.5 or r.Position.Y - runY < 4) then
-			break
+		if heldByMe(uid) then
+			state.Carrying, state.Uid = true, uid
+			return true
 		end
-		local target = egg
-		if stage == "safe" then
-			if Vector3.new(home.X - r.Position.X, 0, home.Z - r.Position.Z).Magnitude <= 6 then
-				stage = "field"
-				if height > 0.5 then
-					snapToHeight(runY + height)
-				end
-			else
-				target = home
-			end
+		local r = root()
+		local egg = eggNow(uid, cache)
+		if not r or not egg then
+			return false
 		end
-
-		local waypoint = avoid(r.Position, target)
-		local flat = Vector3.new(waypoint.X - r.Position.X, 0, waypoint.Z - r.Position.Z)
-		local unit = flat.Magnitude > 0.01 and flat.Unit or Vector3.zero
-		local speed = math.max(walkSpeed() * ratio, 8)
-		if height > 0.5 and stage == "field" then
-			local wantY = flatEgg.Magnitude <= 3 and runY or runY + height
-			if (flatEgg.Magnitude <= 3 and snapToHeight(runY)) or (math.abs(wantY - r.Position.Y) > 2 and snapToHeight(wantY)) then
-				RunService.Heartbeat:Wait()
-				continue
-			end
-			local vy = math.clamp((wantY - r.Position.Y) / 0.12, -speed * 0.5, speed * 0.5)
-			local horizontal = unit * math.min(math.sqrt(math.max(speed * speed - vy * vy, 0)), flat.Magnitude / 0.05)
-			pcall(function()
-				r.AssemblyLinearVelocity = Vector3.new(horizontal.X, vy, horizontal.Z)
-			end)
-		else
-			local v = unit * math.min(speed, flat.Magnitude / 0.05)
-			pcall(function()
-				r.AssemblyLinearVelocity = Vector3.new(v.X, r.AssemblyLinearVelocity.Y, v.Z)
-				if humanoid and unit.Magnitude > 0 then
-					humanoid:Move(unit, false)
-				end
-			end)
+		local flat = Vector3.new(r.Position.X - egg.X, 0, r.Position.Z - egg.Z)
+		if flat.Magnitude > 14 then
+			return false
 		end
-
-		-- stuck on something: jump
-		if os.clock() - lastCheck >= 1.5 then
-			if (r.Position - lastPos).Magnitude < 3 and humanoid and flatEgg.Magnitude > 15 then
+		if os.clock() - lastPrompt >= CFG.GrabInterval then
+			lastPrompt = os.clock()
+			local prompt = promptNear(egg, 14)
+			if prompt then
 				pcall(function()
-					humanoid.Jump = true
+					prompt.HoldDuration = 0
 				end)
+				pcall(fireproximityprompt, prompt)
 			end
-			lastPos, lastCheck = r.Position, os.clock()
-		end
-
-		-- close enough for the prompt: ask for the egg while arriving
-		if stage == "field" and flatEgg.Magnitude <= 9 and os.clock() - lastTake > 0.1 then
-			lastTake = os.clock()
 			task.spawn(takeEgg, uid)
 		end
 		RunService.Heartbeat:Wait()
 	end
-
-	r = root()
-	if r then
-		pcall(function()
-			r.AssemblyLinearVelocity = Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
-			if humanoid then
-				humanoid:Move(Vector3.zero, false)
-			end
-		end)
-	end
-	return state.Carrying or (r ~= nil and Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z).Magnitude <= 6)
+	return state.Carrying and state.Uid == uid
 end
 
--- take the egg that lies next to us (also used to take it back after the drop): follow it, fire its prompt and send the request
-local function grab(uid, timeout)
-	local cache = { At = 0 }
-	local waited, since = 0, 1
-	while not state.Carrying and waited < timeout and not state.Cancel do
-		local stillFrom = os.clock()
-		if ragdollWait() then
-			timeout += os.clock() - stillFrom
-			since = 1
-		end
-		local r = root()
-		local egg = eggNow(uid, cache)
-		local dt = math.max(RunService.Heartbeat:Wait(), 1 / 240)
-		waited += dt
-		since += dt
-		if r and egg then
-			local delta = egg - r.Position
-			if delta.Magnitude > 2 then
-				local pace = math.max(walkSpeed() * CFG.SpeedCap, 16)
-				local v = delta / math.max(0.08, dt)
-				if v.Magnitude > pace then
-					v = v.Unit * pace
-				end
-				pcall(function()
-					r.AssemblyLinearVelocity = v + Vector3.new(0, workspace.Gravity * dt * 0.5, 0)
-					r.AssemblyAngularVelocity = Vector3.zero
-				end)
-			end
-			if since >= CFG.GrabInterval then
-				since = 0
-				local prompt = promptNear(egg - Vector3.new(0, 3, 0), 10)
-				if prompt and typeof(fireproximityprompt) == "function" then
-					pcall(function()
-						prompt.HoldDuration = 0
-					end)
-					pcall(fireproximityprompt, prompt)
-				end
-				task.spawn(takeEgg, uid)
-			end
-		elseif since >= CFG.GrabInterval then
-			since = 0
-			task.spawn(takeEgg, uid)
-		end
-	end
+local function eggTooFar(uid, known)
 	local r = root()
-	if r then
-		pcall(function()
-			r.AssemblyLinearVelocity = Vector3.zero
-		end)
+	if not r then
+		return false
 	end
-	return state.Carrying and state.Uid == uid
+	local pos = eggNow(uid, { At = 0, Pos = known })
+	if not pos then
+		return false
+	end
+	return Vector3.new(pos.X - r.Position.X, 0, pos.Z - r.Position.Z).Magnitude > 250
 end
 
 local function regrab(uid)
@@ -1470,8 +1308,23 @@ local function regrab(uid)
 		return false
 	end
 	if r and egg and gap > CFG.RegrabFar then
-		status("The egg fell far behind, teleporting onto it")
-		place(egg + Vector3.new(0, 3, 0))
+		status("The egg fell far behind, taking it back")
+		local startPos = r.Position
+		local targetPos = egg + Vector3.new(0, 3, 0)
+		local speed = math.max(walkSpeed() * (CFG.SpeedCap or 1.15) * (state.Mult or 1), 24)
+		local dist = (Vector3.new(targetPos.X - startPos.X, 0, targetPos.Z - startPos.Z)).Magnitude
+		local moved = 0
+		local lastT = os.clock()
+		while moved < dist and not state.Cancel do
+			local now = os.clock()
+			local dt = math.min(now - lastT, 0.1)
+			lastT = now
+			moved = math.min(moved + speed * dt, dist)
+			local frac = dist > 0 and (moved / dist) or 1
+			place(startPos:Lerp(targetPos, frac))
+			RunService.Heartbeat:Wait()
+		end
+		place(targetPos)
 	else
 		status("The egg fell close, taking it back")
 	end
@@ -1485,25 +1338,22 @@ local function groundY(position, fallback)
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = { localPlayer.Character }
 		params.IgnoreWater = true
-		params.RespectCanCollide = true
-		local hit = workspace:Raycast(position + Vector3.new(0, 60, 0), Vector3.new(0, -140, 0), params)
-		if hit and hit.Material ~= Enum.Material.Water and math.abs(hit.Position.Y - fallback) < 40 then
-			y = hit.Position.Y + 3.5
+		local hit = workspace:Raycast(Vector3.new(position.X, 500, position.Z), Vector3.new(0, -600, 0), params)
+		if hit and hit.Position.Y > -50 and hit.Position.Y < 400 then
+			y = hit.Position.Y + 3
 		end
 	end)
 	return y
 end
 
--- safe zone: same route as the Normal mode: checkpoint 7 studs past the line, then the base.
--- Speed = the carry plan (never above 115% of the walk speed), the run starts above the base and comes down.
 local function carrySpeed(distance)
 	local ws = walkSpeed()
 	if semi.SlowRun then
 		return math.max(ws * 0.8 * state.Mult, 8)
 	end
 	local base = ws * math.min(CFG.CarryRatio, CFG.SpeedCap) * state.Mult
-	local fast = base * 1.5 -- SpeedRatio
-	local excess = 5.5 * base -- ExcessSeconds
+	local fast = base * 1.5
+	local excess = 5.5 * base
 	local limit = fast
 	if distance and distance > excess then
 		limit = math.min(fast, base * distance / (distance - excess))
@@ -1511,7 +1361,6 @@ local function carrySpeed(distance)
 	return math.min(math.max(math.min(base * CFG.EasyRatio, limit), base), math.max(ws * CFG.SpeedCap, base))
 end
 
--- Semi TP delivery: two teleports (checkpoint past the line, then the base), the egg is put down on the base
 local function tpHome(lineX, laneZ, started)
 	local home = homePoint()
 	local steps = { Vector3.new(lineX - 7, home.Y, laneZ), home }
@@ -1566,7 +1415,6 @@ local function runHome(lineX, laneZ)
 		humanoid.PlatformStand = false
 	end
 
-	-- rise above the base first (no horizontal move)
 	local r = root()
 	if r and character and height > 0.5 and home.Y + height - 2 > r.Position.Y then
 		pcall(function()
@@ -1576,7 +1424,6 @@ local function runHome(lineX, laneZ)
 		end)
 	end
 
-	-- the speed is planned once, at the start, from the distance still to go
 	local start = root()
 	local speed = carrySpeed(start and (Vector3.new(start.Position.X - home.X, 0, start.Position.Z - home.Z).Magnitude + math.max(0, height) * 2) or nil)
 
@@ -1624,7 +1471,6 @@ local function runHome(lineX, laneZ)
 	while settle < 2 and state.Delivered < started and state.Carrying and not state.Cancel do
 		settle += RunService.Heartbeat:Wait()
 	end
-	-- still in the hands at home: put it down so the base takes it
 	if state.Carrying and state.Delivered < started and not state.Cancel then
 		task.wait(0.2)
 		dropEgg()
@@ -1636,42 +1482,37 @@ local function runHome(lineX, laneZ)
 	return state.Delivered >= started
 end
 
--- Dodge return: chain on the lane, drop in front of the line, take it back, bank where the clown waits.
+local function treadmillMounted()
+	local snap = remote("RF/Treadmill/AskRenderSnapshot")
+	if not snap or not snap:IsA("RemoteFunction") then
+		return nil
+	end
+	local ok, ids = pcall(snap.InvokeServer, snap)
+	if not ok or type(ids) ~= "table" then
+		return nil
+	end
+	local me = localPlayer.UserId
+	for _, id in ipairs(ids) do
+		if id == me then
+			return true
+		end
+	end
+	return false
+end
+
 local function treadmillStand()
-	local ok, standAt = pcall(function()
-		local PlotState = require(ReplicatedStorage.Client.PlotState)
-		local slot = type(PlotState.ResolveLocalSlot) == "function" and PlotState.ResolveLocalSlot() or PlotState.GetMySlot()
-		local plots = type(PlotState.ResolveFolder) == "function" and PlotState.ResolveFolder() or PlotState.GetPlotsFolder()
-		local plot = plots and slot and plots:FindFirstChild(tostring(slot))
-		local bottom = plot and plot:FindFirstChild("TreadmillBottom")
-		if not (bottom and bottom:IsA("BasePart")) then
-			return nil
+	local standAt = nil
+	local ok = pcall(function()
+		local base = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+		local treadmill = base and base:FindFirstChild("Machines") and base.Machines:FindFirstChild("Treadmill")
+		local stand = treadmill and treadmill:FindFirstChild("Stand")
+		if stand and stand:IsA("BasePart") then
+			standAt = stand.Position + Vector3.new(0, 3, 0)
 		end
-		local character = localPlayer.Character
-		local r = character and character:FindFirstChild("HumanoidRootPart")
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		if not r or not humanoid then
-			return nil
-		end
-		local feet = humanoid.RigType == Enum.HumanoidRigType.R15 and (r.Size.Y * 0.5 + math.max(humanoid.HipHeight, 0.5)) or (r.Size.Y * 0.5 + 2)
-		return (bottom.CFrame * CFrame.new(0, bottom.Size.Y * 0.5 + feet + 0.05, 0)).Position
 	end)
 	return ok and standAt or nil
 end
 
-local function treadmillMounted()
-	local snapshot = remote("RF/Treadmill/AskRenderSnapshot")
-	if not snapshot or not snapshot:IsA("RemoteFunction") then
-		return nil
-	end
-	local ok, ids = pcall(snapshot.InvokeServer, snapshot)
-	if not ok or type(ids) ~= "table" then
-		return nil
-	end
-	return table.find(ids, localPlayer.UserId) ~= nil
-end
-
--- the treadmill reset: onto the own treadmill, worn (confirmed by the server, 0.7 s), held 0.25 s, taken off (confirmed, 0.7 s)
 local function treadmillReset()
 	local wear = remote("RF/Treadmill/AskWearStill")
 	local doff = remote("RF/Treadmill/AskDoff")
@@ -1688,10 +1529,15 @@ local function treadmillReset()
 		end
 	end
 	pause(0.15)
-	local mounted = false
-	local mountBy = os.clock() + 0.7
-	while not state.Cancel and os.clock() < mountBy do
-		pcall(wear.InvokeServer, wear)
+	local mounted = treadmillMounted() == true
+	local mountBy = os.clock() + math.max(2.5, 5 * netPing())
+	while not state.Cancel and not mounted and os.clock() < mountBy do
+		place(stand)
+		local ok, res = pcall(wear.InvokeServer, wear)
+		if ok and (res == true or tostring(res):find("Already")) then
+			mounted = true
+			break
+		end
 		pause(0.08)
 		if treadmillMounted() == true then
 			mounted = true
@@ -1702,9 +1548,14 @@ local function treadmillReset()
 		pause(0.25)
 	end
 	local released = false
-	local releaseBy = os.clock() + 0.7
+	local releaseBy = os.clock() + math.max(2.0, 4 * netPing())
 	while not state.Cancel and os.clock() < releaseBy do
-		pcall(doff.InvokeServer, doff)
+		place(stand)
+		local ok, res = pcall(doff.InvokeServer, doff)
+		if ok and (res == true or tostring(res):find("Not")) then
+			released = true
+			break
+		end
 		pause(0.08)
 		if treadmillMounted() == false then
 			released = true
@@ -1715,491 +1566,159 @@ local function treadmillReset()
 	return mounted and released
 end
 
-local clown = { At = nil }
-local function plantClown(pos)
-	pcall(postClone)
-	local copy = stealClone
-	local r = root()
-	if copy and r then
-		pcall(function()
-			copy.Name = randomName()
-			copy:PivotTo(CFrame.new(pos) * r.CFrame.Rotation)
-		end)
+local function getOffTreadmill()
+	for _ = 1, 3 do
+		local r = root()
+		if not r or not r.Anchored or state.Cancel then
+			return true
+		end
+		local askDoff = remote("RF/Treadmill/AskDoff")
+		if askDoff and askDoff:IsA("RemoteFunction") then
+			pcall(askDoff.InvokeServer, askDoff)
+		end
+		local heldWait, limit = 0, 1.5 + netPing()
+		while heldWait < limit and not state.Cancel do
+			local rr = root()
+			if not rr or not rr.Anchored then
+				return true
+			end
+			heldWait += RunService.Heartbeat:Wait()
+		end
 	end
-	clown.At = pos
-	slog(string.format("Clown planted at %.1f %.1f %.1f", pos.X, pos.Y, pos.Z))
+	local r = root()
+	return not (r and r.Anchored)
 end
 
-local function relayFlow(uid, started, releaseCamera, semiFrozen)
-	local function held()
-		return state.Carrying and state.Uid == uid
-	end
-	local function wait(t)
-		local w = 0
-		while w < t and not state.Cancel do
-			w += RunService.Heartbeat:Wait()
-		end
-	end
-	local function flatAway(a, b)
-		return Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude
-	end
-	local safe = Vector3.new(RELAY_SAFE.X, groundY(RELAY_SAFE, RELAY_SAFE.Y), RELAY_SAFE.Z)
-	local function finish()
-		clown.At = nil
-		if semiFrozen and typeof(semi.Home) == "Vector3" and root() and not state.Cancel then
-			status("Relay: the clown goes back to the player")
-			place(semi.Home)
-			wait(0.3)
-		end
-		releaseCamera()
-		if semiFrozen then
-			releaseView()
-		end
-		dropClone()
-	end
-
-	local burst
-	local function ragdollGuard(around)
-		local seen = state.RagdollAt
-		if not (state.Ragdoll and seen and os.clock() - seen < 12) then
-			return false
-		end
-		status("Relay: knocked down, staying still")
-		slog(string.format("Relay: ragdolled %.2f s after the pickup, holding still, carrying=%s", os.clock() - (state.CarryAt or seen), tostring(held())))
-		local release = holdStill()
-		local stop = os.clock() + 8
-		while state.Ragdoll and os.clock() < stop and not state.Cancel do
-			RunService.Heartbeat:Wait()
-			local r = root()
-			if r then
-				pcall(function()
-					r.AssemblyLinearVelocity = Vector3.zero
-					r.AssemblyAngularVelocity = Vector3.zero
-				end)
+local groundSkip, groundSkipAt = nil, 0
+local function groundAt(pos, from)
+	local found = nil
+	pcall(function()
+		if not groundSkip or os.clock() - groundSkipAt > 1 then
+			groundSkip = { stealClone }
+			groundSkipAt = os.clock()
+			local slots = workspace:FindFirstChild("AreaEggSlotsClient")
+			if slots then
+				groundSkip[#groundSkip + 1] = slots
+			end
+			for _, child in ipairs(workspace:GetChildren()) do
+				if child:IsA("Model") and #child.Name == 32 and child:FindFirstChild("Hitbox") then
+					groundSkip[#groundSkip + 1] = child
+				end
 			end
 		end
-		release()
-		state.Ragdoll = false
-		wait(0.15)
-		slog(string.format("Relay: ragdoll over after %.2f s, carrying=%s", os.clock() - seen, tostring(held())))
-		if not held() and not state.Cancel then
-			status("Relay: taking the egg back")
-			local got = burst(3, around)
-			slog(string.format("Relay: egg taken back after the ragdoll=%s", tostring(got)))
+		local list = { localPlayer.Character }
+		for _, v in ipairs(groundSkip) do
+			list[#list + 1] = v
 		end
-		return true
-	end
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = list
+		params.IgnoreWater = true
+		pcall(function()
+			params.RespectCanCollide = true
+		end)
+		local origin = Vector3.new(pos.X, from, pos.Z)
+		for _ = 1, 4 do
+			local hit = workspace:Raycast(origin, Vector3.new(0, -400, 0), params)
+			if not hit then
+				break
+			end
+			if hit.Material ~= Enum.Material.Water and hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 then
+				found = hit.Position
+				break
+			end
+			origin = hit.Position - Vector3.new(0, 0.05, 0)
+		end
+	end)
+	return found
+end
 
-	local function hopTo(target)
+local function standHeight()
+	local h = 3
+	pcall(function()
+		local character = localPlayer.Character
 		local r = root()
-		if not r then
-			return false
-		end
-		local hopStep = RELAY_STEP
-		local cruiseY = target.Y + RELAY_LIFT
-		local baseGap = RELAY_GAP_MIN + math.random() * (RELAY_GAP_MAX - RELAY_GAP_MIN)
-		local gap = baseGap
-		local firstHop = true
-		local deadline = os.clock() + 20
-		local retries, shrinks = 0, 0
-		while os.clock() < deadline and not state.Cancel do
-			r = root()
-			if not r then
-				return false
+		local hum = character and character:FindFirstChildOfClass("Humanoid")
+		if character and r then
+			local box, boxSize = character:GetBoundingBox()
+			local value = r.Position.Y - (box.Position.Y - boxSize.Y / 2)
+			if value > 1 and value < 12 then
+				h = value
 			end
-			local flat = Vector3.new(target.X - r.Position.X, 0, target.Z - r.Position.Z)
-			local pulledBefore = state.PulledAt
-			local nextPos
-			if flat.Magnitude <= hopStep then
-				nextPos = target
-			else
-				local dir = flat.Unit
-				local hopY = firstHop and (r.Position.Y + 39) or cruiseY
-				nextPos = Vector3.new(r.Position.X + dir.X * hopStep, hopY, r.Position.Z + dir.Z * hopStep)
-			end
-			local held2 = 0
-			if firstHop and state.CarryAt and not state.CarryLogged then
-				state.CarryLogged = true
-				slog(string.format("Relay: first hop %.2f s after the carry started", os.clock() - state.CarryAt))
-			end
-			local paceGap = math.min(flat.Magnitude, hopStep) / math.max(walkSpeed() * (tonumber(getgenv().YslemPaceRatio) or RELAY_PACE_RATIO), 200)
-			local holdFor = math.max(gap, paceGap)
-			while held2 < holdFor and not state.Cancel and not state.Ragdoll do
-				place(nextPos)
-				held2 += RunService.Heartbeat:Wait()
-			end
-			if state.Ragdoll then
-				ragdollGuard(nil)
-				if not held() then
-					return false
-				end
-				deadline = os.clock() + 20
-				continue
-			end
-			local check = root()
-			local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position - nextPos).Magnitude > 10)
-			if not pulled then
-				firstHop = false
-				gap = RELAY_GAP_MIN + math.random() * (RELAY_GAP_MAX - RELAY_GAP_MIN)
-				if nextPos == target then
-					return true
-				end
-			else
-				retries += 1
-				gap = math.min(CFG.HopGapMax, gap + 0.02)
-				if retries > CFG.HopRetries then
-					if shrinks >= 2 then
-						return false
-					end
-					shrinks += 1
-					retries = 0
-					hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.5)
+			if hum and hum.HipHeight > 0.2 then
+				local exact = hum.HipHeight + r.Size.Y / 2
+				if exact > 1 and exact < 12 then
+					h = exact
 				end
 			end
 		end
-		return false
-	end
+	end)
+	return h + 0.05
+end
 
-	local firstPick = state.CarryAt
-	local function waitWake(pinAt)
-		if not firstPick or semi.WakeWait <= 0 then
-			return
-		end
-		local need = semi.WakeWait
-		local left = firstPick + need - os.clock()
-		if left <= 0 then
-			slog(string.format("Relay: %.1f s since the pickup, no wait needed", os.clock() - firstPick))
-			return
-		end
-		status("Relay: letting the pickup delay pass")
-		slog(string.format("Relay: holding %.1f s so that %.1f s have passed since the pickup", left, need))
-		local stop = os.clock() + left
-		while os.clock() < stop and held() and not state.Cancel and not (state.DeliveryFailedAt and state.DeliveryFailedAt > firstPick) do
-			local r = root()
-			if r and pinAt and (r.Position - pinAt).Magnitude > 2.5 then
-				place(pinAt)
-			end
-			RunService.Heartbeat:Wait()
-		end
+local function landFor(at, uid, approachDir, high)
+	if not at then
+		return nil
 	end
-
-	burst = function(seconds, around)
-		local cache = { At = 0, Pos = around }
-		local waited, since = 0, 1
-		while not held() and waited < seconds and not state.Cancel do
-			if state.Ragdoll and state.RagdollAt and os.clock() - state.RagdollAt < 12 then
-				RunService.Heartbeat:Wait()
-				continue
-			end
-			local egg = eggNow(uid, cache) or around
-			local r = root()
-			local dt = math.max(RunService.Heartbeat:Wait(), 1 / 240)
-			waited += dt
-			since += dt
-			if r and egg then
-				place(egg + Vector3.new(0, 3.2, 0))
-				pcall(function()
-					local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-					if humanoid then
-						humanoid.PlatformStand = false
-						humanoid.Jump = true
-					end
-					r.AssemblyLinearVelocity = Vector3.new(0, 45, 0)
-				end)
-				if since >= CFG.GrabInterval then
-					since = 0
-					local prompt = promptNear(egg - Vector3.new(0, 3, 0), 10)
-					if prompt and typeof(fireproximityprompt) == "function" then
-						pcall(function()
-							prompt.HoldDuration = 0
-						end)
-						pcall(fireproximityprompt, prompt)
-					end
-					task.spawn(takeEgg, uid)
-				end
-			end
-		end
-		return held()
-	end
-
-	if not held() then
-		status("Relay: confirming the carry")
-		local synced = 0
-		while not held() and synced < 2.5 and not state.Cancel do
-			synced += RunService.Heartbeat:Wait()
-		end
-		if not held() then
-			return false
-		end
-	end
-
-	local dropAt
-	local bank = typeof(semi.Home) == "Vector3" and semi.Home or safe
-	do
-		local dropX = DODGE_DROP_POINT.X
-		local lane = tonumber(getgenv().YslemDodgeLane) or DODGE_LANE_Z
-		local cruiseY = tonumber(getgenv().YslemDodgeY) or DODGE_Y
-		local dropPos = DODGE_DROP_POINT
-		local r0 = root()
-		local startX = r0 and r0.Position.X or dropX
-		local totalDist = math.abs(startX - dropX)
-		slog(string.format("Dodge: %.0f studs from x=%.0f to the drop x=%.1f on lane z=%.1f y=%.0f, %.2f s after the pickup", totalDist, startX, dropX, lane, cruiseY, firstPick and (os.clock() - firstPick) or -1))
-		status("Dodge: running the chain")
-		progress(0.5, "Carrying the egg")
-		local dir = startX > dropX and -1 or 1
-		local travelled = 0
-		local pulls = 0
-		local chainStart = os.clock()
-		local firstFrame = true
-		local chainOk = true
-		while travelled < totalDist and not state.Cancel do
-			local dt = firstFrame and 0 or math.min(RunService.Heartbeat:Wait(), 0.1)
-			if state.Ragdoll then
-				ragdollGuard(nil)
-				if not held() then
-					chainOk = false
-					break
-				end
-				local rr = root()
-				if rr then
-					travelled = math.clamp((rr.Position.X - startX) * dir, 0, totalDist)
-				end
-				continue
-			end
-			if not held() then
-				chainOk = false
-				break
-			end
-			local speed = travelled < DODGE_BURST_STUDS and DODGE_BURST_SPEED or DODGE_CRUISE_SPEED
-			local pulledBefore = state.PulledAt
-			travelled = math.min(travelled + speed * dt, totalDist)
-			local slowLen = DODGE_DESCENT_STUDS
-			local yNow = cruiseY
-			if slowLen > 0 and totalDist - travelled < slowLen then
-				yNow = cruiseY + (dropPos.Y - cruiseY) * (1 - (totalDist - travelled) / slowLen)
-			end
-			local frac = slowLen > 0 and totalDist - travelled < slowLen and (1 - (totalDist - travelled) / slowLen) or 0
-			place(Vector3.new(startX + dir * travelled, yNow, lane + (dropPos.Z - lane) * frac))
-			if firstFrame then
-				firstFrame = false
-				if firstPick and not state.CarryLogged then
-					state.CarryLogged = true
-					slog(string.format("Dodge: first write %.2f s after the carry started", os.clock() - firstPick))
-				end
-			end
-			if state.PulledAt > pulledBefore then
-				pulls += 1
-				slog(string.format("Dodge: the server pulled us back at %.0f studs (%d)", travelled, pulls))
-				if pulls > 3 then
-					chainOk = false
-					break
-				end
-			end
-		end
-		slog(string.format("Dodge: chain done=%s in %.2f s", tostring(chainOk and travelled >= totalDist), os.clock() - chainStart))
-		if not chainOk or state.Cancel or not held() then
-			status("Dodge: the chain was interrupted")
-			finish()
-			return false
-		end
-		status("Dodge: at the drop spot")
-		progress(0.65, "At the drop spot")
-		local holdEnd = os.clock() + DODGE_DROP_WAIT
-		local minDrop = tonumber(getgenv().YslemDodgeMinDrop) or DODGE_MIN_DROP
-		if firstPick then
-			holdEnd = math.max(holdEnd, firstPick + minDrop)
-		end
-		slog(string.format("Dodge: at the drop spot %.2f s after the pickup, holding until %.2f s", os.clock() - (firstPick or os.clock()), holdEnd - (firstPick or os.clock())))
-		while os.clock() < holdEnd and not state.Cancel and held() do
-			place(dropPos)
-			RunService.Heartbeat:Wait()
-		end
-		local released = false
-		for attempt = 1, 4 do
-			if not held() or state.Cancel then
-				break
-			end
-			local rr = root()
-			if rr and (rr.Position - dropPos).Magnitude > 1 then
-				place(dropPos)
-			end
-			local settleUntil = os.clock() + (attempt == 1 and 0 or math.max(0.15, 2 * netPing()))
-			while os.clock() < settleUntil and not state.Cancel and held() do
-				place(dropPos)
-				RunService.Heartbeat:Wait()
-			end
-			if not held() then
-				break
-			end
-			slog(string.format("Dodge: drop button (try %d) %.2f s after the pickup, RunBackWakeDelayRequired=%s", attempt, os.clock() - (firstPick or os.clock()), tostring(state.WakeReq)))
-			dropEgg()
-			local dropUntil = os.clock() + 0.3
-			while held() and os.clock() < dropUntil and not state.Cancel do
-				place(dropPos)
-				RunService.Heartbeat:Wait()
-			end
-			if not held() then
-				break
-			end
-		end
-		released = not held()
-		if not released then
-			slog("Dodge: the drop did not go through")
-			status("Dodge: the drop did not go through")
-			finish()
-			return false
-		end
-		local droppedAt = os.clock()
-		dropAt = nil
-		local polled = 0
-		while polled < 3 and not state.Cancel do
-			dropAt = eggNow(uid, { At = 0 })
-			if dropAt then
-				break
-			end
-			place(dropPos)
-			wait(0.1)
-			polled += 0.1
-		end
-		if dropAt and (dropAt - dropPos).Magnitude > 1500 then
-			state.NestBack = true
-			slog(string.format("the egg went back to its nest %.2f s after the pickup", os.clock() - (firstPick or os.clock())))
-			finish()
-			status("The egg went back to its nest")
-			return false
-		end
-		slog(string.format("Dodge: egg seen after the drop at %s, %.0f studs from the drop spot", dropAt and string.format("%.1f %.1f %.1f", dropAt.X, dropAt.Y, dropAt.Z) or "nowhere", dropAt and (dropAt - dropPos).Magnitude or -1))
-		plantClown(dropPos)
-		progress(0.75, "Egg dropped")
-		status("Dodge: treadmill before the regrab")
-		local okTread = treadmillReset()
-		slog(string.format("Dodge: treadmill before the regrab done=%s, %.2f s after the drop", tostring(okTread), os.clock() - droppedAt))
-		local back = clown.At or dropPos
-		slog(string.format("Dodge: re-teleport to the clown at %.1f %.1f %.1f", back.X, back.Y, back.Z))
-		place(back)
-		local regrabEnd = droppedAt + DODGE_REGRAB_WAIT
-		while os.clock() < regrabEnd and not state.Cancel do
-			place(back)
-			RunService.Heartbeat:Wait()
-		end
-		progress(0.85, "Taking the egg back")
-		status("Dodge: taking the egg back")
-		dropAt = eggNow(uid, { At = 0 }) or dropAt
-		if dropAt then
-			place(dropAt + Vector3.new(0, 3.2, 0))
-		end
-		local got = burst(1.5, dropAt or back)
-		slog(string.format("Dodge: taken back=%s %.2f s after the drop, RunBackWakeDelayRequired=%s", tostring(got), os.clock() - droppedAt, tostring(state.WakeReq)))
-		if not got and not state.Cancel then
-			local again = eggNow(uid, { At = 0 }) or dropAt
-			if again then
-				place(again + Vector3.new(0, 3.2, 0))
-			end
-			got = burst(2.5, again or dropAt or back)
-		end
-		if not got and not state.Cancel then
-			place(back)
-			wait(0.2)
-			local last = eggNow(uid, { At = 0 }) or dropAt or back
-			got = burst(3, last)
-		end
-		if not got then
-			slog("Dodge: could not take the egg back")
-			status("Could not take the egg back")
-			finish()
-			return false
-		end
-		progress(0.93, "Bringing it home")
-		status("Dodge: running to the clown's spot")
-		slog(string.format("Dodge: running to the clown's spot %.1f %.1f %.1f, %.2f s after the pickup", bank.X, bank.Y, bank.Z, os.clock() - (firstPick or os.clock())))
-		do
-			local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-			if hum then
-				hum.PlatformStand = false
-			end
-			local runEnd = os.clock() + 25
-			local lastRun = os.clock()
-			while not state.Cancel and state.Delivered < started and os.clock() < runEnd and held() do
-				local rr = root()
-				if not rr then
-					break
-				end
-				if state.Ragdoll then
-					ragdollGuard(nil)
-					continue
-				end
-				local nowRun = os.clock()
-				local dtRun = math.min(nowRun - lastRun, 0.1)
-				lastRun = nowRun
-				local toBank = Vector3.new(bank.X - rr.Position.X, 0, bank.Z - rr.Position.Z)
-				if toBank.Magnitude < 2 then
-					break
-				end
-				local aim = avoid(rr.Position, bank)
-				local flat = Vector3.new(aim.X - rr.Position.X, 0, aim.Z - rr.Position.Z)
-				local stepLen = math.min(DODGE_CRUISE_SPEED * dtRun, toBank.Magnitude)
-				local dir2 = flat.Magnitude > 0.01 and flat.Unit or toBank.Unit
-				place(Vector3.new(rr.Position.X + dir2.X * stepLen, bank.Y, rr.Position.Z + dir2.Z * stepLen))
-				RunService.Heartbeat:Wait()
-			end
-			pcall(function()
-				local rr = root()
-				if rr then
-					rr.AssemblyLinearVelocity = Vector3.zero
-				end
-			end)
-		end
-		local verdictBy = os.clock() + 4
-		while not state.Cancel and state.Delivered < started and os.clock() < verdictBy do
-			RunService.Heartbeat:Wait()
-		end
-		slog(string.format("Dodge: verdict=%s %.2f s after the pickup", tostring(state.Delivered >= started), os.clock() - (firstPick or os.clock())))
-	end
-	status("Relay: waiting for the deposit")
-	local depositBy = os.clock() + 8
-	while not state.Cancel and state.Delivered < started and os.clock() < depositBy do
-		if state.Ragdoll then
-			ragdollGuard(nil)
-			depositBy = os.clock() + 8
-		end
-		wait(0.1)
-	end
-	slog(string.format("Relay: banked=%s", tostring(state.Delivered >= started)))
-	if state.Delivered < started and firstPick and state.DeliveryFailedAt and state.DeliveryFailedAt > firstPick then
-		semi.WakeWait = math.min(15, semi.WakeWait + 2.5)
-		slog(string.format("Relay: the server refused the delivery %.1f s after the pickup, next try waits %.1f s", state.DeliveryFailedAt - firstPick, semi.WakeWait))
-	end
-	if state.Delivered < started and held() and not state.Cancel then
-		local lineX, _, _ = lineInfo()
+	local dir = approachDir
+	if not dir then
 		local r = root()
-		local laneZ = r and math.clamp(r.Position.Z, -425, -300) or -364
-		slog("Relay: no deposit from the safe zone, running home")
-		local wasSlow = semi.SlowRun
-		semi.SlowRun = true
-		local okHome = runHome(lineX, laneZ)
-		semi.SlowRun = wasSlow
-		finish()
-		return okHome
+		if r then
+			local flat = Vector3.new(r.Position.X - at.X, 0, r.Position.Z - at.Z)
+			if flat.Magnitude > 1 then
+				dir = flat.Unit
+			end
+		end
 	end
-	finish()
-	return state.Delivered >= started
+	dir = dir or Vector3.new(-1, 0, 0)
+	local stand = 2.5
+	if uid then
+		pcall(function()
+			local part = eggPart(uid)
+			if part and part.CanCollide then
+				stand = math.clamp(math.sqrt(part.Size.X ^ 2 + part.Size.Z ^ 2) / 2 + 2.2, 2.5, 7)
+			end
+		end)
+	end
+	local base = Vector3.new(at.X + dir.X * stand, at.Y + 3, at.Z + dir.Z * stand)
+	if high then
+		local hitHigh = groundAt(base, high)
+		if hitHigh and math.abs(hitHigh.Y - at.Y) < 40 then
+			return Vector3.new(base.X, hitHigh.Y + standHeight(), base.Z)
+		end
+	end
+	local hit = groundAt(base, at.Y + 6)
+	if hit and math.abs(hit.Y - at.Y) < 12 then
+		return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
+	end
+	hit = groundAt(base, at.Y + 40)
+	if hit and math.abs(hit.Y - at.Y) < 40 then
+		return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
+	end
+	return base
 end
 
 local function instantTP(uid)
 	local started = os.clock()
+	applyLag()
 	local lineX, lineY = lineInfo()
 	local r = root()
 	if not r then
 		return false
 	end
+	local viewFrozen = viewState ~= nil
+	local extSemiFrozen = false
+	local semiFrozen = viewFrozen or extSemiFrozen
 	local laneZ = math.clamp(r.Position.Z, -425, -300)
 	local hopZ = math.clamp(r.Position.Z, -425, -300)
-	local semiFrozen = viewState ~= nil
 	local landing = Vector3.new(lineX + CFG.LandOffset, lineY + 3.35, laneZ)
-	local semiOnly = semiFrozen and semi.Kind ~= "decoy" and not semi.Plain
-	local semiEnd = (semiFrozen and not semi.Plain) or semi.SlowRun == true
+	local semiKind = viewFrozen and semi.Kind or nil
+	local semiPlain = viewFrozen and semi.Plain or false
+	local semiSlowRun = viewFrozen and semi.SlowRun or false
+	local semiAtDrop = viewFrozen and semi.AtDrop or false
+	local semiOnly = semiFrozen and semiKind ~= "decoy" and not semiPlain
+	local semiEnd = (semiFrozen and not semiPlain) or semiSlowRun == true
 
-	-- hops towards the line; a pull-back repeats the same hop with a longer pause (the pause is learned)
 	local hopStep = math.max(walkSpeed() * CFG.HopRatio * (semiOnly and 0.85 or 1), CFG.HopMin)
 	local hopY = r.Position.Y + CFG.HopLift
 	local x = r.Position.X
@@ -2213,15 +1732,9 @@ local function instantTP(uid)
 	if not semi.Dodge then
 		fpsOn()
 	end
-	if semiFrozen or method == "Relay" then
-		local okRelay = relayFlow(uid, started, releaseCamera, semiFrozen)
-		fpsOff()
-		return okRelay
-	end
 
 	while x - hopStep > landing.X and not state.Cancel do
 		if not state.Carrying then
-			-- the server let go of the egg on the way: take it back right away
 			if not regrab(uid) then
 				break
 			end
@@ -2235,9 +1748,11 @@ local function instantTP(uid)
 		local nextX = x - hopStep
 		status(string.format("Instant TP: hopping home, X %d", math.floor(nextX)))
 		local pulledBefore = state.PulledAt
+		local gy = groundY(Vector3.new(nextX, 70, hopZ), 70)
+		local thisHopY = math.max(gy + CFG.HopLift, hopY)
 		local held = 0
 		while held < CFG.HopGap do
-			place(Vector3.new(nextX, hopY, hopZ))
+			place(Vector3.new(nextX, thisHopY, hopZ))
 			held += RunService.Heartbeat:Wait()
 		end
 
@@ -2247,19 +1762,19 @@ local function instantTP(uid)
 			retries += 1
 			CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
 			if retries > CFG.HopRetries then
-				if shrinks >= 2 then
-					break
-				end
 				shrinks += 1
 				retries = 0
-				hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.5)
-				CFG.HopGap = CFG.HopGapMax
-				status(string.format("Instant TP: pulled back too often, shorter hops (%d/2)", shrinks))
+				if shrinks > 4 then
+					break
+				end
+				hopStep = math.max(hopStep * 0.7, CFG.HopMin * 0.5)
+				CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
+				status(string.format("Instant TP: pulled back too often, shorter hops (%d/4)", shrinks))
 			end
 			status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
 			local settle = 0
 			while settle < 0.12 and not state.Cancel do
-				place(Vector3.new(x, hopY, hopZ))
+				place(Vector3.new(x, thisHopY, hopZ))
 				settle += RunService.Heartbeat:Wait()
 			end
 		else
@@ -2268,7 +1783,11 @@ local function instantTP(uid)
 		end
 	end
 
-	-- landing in front of the line
+	if shrinks > 4 and x > landing.X + hopStep then
+		slog(string.format("Instant TP: could not finish hopping, stopped at X=%.0f (landing=%.0f)", x, landing.X))
+		return false
+	end
+
 	status("Instant TP: landing next to the line")
 	landing = Vector3.new(landing.X, groundY(landing, landing.Y), landing.Z)
 	local function onSpot()
@@ -2277,7 +1796,6 @@ local function instantTP(uid)
 	end
 	local function land()
 		local current = root()
-		-- never jump backwards: if we are already on the landing spot, stay
 		if current and current.Position.X <= landing.X + 1 and math.abs(current.Position.Y - landing.Y) <= 10 then
 			pcall(function()
 				current.AssemblyLinearVelocity = Vector3.zero
@@ -2301,11 +1819,14 @@ local function instantTP(uid)
 	end
 	dropClone()
 
-	-- drop at the line (only when we really stand on the spot, and only once the server confirmed it), take it back
 	if state.Carrying and not state.Cancel then
-		local delay = 0
-		while delay < CFG.DropDelay do
-			delay += RunService.Heartbeat:Wait()
+		local ping = netPing()
+		local validateDelay = math.max(0.25, ping * 2.5 + 0.1)
+		status(string.format("Instant TP: validating safe zone (%.0f ms)", validateDelay * 1000))
+		local holdUntil = os.clock() + validateDelay
+		while os.clock() < holdUntil and state.Carrying and not state.Cancel do
+			place(landing)
+			RunService.Heartbeat:Wait()
 		end
 		if state.Carrying and not state.Cancel and not onSpot() then
 			land()
@@ -2315,7 +1836,6 @@ local function instantTP(uid)
 			end
 		end
 		if not state.Carrying or state.Cancel then
-			-- nothing to drop
 		elseif not onSpot() then
 			status("Instant TP: not on the drop spot, going home with the egg")
 		else
@@ -2323,10 +1843,17 @@ local function instantTP(uid)
 			if semiFrozen then
 				local at = root()
 				if at then
-					slog(string.format("Instant TP: the clown drops the egg at x=%.0f z=%.0f (line %+.0f)", at.Position.X, at.Position.Z, at.Position.X - lineX))
+					slog(string.format("Instant TP: the clone drops the egg at x=%.0f z=%.0f (line %+.0f)", at.Position.X, at.Position.Z, at.Position.X - lineX))
 				end
 			end
-			for _ = 1, 3 do
+			for attempt = 1, 3 do
+				if attempt > 1 then
+					local retryWait = os.clock() + math.max(0.15, ping * 2)
+					while os.clock() < retryWait and state.Carrying and not state.Cancel do
+						place(landing)
+						RunService.Heartbeat:Wait()
+					end
+				end
 				dropEgg()
 				local waited = 0
 				while state.Carrying and waited < 0.8 and not state.Cancel do
@@ -2347,7 +1874,6 @@ local function instantTP(uid)
 					current.AssemblyAngularVelocity = Vector3.zero
 				end)
 			end
-			-- the server may send a dropped egg straight back to its nest: then there is nothing to take back, and no long teleport to chase it
 			local dropSpot = root()
 			if dropSpot and not state.Cancel then
 				local looked = 0
@@ -2362,7 +1888,7 @@ local function instantTP(uid)
 						state.NestBack = true
 						slog("the egg went back to its nest after the drop")
 						releaseCamera()
-						if semiFrozen then
+						if viewFrozen then
 							releaseView()
 						end
 						dropClone()
@@ -2372,9 +1898,8 @@ local function instantTP(uid)
 					end
 				end
 			end
-			-- egg is down: let go of the camera and the copy, then take it back
 			releaseCamera()
-			if semiFrozen and semi.AtDrop == true then
+			if viewFrozen and semiAtDrop == true then
 				releaseView()
 			end
 			dropClone()
@@ -2397,7 +1922,6 @@ local function instantTP(uid)
 	end
 	releaseCamera()
 
-	-- safe zone: Semi TP ends with teleports (never a run unless both fail), the rest keeps the run
 	local ok = false
 	local function goHome()
 		if semiEnd then
@@ -2434,16 +1958,213 @@ local function instantTP(uid)
 	return ok or state.Delivered >= started
 end
 
--- after a failed Semi TP: the body goes back to the front of the base by itself (hops like the delivery)
-local function returnFront()
+local function inBiome()
+	local r = root()
+	return r ~= nil and r.Position.Y > 5000
+end
+
+local function jumpNow()
+	local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+	if hum and not hum.PlatformStand then
+		pcall(function()
+			hum:ChangeState(Enum.HumanoidStateType.Jumping)
+			hum.Jump = true
+		end)
+	end
+end
+
+local function zoneRoots()
+	local out = {}
+	local base = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
+	base = base and base:FindFirstChild("Build")
+	for _, name in ipairs({ "FuseBiomeZone", "EnchantedTreeInterior" }) do
+		local node = base and base:FindFirstChild(name)
+		if node then
+			out[#out + 1] = node
+		end
+	end
+	return out
+end
+
+local function zoneExits()
+	local list, all = {}, {}
+	for _, zone in ipairs(zoneRoots()) do
+		for _, d in ipairs(zone:GetDescendants()) do
+			all[#all + 1] = d
+		end
+	end
+	local good = { "exit", "leave", "return", "back", "home", "portal", "gate", "door", "out", "teleport", "warp", "spawn", "lobby", "world", "main" }
+	local bad = { "fusion", "shrine", "pad", "place", "sell", "buy", "shop", "lion", "whale" }
+	local function score(inst, extra)
+		local label = string.lower(inst.Name .. " " .. (inst.Parent and inst.Parent.Name or "") .. " " .. (extra or ""))
+		for _, w in ipairs(bad) do
+			if string.find(label, w, 1, true) then
+				return 0
+			end
+		end
+		for _, w in ipairs(good) do
+			if string.find(label, w, 1, true) then
+				return 1
+			end
+		end
+		return 0
+	end
+	pcall(function()
+		for _, d in ipairs(all) do
+			if d:IsA("ProximityPrompt") and score(d, d.ActionText .. " " .. d.ObjectText) > 0 then
+				list[#list + 1] = d
+			elseif d:IsA("BasePart") and d.Size.Magnitude < 250 and score(d) > 0 then
+				list[#list + 1] = d
+			end
+		end
+	end)
+	return list
+end
+
+local function leaveByExits()
+	local list = zoneExits()
+	if #list == 0 then
+		return false
+	end
+	local startPos = root() and root().Position or Vector3.zero
+	local function posOf(inst)
+		if inst:IsA("BasePart") then
+			return inst.Position
+		elseif inst:IsA("ProximityPrompt") and inst.Parent and inst.Parent:IsA("BasePart") then
+			return inst.Parent.Position
+		end
+		return nil
+	end
+	table.sort(list, function(a, b)
+		local pa, pb = posOf(a), posOf(b)
+		if not pa or not pb then
+			return pa ~= nil
+		end
+		return (pa - startPos).Magnitude < (pb - startPos).Magnitude
+	end)
+	for _, target in ipairs(list) do
+		if not inBiome() or state.Cancel then
+			return true
+		end
+		local pos = posOf(target)
+		if pos then
+			local arrived = false
+			local r = root()
+			if r and (r.Position - pos).Magnitude <= 10 then
+				arrived = true
+			else
+				local currentPos = r and r.Position or pos
+				local dist = (Vector3.new(pos.X - currentPos.X, 0, pos.Z - currentPos.Z)).Magnitude
+				local speed = math.max(walkSpeed() * CFG.SpeedCap, 24)
+				local moved = 0
+				local lastT = os.clock()
+				while moved < dist and not state.Cancel do
+					local now = os.clock()
+					local dt = math.min(now - lastT, 0.1)
+					lastT = now
+					moved = math.min(moved + speed * dt, dist)
+					local frac = dist > 0 and (moved / dist) or 1
+					place(currentPos:Lerp(pos, frac))
+					RunService.Heartbeat:Wait()
+				end
+				place(pos)
+				local waitPos = 0
+				while waitPos < 0.2 and not state.Cancel do
+					waitPos += RunService.Heartbeat:Wait()
+				end
+				arrived = true
+			end
+			if arrived then
+				if target:IsA("ProximityPrompt") then
+					pcall(function()
+						target.HoldDuration = 0
+					end)
+					pcall(fireproximityprompt, target)
+				end
+				local waitOut = 0
+				while waitOut < 1.5 and inBiome() and not state.Cancel do
+					jumpNow()
+					waitOut += RunService.Heartbeat:Wait()
+				end
+				if not inBiome() then
+					return true
+				end
+			end
+		end
+	end
+	return not inBiome()
+end
+
+local function walkOut()
+	status("Semi TP: waiting for the return")
+	local started = os.clock()
+	while inBiome() and os.clock() - started < 8 and not state.Cancel do
+		jumpNow()
+		RunService.Heartbeat:Wait()
+	end
+	if inBiome() and not state.Cancel then
+		status("Semi TP: taking the exit")
+		if leaveByExits() then
+			local calm = 0
+			while calm < 0.3 and not state.Cancel do
+				calm += RunService.Heartbeat:Wait()
+			end
+		end
+	end
+	if inBiome() and not state.Cancel then
+		status("Semi TP: leaving the zone")
+		local r = root()
+		local cur = r and r.Position or Vector3.new(0, 5000, 0)
+		local exitPos = cur - Vector3.new(0, 400, 0)
+		local dist = 400
+		local speed = math.max(walkSpeed() * CFG.SpeedCap, 32)
+		local moved = 0
+		local lastT = os.clock()
+		while moved < dist and not state.Cancel do
+			local now = os.clock()
+			local dt = math.min(now - lastT, 0.1)
+			lastT = now
+			moved = math.min(moved + speed * dt, dist)
+			local frac = dist > 0 and (moved / dist) or 1
+			place(cur:Lerp(exitPos, frac))
+			RunService.Heartbeat:Wait()
+		end
+		local waitDrop = 0
+		while waitDrop < 3 and inBiome() and not state.Cancel do
+			jumpNow()
+			waitDrop += RunService.Heartbeat:Wait()
+		end
+	end
+	local arrival = nil
+	local waitGround = 0
+	while waitGround < 4 and not state.Cancel do
+		local r = root()
+		if r and r.Position.Y < 5000 then
+			arrival = r.Position
+			break
+		end
+		waitGround += RunService.Heartbeat:Wait()
+	end
+	if arrival and root() then
+		place(arrival)
+	end
+end
+
+local function returnFront(cancelFn)
+	local function cancelled()
+		return alive == false or state.Cancel or (type(cancelFn) == "function" and cancelFn() == true)
+	end
 	local reached = false
 	pcall(function()
+		if inBiome() then
+			walkOut()
+		end
 		local waited = 0
-		while root() and root().Position.Y > 5000 and waited < 8 and not state.Cancel do
+		while root() and root().Position.Y > 5000 and waited < 8 and not cancelled() do
 			waited += RunService.Heartbeat:Wait()
 		end
 		local r = root()
-		if not r or state.Cancel then
+		if not r or cancelled() then
 			return
 		end
 		local character = localPlayer.Character
@@ -2461,11 +2182,11 @@ local function returnFront()
 		local gap = CFG.HopGap
 		local retries, shrinks = 0, 0
 		status("Going back to the front")
-		while x - frontX > hopStep and not state.Cancel do
+		while x - frontX > hopStep and not cancelled() do
 			local nextX = x - hopStep
 			local pulledBefore = state.PulledAt
 			local held = 0
-			while held < gap and not state.Cancel do
+			while held < gap and not cancelled() do
 				place(Vector3.new(nextX, hopY, hopZ))
 				held += RunService.Heartbeat:Wait()
 			end
@@ -2483,7 +2204,7 @@ local function returnFront()
 					hopStep = math.max(hopStep * 0.6, CFG.HopMin * 0.5)
 				end
 				local settle = 0
-				while settle < 0.12 and not state.Cancel do
+				while settle < 0.12 and not cancelled() do
 					place(Vector3.new(x, hopY, hopZ))
 					settle += RunService.Heartbeat:Wait()
 				end
@@ -2491,700 +2212,194 @@ local function returnFront()
 				x = nextX
 			end
 		end
-		if state.Cancel then
+		if cancelled() then
 			return
 		end
 		for _, target in ipairs({ Vector3.new(frontX, home.Y, hopZ), home }) do
 			local held = 0
-			while held < math.max(gap, 0.1) and not state.Cancel do
+			while held < math.max(gap, 0.1) and not cancelled() do
 				place(target)
 				held += RunService.Heartbeat:Wait()
 			end
 		end
 		local settle = 0
-		while settle < 0.4 and not state.Cancel do
+		while settle < 0.4 and not cancelled() do
 			settle += RunService.Heartbeat:Wait()
 		end
 		local at = root()
-		reached = at ~= nil and Vector3.new(at.Position.X - home.X, 0, at.Position.Z - home.Z).Magnitude <= 20
+		reached = at ~= nil and at.Position.X <= lineX and (at.Position - home).Magnitude <= 40
 	end)
 	return reached
 end
 
------------------------------------------------------------------- Semi TP: portal by touch (the only route, no alternative)
--- Returns true plus { Arrived, Ratio, Decoy } or false plus the reason. The player stays frozen (copy + camera) while the body works.
-local function semiGo(uid, egg)
-	local startRoot = root()
-	if not startRoot then
-		return false, "Semi TP: no character yet"
+local function runHumanoid(humanoid, part, vx, vz, direction)
+	part.AssemblyLinearVelocity = Vector3.new(vx, part.AssemblyLinearVelocity.Y, vz)
+	if humanoid and direction then
+		humanoid:Move(direction, false)
 	end
+end
+
+local function runToEgg(uid, egg, opts)
+	opts = opts or {}
+	local ratio = math.min(opts.Ratio or CFG.SpeedCap, CFG.SpeedCap)
+	local height = opts.Height or 0
+	local lineX = lineInfo()
+	local home = homePoint()
 	local character = localPlayer.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	local startCF = startRoot.CFrame
-	local cache = { At = 0, Pos = egg }
-	local function eggPos()
-		return eggNow(uid, cache) or egg
-	end
-	local function eggPart()
-		local node = workspace:FindFirstChild(uid)
-		local slots = workspace:FindFirstChild("AreaEggSlotsClient")
-		node = node or (slots and slots:FindFirstChild(uid))
-		if not node then
-			return nil
+	if humanoid then
+		humanoid.PlatformStand = false
+		if character:FindFirstChildWhichIsA("Tool") then
+			pcall(function()
+				humanoid:UnequipTools()
+			end)
 		end
-		if node:IsA("BasePart") then
-			return node
+	end
+
+	local r = root()
+	if not r then
+		return false
+	end
+	local stage = "field"
+	if not opts.Field and r.Position.X < lineX - 2 and Vector3.new(r.Position.X - home.X, 0, r.Position.Z - home.Z).Magnitude > 20 then
+		stage = "safe"
+	end
+
+	local runY = egg.Y + 3
+	local function snapToHeight(target)
+		local at = root()
+		local current = localPlayer.Character
+		if not at or not current or math.abs(at.Position.Y - target) < 1 or math.abs(at.Position.Y - target) > 90 then
+			return false
 		end
-		return node:FindFirstChild("Hitbox", true) or node:FindFirstChildWhichIsA("BasePart", true)
+		pcall(function()
+			current:PivotTo(CFrame.new(Vector3.new(at.Position.X, target, at.Position.Z)) * at.CFrame.Rotation)
+			at.AssemblyLinearVelocity = Vector3.new(at.AssemblyLinearVelocity.X, 0, at.AssemblyLinearVelocity.Z)
+		end)
+		return true
+	end
+	if stage == "field" and height > 0.5 then
+		snapToHeight(runY + height)
 	end
 
-	local camera = workspace.CurrentCamera
-	local camOffset = camera and (camera.CFrame.Position - startRoot.Position) or Vector3.new(0, 8, 14)
-	local camRot = camera and camera.CFrame.Rotation or CFrame.new()
+	local started, lastCheck, lastPos, lastTake = os.clock(), os.clock(), r.Position, 0
+	while os.clock() - started < 120 and not state.Cancel do
+		if ragdollWait() then
+			started += 1
+		end
+		r = root()
+		if not r then
+			return false
+		end
+		if state.Carrying and state.Uid == uid then
+			return true
+		end
+		local flatEgg = Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z)
+		if stage == "field" and flatEgg.Magnitude <= 4 then
+			break
+		end
 
-	semi.Kind, semi.AtDrop, semi.Home, semi.Plain = nil, false, nil, false
-	slog(string.format("Semi TP from %.0f,%.0f,%.0f to the egg %.0f,%.0f,%.0f", startRoot.Position.X, startRoot.Position.Y, startRoot.Position.Z, egg.X, egg.Y, egg.Z))
+		local target = egg
+		if stage == "safe" then
+			local safePoint = Vector3.new(RELAY_SAFE.X, egg.Y, RELAY_SAFE.Z)
+			if (Vector3.new(r.Position.X - safePoint.X, 0, r.Position.Z - safePoint.Z)).Magnitude <= 6 then
+				stage = "field"
+				if height > 0.5 then
+					snapToHeight(runY + height)
+				end
+			else
+				target = safePoint
+			end
+		end
 
-	if Vector3.new(egg.X - startRoot.Position.X, 0, egg.Z - startRoot.Position.Z).Magnitude <= 60 then
-		-- egg next to us: no portal. The copy waits at home, the body runs to the egg and brings it back.
-		semi.Kind = "decoy"
-		semi.AtDrop = true
-		local spotAt = startRoot.Position
-		local okFreeze = freezeView(character, Vector3.zero, nil)
-		semi.Home = okFreeze and spotAt or nil
-		slog("egg close: decoy at home, frozen=" .. tostring(okFreeze))
-		return true, { Decoy = true }
-	end
+		local aim = avoid(r.Position, target)
+		local flat = Vector3.new(aim.X - r.Position.X, 0, aim.Z - r.Position.Z)
+		local unit = flat.Magnitude > 0.01 and flat.Unit or Vector3.zero
+		local speed = math.max(walkSpeed() * ratio, 8)
 
-	semi.Kind = "semi"
-	semi.AtDrop = true
-	for _ = 1, 3 do
+		if stage == "field" and height > 0.5 then
+			local wantY = flatEgg.Magnitude <= 3 and runY or (runY + height)
+			if math.abs(wantY - r.Position.Y) > 2 and snapToHeight(wantY) then
+				continue
+			end
+			local vy = math.clamp((wantY - r.Position.Y) / 0.12, -speed * 0.5, speed * 0.5)
+			local horizontal = unit * math.min(math.sqrt(math.max(speed * speed - vy * vy, 0)), flat.Magnitude / 0.05)
+			pcall(function()
+				r.AssemblyLinearVelocity = Vector3.new(horizontal.X, vy, horizontal.Z)
+			end)
+		else
+			local v = unit * math.min(speed, flat.Magnitude / 0.05)
+			pcall(function()
+				r.AssemblyLinearVelocity = Vector3.new(v.X, r.AssemblyLinearVelocity.Y, v.Z)
+				if humanoid and unit.Magnitude > 0 then
+					humanoid:Move(unit, false)
+				end
+			end)
+		end
+
+		if os.clock() - lastCheck >= 1.5 then
+			if (r.Position - lastPos).Magnitude < 3 and humanoid and flatEgg.Magnitude > 15 then
+				pcall(function()
+					humanoid.Jump = true
+				end)
+			end
+			lastPos, lastCheck = r.Position, os.clock()
+		end
+
+		if stage == "field" and flatEgg.Magnitude <= 9 and os.clock() - lastTake > 0.1 then
+			lastTake = os.clock()
+			task.spawn(takeEgg, uid)
+		end
 		RunService.Heartbeat:Wait()
 	end
-	local shieldSince = os.clock()
-	while not swapped() and os.clock() - shieldSince < 5 and not state.Cancel do
+
+	r = root()
+	if r then
 		pcall(function()
-			local r0 = root()
-			if r0 then
-				r0.AssemblyLinearVelocity = Vector3.zero
-			end
+			r.AssemblyLinearVelocity = Vector3.new(0, r.AssemblyLinearVelocity.Y, 0)
 			if humanoid then
 				humanoid:Move(Vector3.zero, false)
 			end
 		end)
-		RunService.Heartbeat:Wait()
 	end
-	slog(string.format("shield=%s after %.2f s", tostring(swapped()), os.clock() - shieldSince))
-	local safeStand = Vector3.new(RELAY_SAFE.X, groundY(RELAY_SAFE, RELAY_SAFE.Y), RELAY_SAFE.Z)
-	local atNow = root()
-	local lineNow = lineInfo()
-	local needMove = atNow and Vector3.new(atNow.Position.X - safeStand.X, 0, atNow.Position.Z - safeStand.Z).Magnitude > 3
-	if needMove then
-		if atNow.Position.X > lineNow + 100 then
-			status("Semi TP: hopping back to the base first")
-			returnFront()
-			if state.Cancel then
-				return false, "cancelled"
-			end
-		end
-		status("Semi TP: going to the safe-zone point")
-		place(safeStand)
-		for _ = 1, 8 do
-			RunService.Heartbeat:Wait()
-		end
-		pcall(function()
-			local r1 = root()
-			if r1 then
-				r1.AssemblyLinearVelocity = Vector3.zero
-				r1.AssemblyAngularVelocity = Vector3.zero
-			end
-		end)
-	end
-	local freezeAt = root()
-	local freezeSpot = freezeAt and freezeAt.Position or safeStand
-	local function freezeNow()
-		return freezeView(character, Vector3.zero, CFrame.new(freezeSpot + camOffset) * camRot)
-	end
-	local okFreeze = freezeNow()
-	if not okFreeze then
-		releaseView()
-		okFreeze = freezeNow()
-	end
-	semi.Home = okFreeze and freezeSpot or nil
-	slog("player frozen at the safe-zone point = " .. tostring(okFreeze))
-	for _ = 1, 6 do
-		RunService.Heartbeat:Wait()
-	end
-	pcall(function()
-		local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-		if hum then
-			semi.Rotate = { Hum = hum, Old = hum.AutoRotate }
-			hum.AutoRotate = false
-		end
-	end)
+	return state.Carrying or (r ~= nil and Vector3.new(egg.X - r.Position.X, 0, egg.Z - r.Position.Z).Magnitude <= 6)
+end
 
-	local stableRot = startRoot.CFrame.Rotation
-	pcall(function()
-		local flat = Vector3.new(egg.X - startRoot.Position.X, 0, egg.Z - startRoot.Position.Z)
-		if flat.Magnitude > 1 then
-			stableRot = CFrame.lookAt(Vector3.zero, flat).Rotation
+local function dodgeRoute(ctx)
+	local function held()
+		if type(EggState) == "table" and type(EggState.ReadCarryState) == "function" then
+			local ok, cs = pcall(EggState.ReadCarryState)
+			if ok and type(cs) == "table" then
+				if cs.IsCarrying == true then
+					if not ctx.Uid or not cs.Uid or cs.Uid == ctx.Uid then
+						state.Carrying, state.Uid, state.HeldSeen = true, cs.Uid or ctx.Uid, os.clock()
+						return true
+					end
+				else
+					return false
+				end
+			end
 		end
-	end)
+		return state.Carrying and (not ctx.Uid or not state.Uid or state.Uid == ctx.Uid)
+	end
+	local function near(a, b, d)
+		return (Vector3.new(a.X - b.X, 0, a.Z - b.Z)).Magnitude <= d
+	end
+	local eggPos = ctx.EggPos()
+	if not eggPos then
+		return false
+	end
+	local from = root() and root().Position or Vector3.zero
+	local at = landFor(eggPos, ctx.Uid, nil, math.max(from.Y + 20, 140)) or eggPos
 	local function placeAt(p)
 		local r = root()
 		if r then
 			pcall(function()
-				r.CFrame = CFrame.new(p) * stableRot
+				r.CFrame = CFrame.new(p) * r.CFrame.Rotation
 				r.AssemblyLinearVelocity = Vector3.zero
 				r.AssemblyAngularVelocity = Vector3.zero
 			end)
 		end
-	end
-	local function inBiome()
-		local r = root()
-		return r ~= nil and r.Position.Y > 5000
-	end
-	local function jumpNow()
-		local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-		if hum then
-			pcall(function()
-				hum.Jump = true
-				hum:ChangeState(Enum.HumanoidStateType.Jumping)
-			end)
-		end
-	end
-	local function holdPause(t)
-		local w = 0
-		while w < t and not state.Cancel do
-			w += RunService.Heartbeat:Wait()
-		end
-	end
-
-	local groundSkip, groundSkipAt = nil, 0
-	local function groundAt(pos, from)
-		local found = nil
-		pcall(function()
-			if not groundSkip or os.clock() - groundSkipAt > 1 then
-				groundSkip = { stealClone }
-				groundSkipAt = os.clock()
-				local slots = workspace:FindFirstChild("AreaEggSlotsClient")
-				if slots then
-					groundSkip[#groundSkip + 1] = slots
-				end
-				for _, child in ipairs(workspace:GetChildren()) do
-					if child:IsA("Model") and #child.Name == 32 and child:FindFirstChild("Hitbox") then
-						groundSkip[#groundSkip + 1] = child
-					end
-				end
-			end
-			local list = { localPlayer.Character }
-			for _, v in ipairs(groundSkip) do
-				list[#list + 1] = v
-			end
-			local params = RaycastParams.new()
-			params.FilterType = Enum.RaycastFilterType.Exclude
-			params.FilterDescendantsInstances = list
-			params.IgnoreWater = true
-			pcall(function()
-				params.RespectCanCollide = true
-			end)
-			local origin = Vector3.new(pos.X, from, pos.Z)
-			for _ = 1, 4 do
-				local hit = workspace:Raycast(origin, Vector3.new(0, -400, 0), params)
-				if not hit then
-					break
-				end
-				if hit.Material ~= Enum.Material.Water and hit.Instance.CanCollide and hit.Instance.Transparency < 0.95 then
-					found = hit.Position
-					break
-				end
-				origin = hit.Position - Vector3.new(0, 0.05, 0)
-			end
-		end)
-		return found
-	end
-	local function standHeight()
-		local h = 3
-		pcall(function()
-			local character2 = localPlayer.Character
-			local r = root()
-			local hum = character2 and character2:FindFirstChildOfClass("Humanoid")
-			if character2 and r then
-				local box, boxSize = character2:GetBoundingBox()
-				local value = r.Position.Y - (box.Position.Y - boxSize.Y / 2)
-				if value > 1 and value < 12 then
-					h = value
-				end
-				if hum and hum.HipHeight > 0.2 then
-					local exact = hum.HipHeight + r.Size.Y / 2
-					if exact > 1 and exact < 12 then
-						h = exact
-					end
-				end
-			end
-		end)
-		return h + 0.05
-	end
-	local approachDir = nil
-	pcall(function()
-		local flat = Vector3.new(startRoot.Position.X - egg.X, 0, startRoot.Position.Z - egg.Z)
-		if flat.Magnitude > 1 then
-			approachDir = flat.Unit
-		end
-	end)
-	local function landFor(at, high)
-		local dir = approachDir or Vector3.new(-1, 0, 0)
-		local stand = 2.5
-		pcall(function()
-			local part = eggPart()
-			if part and part.CanCollide then
-				stand = math.clamp(math.sqrt(part.Size.X ^ 2 + part.Size.Z ^ 2) / 2 + 2.2, 2.5, 7)
-			end
-		end)
-		local base = Vector3.new(at.X + dir.X * stand, at.Y + 3, at.Z + dir.Z * stand)
-		if high then
-			local top = groundAt(base, at.Y + 160)
-			if top and math.abs(top.Y - at.Y) < 150 then
-				return Vector3.new(base.X, top.Y + standHeight(), base.Z)
-			end
-			return nil
-		end
-		local hit = groundAt(base, at.Y + 6)
-		if hit and math.abs(hit.Y - at.Y) < 12 then
-			return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
-		end
-		hit = groundAt(base, at.Y + 40)
-		if hit and math.abs(hit.Y - at.Y) < 40 then
-			return Vector3.new(base.X, hit.Y + standHeight(), base.Z)
-		end
-		return base
-	end
-	semi.LandFor = landFor
-
-	-- the biome has no usable exit by itself: wait for the game's automatic return, then look for an exit, then step back
-	local function zoneRoots()
-		local out = {}
-		local base = workspace:FindFirstChild("World") or workspace:FindFirstChild("__OBJECTS")
-		base = base and base:FindFirstChild("Build")
-		for _, name in ipairs({ "FuseBiomeZone", "EnchantedTreeInterior" }) do
-			local node = base and base:FindFirstChild(name)
-			if node then
-				out[#out + 1] = node
-			end
-		end
-		return out
-	end
-	local function zoneExits()
-		local list, all = {}, {}
-		for _, zone in ipairs(zoneRoots()) do
-			for _, d in ipairs(zone:GetDescendants()) do
-				all[#all + 1] = d
-			end
-		end
-		local good = { "exit", "leave", "return", "back", "home", "portal", "gate", "door", "out", "teleport", "warp", "spawn", "lobby", "world", "main" }
-		local bad = { "fusion", "shrine", "pad", "place", "sell", "buy", "shop", "lion", "whale" }
-		local function score(inst, extra)
-			local label = string.lower(inst.Name .. " " .. (inst.Parent and inst.Parent.Name or "") .. " " .. (extra or ""))
-			for _, w in ipairs(bad) do
-				if string.find(label, w, 1, true) then
-					return 0
-				end
-			end
-			for _, w in ipairs(good) do
-				if string.find(label, w, 1, true) then
-					return 1
-				end
-			end
-			return 0
-		end
-		pcall(function()
-			for _, d in ipairs(all) do
-				if d:IsA("ProximityPrompt") and score(d, d.ActionText .. " " .. d.ObjectText) > 0 then
-					list[#list + 1] = d
-				elseif d:IsA("BasePart") and d.Size.Magnitude < 250 and score(d) > 0 then
-					list[#list + 1] = d
-				end
-				if #list >= 16 then
-					break
-				end
-			end
-		end)
-		return list
-	end
-	local function leaveByExits()
-		local list = zoneExits()
-		local function posOf(c)
-			if c:IsA("ProximityPrompt") then
-				local part = c.Parent
-				local reach = math.max(3, math.min(c.MaxActivationDistance - 1.5, 8))
-				if part and part:IsA("BasePart") then
-					return part.Position, reach
-				end
-				if part and part:IsA("Attachment") then
-					return part.WorldPosition, reach
-				end
-				return nil, 0
-			end
-			return c.Position, 1.5
-		end
-		local tried = {}
-		local deadline = os.clock() + 16
-		while os.clock() < deadline and not state.Cancel do
-			if not inBiome() then
-				return true
-			end
-			local r0 = root()
-			if not r0 then
-				break
-			end
-			local best, bestD, bestReach, bestPos
-			for _, c in ipairs(list) do
-				if not tried[c] and c.Parent then
-					local tp, rc = posOf(c)
-					if tp then
-						local d = (tp - r0.Position).Magnitude
-						if semi.ExitPath and c:GetFullName() == semi.ExitPath then
-							d = d - 1e6
-						end
-						if not bestD or d < bestD then
-							best, bestD, bestReach, bestPos = c, d, rc, tp
-						end
-					end
-				end
-			end
-			if not best then
-				break
-			end
-			tried[best] = true
-			slog("walking to " .. best.Name)
-			bestD = math.max(bestD, 0)
-			local speed = math.max(walkSpeed() * 1.1, walkSpeed() * 1.8, 22)
-			local legEnd = os.clock() + math.min(bestD / speed + 1.5, 7)
-			local lastJump = 0
-			while os.clock() < legEnd and os.clock() < deadline and not state.Cancel do
-				if not inBiome() then
-					pcall(function()
-						semi.ExitPath = best:GetFullName()
-					end)
-					slog("out through " .. best.Name)
-					return true
-				end
-				local r = root()
-				local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-				if not r or not hum then
-					break
-				end
-				local flat = Vector3.new(bestPos.X - r.Position.X, 0, bestPos.Z - r.Position.Z)
-				local dist = (r.Position - bestPos).Magnitude
-				if best:IsA("ProximityPrompt") and dist <= bestReach + 1 then
-					if typeof(fireproximityprompt) == "function" then
-						pcall(fireproximityprompt, best)
-					end
-					local w = 0
-					while w < 1.2 and inBiome() and not state.Cancel do
-						w += RunService.Heartbeat:Wait()
-					end
-					break
-				end
-				pcall(function()
-					hum:MoveTo(bestPos)
-					if flat.Magnitude > 2 then
-						local dir = flat.Unit
-						r.AssemblyLinearVelocity = Vector3.new(dir.X * speed, r.AssemblyLinearVelocity.Y, dir.Z * speed)
-					end
-				end)
-				if os.clock() - lastJump > 0.7 and (dist < 14 or (r.AssemblyLinearVelocity * Vector3.new(1, 0, 1)).Magnitude < 1) then
-					lastJump = os.clock()
-					jumpNow()
-				end
-				RunService.Heartbeat:Wait()
-			end
-		end
-		return not inBiome()
-	end
-	local function walkOut()
-		status("Semi TP: waiting for the return")
-		local t0 = os.clock()
-		while inBiome() and os.clock() - t0 < 5.5 and not state.Cancel do
-			RunService.Heartbeat:Wait()
-		end
-		if not inBiome() then
-			return true
-		end
-		leaveByExits()
-		if not inBiome() then
-			return true
-		end
-		local arrival = root() and root().Position or nil
-		local backDirs = {}
-		do
-			local r = root()
-			if r then
-				local look = r.CFrame.LookVector
-				local flat = Vector3.new(look.X, 0, look.Z)
-				if flat.Magnitude > 0.1 then
-					backDirs[#backDirs + 1] = -flat.Unit
-					backDirs[#backDirs + 1] = flat.Unit
-				end
-			end
-			backDirs[#backDirs + 1] = Vector3.new(-1, 0, 0)
-		end
-		local stepsDone = 0
-		for _, dir in ipairs(backDirs) do
-			for _ = 1, 2 do
-				if not inBiome() or state.Cancel then
-					break
-				end
-				local r = root()
-				if r and arrival then
-					local origin = r.Position
-					local moveEnd = os.clock() + 0.45
-					while inBiome() and os.clock() < moveEnd and not state.Cancel do
-						pcall(function()
-							r.AssemblyLinearVelocity = Vector3.new(dir.X * 110, 0, dir.Z * 110)
-						end)
-						RunService.Heartbeat:Wait()
-						if (r.Position - origin).Magnitude >= 30 or r.Position.Y < arrival.Y - 6 then
-							break
-						end
-					end
-					pcall(function()
-						r.AssemblyLinearVelocity = Vector3.zero
-					end)
-				end
-				stepsDone += 1
-				task.wait(0.15)
-			end
-			if not inBiome() then
-				break
-			end
-			if arrival and root() then
-				placeAt(arrival)
-			end
-		end
-		slog("went back " .. stepsDone .. " times, inBiome=" .. tostring(inBiome()))
-		local t1 = os.clock()
-		while inBiome() and os.clock() - t1 < 8 and not state.Cancel do
-			RunService.Heartbeat:Wait()
-		end
-		return not inBiome()
-	end
-
-	local touchWon = nil
-	do
-		status("Dodge: jump to the egg")
-		touchWon = semi.DodgeRoute({ Uid = uid, EggPos = eggPos, LandFor = landFor, Grab = grab })
-		slog("Dodge route: " .. tostring(touchWon))
-		if not touchWon then
-			releaseView()
-			local r = root()
-			if r then
-				pcall(function()
-					r.CFrame = startCF
-					r.AssemblyLinearVelocity = Vector3.zero
-					r.AssemblyAngularVelocity = Vector3.zero
-				end)
-			end
-			task.wait(0.2)
-			return false, "Dodge: the jump to the egg was not accepted"
-		end
-		semi.Plain = true
-		return true, { Arrived = true, Plain = true }
-	end
-	return true, { Plain = true }
-end
-
-local worldResetTime, lastResetCheck = 0, 0
-task.spawn(function()
-	while alive do
-		task.wait(1)
-		if state.Busy then
-			local now = os.clock()
-			if now - lastResetCheck >= 1 then
-				lastResetCheck = now
-				local okClock, clock = pcall(function()
-					return game:GetService("Lighting").ClockTime
-				end)
-				local wt = okClock and tonumber(clock) or 0
-				if wt < 0.5 and worldResetTime > 0 and os.clock() - worldResetTime > 60 then
-					worldResetTime = 0
-					state.Cancel = true
-					status("World reset detected")
-				elseif wt >= 0.5 then
-					worldResetTime = now
-				end
-			end
-		end
-	end
-end)
-
------------------------------------------------------------------- H-Claim: frozen at HCLAIM, the clown fetches the egg through the Halloween portal
-local HCLAIM = Vector3.new(-5819.16, -199.64, -7387.18)
-local ALTV = Vector3.new(-5806.25, -203.38, -7196.68)
-
--- the attribute can stay true after a teleport out: the body must also really be in the dimension
-local DIM_CENTER = Vector3.new(-5800, -200, -6200)
-local function inDimension()
-	if localPlayer:GetAttribute("InHalloweenDimension") ~= true then
-		return false
-	end
-	local r = root()
-	return r == nil or (r.Position - DIM_CENTER).Magnitude < 4000
-end
-
-
-
-
-
-local function stopMotion()
-	local r = root()
-	if r then
-		pcall(function()
-			r.AssemblyLinearVelocity = Vector3.zero
-			r.AssemblyAngularVelocity = Vector3.zero
-		end)
-	end
-	local character = localPlayer.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if humanoid then
-		pcall(function()
-			humanoid.PlatformStand = false
-			humanoid:Move(Vector3.zero, false)
-		end)
-	end
-end
-
-
-
--- through a portal: the thinnest axis of the part is the way through, from the side we are on, then from the other side
-local hopTo
-
-
-
--- a real teleport: ONE position write onto the target (held 0.15 s), checked (no Relocate, within 8 studs); a rewind repeats the same
--- teleport at once, several times; only after that do the chains of hops / steps take over
-local function tpTo(target, tries)
-	local waited = os.clock()
-	while not swapped() and os.clock() - waited < 5 and not state.Cancel do
-		RunService.Heartbeat:Wait()
-	end
-	local character = localPlayer.Character
-	for attempt = 1, tries or 6 do
-		local r = root()
-		if state.Cancel or not r or localPlayer.Character ~= character then
-			return false
-		end
-		if (r.Position - target).Magnitude <= 4 then
-			stopMotion()
-			return true
-		end
-		local pulledBefore = state.PulledAt
-		local held = 0
-		while held < 0.15 and not state.Cancel do
-			place(target)
-			held += RunService.Heartbeat:Wait()
-		end
-		local check = root()
-		if state.PulledAt <= pulledBefore and check ~= nil and (check.Position - target).Magnitude <= 8 then
-			slog(string.format("H-Claim: teleport held (attempt %d)", attempt))
-			stopMotion()
-			return true
-		end
-		slog(string.format("H-Claim: teleport rewound (attempt %d), again", attempt))
-	end
-	return false
-end
-
-semi.TpTo = tpTo
-
-
-
-
--- Instant TP hops toward a point (step = walk speed x 1.515, a pull-back repeats the hop, shorter hops after too many)
-hopTo = function(target, maxHops)
-	local waited = os.clock()
-	while not swapped() and os.clock() - waited < 5 and not state.Cancel do
-		RunService.Heartbeat:Wait()
-	end
-	local character = localPlayer.Character
-	local step = math.max(walkSpeed() * CFG.HopRatio, CFG.HopMin)
-	local gap = CFG.HopGap
-	local retries, shrinks = 0, 0
-	for _ = 1, maxHops or 70 do
-		local r = root()
-		if state.Cancel or not r or localPlayer.Character ~= character then
-			return false
-		end
-		local delta = target - r.Position
-		if delta.Magnitude <= 2 then
-			return true
-		end
-		local nextPos = delta.Magnitude <= step and target or (r.Position + delta.Unit * step)
-		local pulledBefore = state.PulledAt
-		local held = 0
-		while held < gap and not state.Cancel do
-			place(nextPos)
-			held += RunService.Heartbeat:Wait()
-		end
-		local check = root()
-		if state.PulledAt > pulledBefore or (check ~= nil and (check.Position - nextPos).Magnitude > 10) then
-			-- a rewind: the same hop again at once (the pause only grows after three in a row)
-			retries += 1
-			if retries > 3 then
-				gap = math.min(CFG.HopGapMax, gap + 0.02)
-			end
-			if retries > 12 then
-				if shrinks >= 2 then
-					return false
-				end
-				shrinks += 1
-				retries = 0
-				step = math.max(step * 0.6, CFG.HopMin * 0.5)
-			end
-		else
-			retries = 0
-		end
-	end
-	local r = root()
-	return r ~= nil and (target - r.Position).Magnitude <= 6
-end
-
-
-
-
-
-
-
-
-local function getOffTreadmill()
-	for _ = 1, 3 do
-		local r = root()
-		if not r or not r.Anchored or state.Cancel then
-			return true
-		end
-		local askDoff = remote("RF/Treadmill/AskDoff")
-		if askDoff and askDoff:IsA("RemoteFunction") then
-			pcall(askDoff.InvokeServer, askDoff)
-		end
-		local held, limit = 0, 1.5 + netPing()
-		while held < limit and not state.Cancel do
-			local rr = root()
-			if not rr or not rr.Anchored then
-				return true
-			end
-			held += RunService.Heartbeat:Wait()
-		end
-	end
-	local r = root()
-	return not (r and r.Anchored)
-end
-
-semi.DodgeRoute = function(ctx)
-	local function held()
-		return state.Carrying and state.Uid == ctx.Uid
-	end
-	local function near(a, b, d)
-		return a and b and Vector3.new(a.X - b.X, 0, a.Z - b.Z).Magnitude <= d
 	end
 	local function pinFor(point, t, stopWhen)
 		local w = 0
@@ -3193,28 +2408,19 @@ semi.DodgeRoute = function(ctx)
 				return true
 			end
 			local r = root()
-			if r and (r.Position - point).Magnitude > 1 then
-				place(point)
+			if r and (r.Position - point).Magnitude > 1.5 then
+				placeAt(point)
 			end
 			w += RunService.Heartbeat:Wait()
 		end
 		return stopWhen ~= nil and stopWhen() or false
 	end
-	if not root() then
-		return false
-	end
-	getOffTreadmill()
-	local eggPos = ctx.EggPos()
-	local at = ctx.LandFor(eggPos)
-	if not at then
-		slog("Dodge route: no ground next to the egg")
-		return false
-	end
-	local from = DODGE_BASE
-	place(DODGE_BASE)
+
+	placeAt(DODGE_BASE)
 	pinFor(DODGE_BASE, 0.15)
 	local ping = netPing()
-	local r1Wait, r2Wait = DODGE_R1_WAIT + ping, DODGE_R2_WAIT + ping
+	local r1Wait = math.max(2.4, DODGE_R1_WAIT + ping * 3)
+	local r2Wait = math.max(3.2, DODGE_R2_WAIT + ping * 3)
 	local pickDelay = math.max(DODGE_PICK_DELAY, ping * 2.5)
 	local before = state.PulledAt
 	local jumpAt = os.clock()
@@ -3227,15 +2433,12 @@ semi.DodgeRoute = function(ctx)
 	local r1At = r1 and state.PulledAt or nil
 	local r2At = nil
 	if r1At then
-		local toStart = state.RelocPos and near(state.RelocPos, at, 25) and "the arrival" or (state.RelocPos and string.format("%.0f %.0f %.0f", state.RelocPos.X, state.RelocPos.Y, state.RelocPos.Z) or "?")
-		slog(string.format("Dodge route: R1 %.2f s after the jump, target %s", r1At - jumpAt, toStart))
-		if state.RelocPos and near(state.RelocPos, at, 25) then
+		local nearAt = state.RelocPos and near(state.RelocPos, at, 25)
+		if nearAt then
 			r2At = r1At
 		else
-			local tripStart = os.clock()
 			pinFor(DODGE_TRIP, DODGE_TRIP_HOLD)
-			place(at)
-			slog(string.format("Dodge route: round trip held %.2f s, back on the arrival", os.clock() - tripStart))
+			placeAt(at)
 			local mark = state.PulledAt
 			pinFor(at, r2Wait, function()
 				if state.PulledAt > mark then
@@ -3248,33 +2451,30 @@ semi.DodgeRoute = function(ctx)
 				return false
 			end)
 		end
-	else
-		slog(string.format("Dodge route: no Relocate within %.2f s after the jump (ping %.0f ms)", r1Wait, ping * 1000))
 	end
-	if r2At then
-		slog(string.format("Dodge route: R2 to the arrival %.2f s after R1", r2At - (r1At or r2At)))
-	elseif r1At then
-		slog("Dodge route: no R2 to the arrival: the server did not accept the jump, back to the base")
-		place(DODGE_BASE)
+	if not r2At and r1At then
+		placeAt(DODGE_BASE)
+		slog("Dodge route: jump rejected (r1)")
 		return false
 	end
 	progress(0.3, "Jump accepted")
-	plantClown(at)
+	plantclone(at)
 	pinFor(at, math.max(0, (r2At or os.clock()) + pickDelay - os.clock()))
 	local since, waited = 1, 0
-	while not held() and waited < 2.5 and not state.Cancel do
+	local grabLimit = math.max(4.5, 6 * ping)
+	while not held() and waited < grabLimit and not state.Cancel do
 		local r = root()
 		local egg = ctx.EggPos() or eggPos
-		if r and (r.Position - at).Magnitude > 1.5 then
-			place(at)
+		if r and egg and (r.Position - at).Magnitude > 1.5 then
+			placeAt(at)
 		end
 		local dt = RunService.Heartbeat:Wait()
 		waited += dt
 		since += dt
-		if since >= CFG.GrabInterval then
+		if since >= 0.1 then
 			since = 0
-			local prompt = promptNear(egg, 12)
-			if prompt and typeof(fireproximityprompt) == "function" then
+			local prompt = promptNear(egg, 10)
+			if prompt then
 				pcall(function()
 					prompt.HoldDuration = 0
 				end)
@@ -3285,21 +2485,76 @@ semi.DodgeRoute = function(ctx)
 	end
 	if not held() and not state.Cancel then
 		ctx.Grab(ctx.Uid, 1)
+		local grace = 0
+		while not held() and grace < math.max(1.5, 3 * ping) and not state.Cancel do
+			grace += RunService.Heartbeat:Wait()
+		end
 	end
 	if held() then
 		progress(0.4, "Egg taken")
 	end
 	slog(string.format("Dodge route: carrying=%s %.2f s after the jump", tostring(held()), os.clock() - jumpAt))
 	if not held() then
-		place(DODGE_BASE)
+		placeAt(DODGE_BASE)
 		return false
 	end
-	return "near"
+	return true
 end
 
+semi.DodgeRoute = dodgeRoute
 
+local function semiGo(uid, egg)
+	if inBiome() then
+		walkOut()
+		if state.Cancel then
+			return false, "cancelled"
+		end
+	end
+	local startRoot = root()
+	if not startRoot then
+		return false, "no character"
+	end
+	local startCF = startRoot.CFrame
+	local cache = { At = 0, Pos = egg }
+	local function eggPos()
+		return eggNow(uid, cache) or egg
+	end
 
--- blackout: a black screen over the game and every game sound at zero for the whole trip, nothing seen and nothing heard on this screen
+	local camera = workspace.CurrentCamera
+	local startCam = camera and camera.CFrame or nil
+	local wasForced = viewState and viewState.Forced
+	if not freezeView(localPlayer.Character, Vector3.new(0, 0, 0), startCam, wasForced) then
+		return false, "freeze failed"
+	end
+	semi.Kind = "dodge"
+	semi.Home = startCF.Position
+
+	if Vector3.new(egg.X - startRoot.Position.X, 0, egg.Z - startRoot.Position.Z).Magnitude <= 60 then
+		semi.Kind = "decoy"
+		semi.AtDrop = true
+		return true, { Plain = true }
+	end
+
+	status("Dodge: jump to the egg")
+	local touchWon = dodgeRoute({ Uid = uid, EggPos = eggPos, LandFor = landFor, Grab = grab })
+	slog("Dodge route: " .. tostring(touchWon))
+	if not touchWon then
+		releaseView()
+		local r = root()
+		if r then
+			pcall(function()
+				r.CFrame = startCF
+				r.AssemblyLinearVelocity = Vector3.zero
+				r.AssemblyAngularVelocity = Vector3.zero
+			end)
+		end
+		task.wait(0.2)
+		return false, "Dodge: the jump to the egg was not accepted"
+	end
+	semi.Plain = true
+	return true, { Arrived = true, Plain = false, Decoy = true, Ratio = 1.05 }
+end
+
 local blackout = { Enabled = true, Gui = nil, Sounds = {}, Links = {}, MasterOld = nil }
 
 function blackout.mute(sound)
@@ -3321,11 +2576,10 @@ function blackout.setPet(name, icon, value)
 	blackout.Pet = { Name = name, Icon = icon, Value = value }
 	local ui = blackout.Ui
 	if blackout.Gui and ui then
-		pcall(function()
-			ui.Name.Text = tostring(name or "")
-			ui.Icon.Image = tostring(icon or "")
-			ui.Value.Text = value and money(value) or ""
-		end)
+		ui.Name.Text = name or ""
+		ui.Icon.Image = icon or ""
+		ui.Icon.Visible = icon ~= nil and icon ~= ""
+		ui.Value.Text = value and money(value) or ""
 	end
 end
 
@@ -3334,16 +2588,13 @@ function blackout.set(frac, text)
 	if not (blackout.Gui and ui) then
 		return
 	end
-	frac = math.clamp(tonumber(frac) or 0, 0, 1)
-	if frac == 0 then
+	if frac <= 0 then
 		blackout.Frac = 0
 	else
 		blackout.Frac = math.max(blackout.Frac or 0, frac)
 	end
-	pcall(function()
-		ui.Fill.Size = UDim2.fromScale(blackout.Frac, 1)
-		ui.Pct.Text = string.format("%d%%", math.floor(blackout.Frac * 100 + 0.5))
-	end)
+	ui.Fill.Size = UDim2.fromScale(blackout.Frac, 1)
+	ui.Pct.Text = string.format("%d%%", math.floor(blackout.Frac * 100 + 0.5))
 end
 
 state.Progress = function(frac, text)
@@ -3355,226 +2606,218 @@ function blackout.on()
 		return
 	end
 	local screen = Instance.new("ScreenGui")
-	screen.Name = string.format("%08x", math.random(0, 0x7fffffff))
+	screen.Name = "yslemBlackout"
+	screen.DisplayOrder = 1000000
 	screen.IgnoreGuiInset = true
 	screen.ResetOnSpawn = false
-	screen.DisplayOrder = 100000
-	screen.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	local cover = Instance.new("Frame")
-	cover.Size = UDim2.fromScale(1, 1)
-	cover.BackgroundColor3 = Color3.new(0, 0, 0)
-	cover.BorderSizePixel = 0
-	cover.Active = false
-	cover.Parent = screen
-	pcall(function()
-		local card = Instance.new("Frame")
-		card.AnchorPoint = Vector2.new(0.5, 0.5)
-		card.Position = UDim2.fromScale(0.5, 0.5)
-		card.Size = UDim2.fromOffset(240, 190)
-		card.BackgroundTransparency = 1
-		card.Parent = cover
-		local function label(y, h, size, font, color)
-			local l = Instance.new("TextLabel")
-			l.AnchorPoint = Vector2.new(0.5, 0)
-			l.Position = UDim2.new(0.5, 0, 0, y)
-			l.Size = UDim2.new(1, 0, 0, h)
-			l.BackgroundTransparency = 1
-			l.Font = font
-			l.TextSize = size
-			l.TextColor3 = color
-			l.TextTruncate = Enum.TextTruncate.AtEnd
-			l.Text = ""
-			l.Parent = card
-			return l
+
+	local bg = Instance.new("Frame")
+	bg.Size = UDim2.fromScale(1, 1)
+	bg.BackgroundColor3 = Color3.new(0, 0, 0)
+	bg.BorderSizePixel = 0
+	bg.Parent = screen
+
+	local function label(props)
+		local l = Instance.new("TextLabel")
+		l.BackgroundTransparency = 1
+		l.Font = Enum.Font.GothamMedium
+		l.TextColor3 = Color3.new(1, 1, 1)
+		l.TextSize = 14
+		for k, v in pairs(props or {}) do
+			l[k] = v
 		end
-		local icon = Instance.new("ImageLabel")
-		icon.AnchorPoint = Vector2.new(0.5, 0)
-		icon.Position = UDim2.new(0.5, 0, 0, 0)
-		icon.Size = UDim2.fromOffset(96, 96)
-		icon.BackgroundTransparency = 1
-		icon.ScaleType = Enum.ScaleType.Fit
-		icon.Image = ""
-		icon.Parent = card
-		local nameLabel = label(102, 18, 15, Enum.Font.GothamBold, Color3.new(1, 1, 1))
-		local valueLabel = label(121, 14, 11, Enum.Font.Gotham, Color3.fromRGB(150, 150, 156))
-		local barBack = Instance.new("Frame")
-		barBack.AnchorPoint = Vector2.new(0.5, 0)
-		barBack.Position = UDim2.new(0.5, 0, 0, 148)
-		barBack.Size = UDim2.new(1, 0, 0, 8)
-		barBack.BackgroundColor3 = Color3.fromRGB(40, 40, 44)
-		barBack.BorderSizePixel = 0
-		barBack.Parent = card
-		local backCorner = Instance.new("UICorner")
-		backCorner.CornerRadius = UDim.new(0, 4)
-		backCorner.Parent = barBack
-		local fill = Instance.new("Frame")
-		fill.Size = UDim2.fromScale(0, 1)
-		fill.BackgroundColor3 = Color3.new(1, 1, 1)
-		fill.BorderSizePixel = 0
-		fill.Parent = barBack
-		local fillCorner = Instance.new("UICorner")
-		fillCorner.CornerRadius = UDim.new(0, 4)
-		fillCorner.Parent = fill
-		local pctLabel = label(162, 16, 11, Enum.Font.GothamMedium, Color3.fromRGB(200, 200, 205))
-		blackout.Ui = { Icon = icon, Name = nameLabel, Value = valueLabel, Fill = fill, Pct = pctLabel }
-		blackout.Frac = 0
-		if blackout.Pet then
-			blackout.setPet(blackout.Pet.Name, blackout.Pet.Icon, blackout.Pet.Value)
+		return l
+	end
+
+	local card = Instance.new("Frame")
+	card.Size = UDim2.fromOffset(360, 200)
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.Position = UDim2.fromScale(0.5, 0.5)
+	card.BackgroundTransparency = 1
+	card.Parent = bg
+
+	local icon = Instance.new("ImageLabel")
+	icon.Size = UDim2.fromOffset(64, 64)
+	icon.Position = UDim2.fromOffset(0, 0)
+	icon.BackgroundTransparency = 1
+	icon.ScaleType = Enum.ScaleType.Fit
+	icon.Parent = card
+
+	local nameLabel = label({ Size = UDim2.new(1, -74, 0, 26), Position = UDim2.fromOffset(74, 6), Font = Enum.Font.GothamBold, TextSize = 20, TextXAlignment = Enum.TextXAlignment.Left, Text = "" })
+	nameLabel.Parent = card
+
+	local valueLabel = label({ Size = UDim2.new(1, -74, 0, 20), Position = UDim2.fromOffset(74, 34), TextSize = 14, TextColor3 = Color3.fromRGB(255, 215, 0), TextXAlignment = Enum.TextXAlignment.Left, Text = "" })
+	valueLabel.Parent = card
+
+	local bar = Instance.new("Frame")
+	bar.Size = UDim2.new(1, 0, 0, 8)
+	bar.Position = UDim2.fromOffset(0, 80)
+	bar.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+	bar.BorderSizePixel = 0
+	bar.Parent = card
+	local barCorner = Instance.new("UICorner")
+	barCorner.CornerRadius = UDim.new(1, 0)
+	barCorner.Parent = bar
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.fromScale(0, 1)
+	fill.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	fill.BorderSizePixel = 0
+	fill.Parent = bar
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(1, 0)
+	fillCorner.Parent = fill
+
+	local pctLabel = label({ Size = UDim2.new(1, 0, 0, 18), Position = UDim2.fromOffset(0, 94), TextSize = 11, TextColor3 = Color3.fromRGB(150, 150, 150), TextXAlignment = Enum.TextXAlignment.Right, Text = "0%" })
+	pctLabel.Parent = card
+
+	blackout.Ui = { Icon = icon, Name = nameLabel, Value = valueLabel, Fill = fill, Pct = pctLabel }
+	blackout.Frac = 0
+	if blackout.Pet then
+		blackout.setPet(blackout.Pet.Name, blackout.Pet.Icon, blackout.Pet.Value)
+	end
+	blackout.set(0, "Starting")
+
+	local halo = Instance.new("Frame")
+	halo.Size = UDim2.fromOffset(460, 460)
+	halo.AnchorPoint = Vector2.new(0.5, 0.5)
+	halo.Position = UDim2.fromScale(0.5, 0.5)
+	halo.BackgroundTransparency = 1
+	halo.Parent = bg
+
+	local function bandSeq(r, g, b, edgeAlpha)
+		return ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.new(r, g, b)),
+			ColorSequenceKeypoint.new(0.6, Color3.new(r, g, b)),
+			ColorSequenceKeypoint.new(1, Color3.new(0, 0, 0)),
+		})
+	end
+
+	local function ring(size, rotSpeed)
+		local f = Instance.new("Frame")
+		f.Size = UDim2.fromOffset(size, size)
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(0.5, 0.5)
+		f.BackgroundTransparency = 1
+		f.Parent = halo
+		local st = Instance.new("UIStroke")
+		st.Thickness = 1
+		st.Color = Color3.fromRGB(255, 255, 255)
+		st.Transparency = 0.85
+		st.Parent = f
+		Instance.new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = f })
+		local grad = Instance.new("UIGradient")
+		grad.Color = bandSeq(1, 1, 1)
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.2),
+			NumberSequenceKeypoint.new(0.5, 0.85),
+			NumberSequenceKeypoint.new(1, 1),
+		})
+		grad.Parent = st
+		return grad, rotSpeed
+	end
+
+	local function shine(size, delay)
+		local dot = Instance.new("Frame")
+		dot.Size = UDim2.fromOffset(size, size)
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		dot.BorderSizePixel = 0
+		dot.Parent = halo
+		Instance.new("UICorner", { CornerRadius = UDim.new(1, 0), Parent = dot })
+		return dot, delay
+	end
+
+	local spins = { ring(380, 18), ring(290, -28), ring(210, 42) }
+	local dots = {
+		shine(3, 0), shine(2, 0.8), shine(3, 1.7), shine(2, 2.5),
+		shine(3, 3.4), shine(2, 4.1), shine(4, 5.0), shine(2, 5.9),
+	}
+	for i, entry in ipairs(dots) do
+		local angle = (i / #dots) * math.pi * 2
+		local radius = 170 + (i % 3) * 25
+		entry[1].Position = UDim2.new(0.5, math.cos(angle) * radius, 0.5, math.sin(angle) * radius)
+	end
+
+	local t = 0
+	blackout.Links[#blackout.Links + 1] = RunService.Heartbeat:Connect(function(dt)
+		t += dt
+		for _, sp in ipairs(spins) do
+			sp[1].Rotation = (sp[1].Rotation + sp[2] * dt) % 360
 		end
-		blackout.set(0, "Starting")
-		pcall(function()
-			local WHITE_, SILVER_, STEEL_ = Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 156), Color3.fromRGB(70, 70, 76)
-			local function bandSeq(c1, c2)
-				return ColorSequence.new({
-					ColorSequenceKeypoint.new(0, c1), ColorSequenceKeypoint.new(0.25, c2), ColorSequenceKeypoint.new(0.5, c1),
-					ColorSequenceKeypoint.new(0.75, c2), ColorSequenceKeypoint.new(1, c1),
-				})
+		for _, entry in ipairs(dots) do
+			local d = entry[1]
+			local phase = (t + entry[2]) % 2.4
+			local a
+			if phase < 0.4 then
+				a = phase / 0.4
+			elseif phase < 1.2 then
+				a = 1 - (phase - 0.4) / 0.8 * 0.7
+			elseif phase < 1.6 then
+				a = 0.3 + (phase - 1.2) / 0.4 * 0.7
+			else
+				a = 1 - (phase - 1.6) / 0.8
 			end
-			local rings, texts = {}, {}
-			local function ring(parent, thickness, c1, c2)
-				local st = Instance.new("UIStroke")
-				st.Thickness = thickness
-				st.Color = Color3.new(1, 1, 1)
-				st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-				st.Parent = parent
-				local g = Instance.new("UIGradient")
-				g.Color = bandSeq(c1, c2)
-				g.Parent = st
-				rings[#rings + 1] = g
-				return st
-			end
-			local function shine(label)
-				local g = Instance.new("UIGradient")
-				g.Color = bandSeq(WHITE_, SILVER_)
-				g.Parent = label
-				texts[#texts + 1] = g
-			end
-			local panel = Instance.new("Frame")
-			panel.AnchorPoint = Vector2.new(0.5, 0.5)
-			panel.Position = UDim2.fromScale(0.5, 0.5)
-			panel.Size = UDim2.fromOffset(268, 222)
-			panel.BackgroundColor3 = Color3.fromRGB(8, 8, 10)
-			panel.BorderSizePixel = 0
-			panel.ZIndex = 0
-			panel.Parent = card
-			local panelCorner = Instance.new("UICorner")
-			panelCorner.CornerRadius = UDim.new(0, 20)
-			panelCorner.Parent = panel
-			ring(panel, 2, WHITE_, STEEL_)
-			local halo = Instance.new("Frame")
-			halo.AnchorPoint = Vector2.new(0.5, 0)
-			halo.Position = UDim2.new(0.5, 0, 0, -6)
-			halo.Size = UDim2.fromOffset(108, 108)
-			halo.BackgroundTransparency = 1
-			halo.ZIndex = 0
-			halo.Parent = card
-			local haloCorner = Instance.new("UICorner")
-			haloCorner.CornerRadius = UDim.new(0.5, 0)
-			haloCorner.Parent = halo
-			ring(halo, 2, WHITE_, STEEL_)
-			local iconScale = Instance.new("UIScale")
-			iconScale.Parent = icon
-			local cardScale = Instance.new("UIScale")
-			cardScale.Scale = 0.82
-			cardScale.Parent = card
-			shine(nameLabel)
-			shine(pctLabel)
-			local barShine = Instance.new("UIGradient")
-			barShine.Color = bandSeq(WHITE_, SILVER_)
-			barShine.Parent = fill
-			local specks = {}
-			for i = 1, 14 do
-				local d = Instance.new("Frame")
-				local size = math.random(2, 4)
-				d.Size = UDim2.fromOffset(size, size)
-				d.BackgroundColor3 = Color3.new(1, 1, 1)
-				d.BorderSizePixel = 0
-				d.ZIndex = 0
-				d.Parent = cover
-				local dc = Instance.new("UICorner")
-				dc.CornerRadius = UDim.new(0.5, 0)
-				dc.Parent = d
-				specks[i] = { F = d, X = math.random(), Y = math.random(), Speed = 0.04 + math.random() * 0.07, Phase = math.random() * 6.28 }
-			end
-			local born, acc = os.clock(), 0
-			blackout.Links[#blackout.Links + 1] = RunService.Heartbeat:Connect(function(dt)
-				acc += dt
-				if acc < 0.033 then
-					return
-				end
-				local step = acc
-				acc = 0
-				local t = os.clock() - born
-				local spin = (t * 80) % 360
-				for _, g in ipairs(rings) do
-					g.Rotation = spin
-				end
-				for _, g in ipairs(texts) do
-					g.Rotation = (t * 50) % 360
-					g.Offset = Vector2.new(math.sin(t * 1.6) * 0.5, 0)
-				end
-				barShine.Offset = Vector2.new(((t * 0.9) % 2) - 1, 0)
-				iconScale.Scale = 1 + math.sin(t * 2.4) * 0.05
-				cardScale.Scale = math.min(1, 0.82 + (1 - math.exp(-t * 7)) * 0.18)
-				for _, sp in ipairs(specks) do
-					sp.Y -= sp.Speed * step
-					if sp.Y < -0.03 then
-						sp.Y = 1.03
-						sp.X = math.random()
-					end
-					sp.F.Position = UDim2.fromScale(sp.X + math.sin(t * 0.8 + sp.Phase) * 0.012, sp.Y)
-					sp.F.BackgroundTransparency = 0.35 + 0.55 * math.abs(math.sin(t * 1.3 + sp.Phase))
-				end
-			end)
-		end)
+			d.BackgroundTransparency = 1 - a * 0.75
+		end
 	end)
-	local parent
+
+	local targetParent
 	if typeof(gethui) == "function" then
 		local ok, result = pcall(gethui)
 		if ok and typeof(result) == "Instance" then
-			parent = result
+			targetParent = result
 		end
 	end
-	screen.Parent = parent or CoreGui
+	if not targetParent then
+		local ok, core = pcall(function() return game:GetService("CoreGui") end)
+		if ok and core then
+			targetParent = core
+		end
+	end
+	if not targetParent then
+		targetParent = localPlayer:FindFirstChildOfClass("PlayerGui")
+	end
+	screen.Parent = targetParent
 	blackout.Gui = screen
-	pcall(function()
-		local settingsService = UserSettings():GetService("UserGameSettings")
-		blackout.MasterOld = settingsService.MasterVolume
-		settingsService.MasterVolume = 0
+
+	local okSettings, settingsService = pcall(function()
+		return UserSettings():GetService("UserGameSettings")
 	end)
-	local masterZero = false
-	pcall(function()
-		masterZero = UserSettings():GetService("UserGameSettings").MasterVolume == 0
-	end)
-	if not masterZero then
-		task.spawn(function()
-			local scopes = { workspace }
-			pcall(function()
-				scopes[#scopes + 1] = game:GetService("SoundService")
-			end)
-			pcall(function()
-				local count = 0
-				for _, scope in ipairs(scopes) do
-					for _, d in ipairs(scope:GetDescendants()) do
-						if d:IsA("Sound") then
-							blackout.mute(d)
-						end
-						count += 1
-						if count % 600 == 0 then
-							task.wait()
-						end
-					end
-					blackout.Links[#blackout.Links + 1] = scope.DescendantAdded:Connect(function(d)
-						if d:IsA("Sound") then
-							blackout.mute(d)
-						end
-					end)
-				end
-			end)
+	if okSettings and settingsService then
+		pcall(function()
+			blackout.MasterOld = settingsService.MasterVolume
+			settingsService.MasterVolume = 0
 		end)
 	end
+	local SoundService = game:GetService("SoundService")
+	for _, sound in ipairs(SoundService:GetDescendants()) do
+		blackout.mute(sound)
+	end
+	blackout.Links[#blackout.Links + 1] = SoundService.DescendantAdded:Connect(function(d)
+		blackout.mute(d)
+	end)
+	for _, scope in ipairs({ workspace, CoreGui, localPlayer:FindFirstChildOfClass("PlayerGui") }) do
+		if scope then
+			pcall(function()
+				for _, d in ipairs(scope:GetDescendants()) do
+					if d:IsA("Sound") then
+						blackout.mute(d)
+					end
+				end
+			end)
+			pcall(function()
+				blackout.Links[#blackout.Links + 1] = scope.DescendantAdded:Connect(function(d)
+					if d:IsA("Sound") then
+						blackout.mute(d)
+					end
+				end)
+			end)
+		end
+	end
+
 	slog("blackout on")
-	task.delay(240, function()
+	screen.Destroying:Connect(function()
 		if blackout.Gui == screen then
 			blackout.off()
 		end
@@ -3612,29 +2855,28 @@ function blackout.off()
 	slog("blackout off")
 end
 
-local MAX_ATTEMPTS = 3
-
-local function stealAndDeliver(uid, attempt)
-	attempt = attempt or 1
+local function stealAndDeliver(uid)
 	if state.Busy then
 		return
 	end
 	state.Busy = true
 	state.Cancel = false
 	state.Died = false
-	progress(0, attempt > 1 and string.format("Retry %d/%d", attempt, MAX_ATTEMPTS) or "Starting")
+	state.Uid = uid
+	worldResetTime, lastResetCheck = 0, 0
+	progress(0, "Starting")
 	state.Hits = 0
 	state.Ragdoll = false
-	worldResetTime, lastResetCheck = 0, 0
 	blackout.on()
+
+	local running = true
 	local tripChar = localPlayer.Character
 	task.spawn(function()
-		while state.Busy and alive do
-			task.wait(0.05)
-			local now = localPlayer.Character
+		while running and alive do
+			local nowChar = localPlayer.Character
 			local hum = tripChar and tripChar:FindFirstChildOfClass("Humanoid")
-			if now ~= tripChar or not tripChar or (hum and hum.Health <= 0) then
-				if state.Busy and not state.Cancel then
+			if nowChar ~= tripChar or not tripChar or (hum and hum.Health <= 0) then
+				if not state.Cancel then
 					state.Died = true
 					state.Cancel = true
 					status("Died: stopped, waiting for the respawn")
@@ -3642,26 +2884,35 @@ local function stealAndDeliver(uid, attempt)
 				end
 				return
 			end
+			task.wait(0.05)
 		end
 	end)
-	task.spawn(function()
-		local semiTrip = true
-		local delivered = false
+
+	local delivered = false
+	pcall(function()
+		for _, record in ipairs(snapshot()) do
+			if record.Uid == uid then
+				local info = describe(record)
+				blackout.setPet(info.Name, info.Icon, info.Value)
+				break
+			end
+		end
+	end)
+
+	for attempt = 1, MAX_ATTEMPTS do
+		if state.Cancel or state.Died then
+			break
+		end
+		state.Hits = 0
+		state.Ragdoll = false
+		state.NestBack = false
 		local failReason = nil
 		local ok, err = pcall(function()
 			status("Looking for the egg")
-			pcall(function()
-				for _, record in ipairs(snapshot()) do
-					if record.Uid == uid then
-						local info = describe(record)
-						blackout.setPet(info.Name, info.Icon, info.Value)
-						return
-					end
-				end
-			end)
 			progress(0.04, "Looking for the egg")
 			local egg = eggPosition(uid)
 			if not egg then
+				failReason = "egg disappeared from field"
 				status("That egg is gone")
 				return
 			end
@@ -3673,28 +2924,24 @@ local function stealAndDeliver(uid, attempt)
 				end
 			end
 			state.NestBack = false
-			if semiTrip then
-				local r1 = root()
-				local lineX1 = lineInfo()
-				if r1 and r1.Position.Y < 5000 and not inDimension() and r1.Position.X > lineX1 + 800 and (egg - r1.Position).Magnitude > 100 then
-					slog(string.format("Semi TP: the body stands %.0f studs past the line, hopping back to the base first", r1.Position.X - lineX1))
-					status("Semi TP: hopping back to the base first")
-					returnFront()
-					if state.Cancel then
-						return
-					end
+			if inBiome() then
+				walkOut()
+			end
+			local r1 = root()
+			local lineX1 = lineInfo()
+			if r1 and r1.Position.Y < 5000 and r1.Position.X > lineX1 + 800 and (egg - r1.Position).Magnitude > 100 then
+				slog(string.format("Semi TP: the body stands %.0f studs past the line, hopping back to the base first", r1.Position.X - lineX1))
+				status("Semi TP: hopping back to the base first")
+				returnFront()
+				if state.Cancel then
+					return
 				end
 			end
 			status("Going to the egg")
 			progress(0.08, "Going to the egg")
-			local reached
-			if semiTrip then
-				local okSemi, info = semiGo(uid, egg)
-				if not okSemi then
-					failReason = info
-					status("Could not reach the egg")
-					return
-				end
+			local reached = false
+			local okSemi, info = semiGo(uid, egg)
+			if okSemi then
 				semi.SlowRun = not (info.Plain or semi.Plain)
 				local inHand = state.Carrying and state.Uid == uid
 				local current = egg
@@ -3711,6 +2958,8 @@ local function stealAndDeliver(uid, attempt)
 					reached = runToEgg(uid, current, { Field = true, Ratio = info.Ratio or 1.1, Height = 50 })
 				end
 			else
+				slog("Semi TP failed (" .. tostring(info) .. "), falling back to run")
+				status("Running to the egg")
 				reached = runToEgg(uid, egg)
 			end
 			if not reached then
@@ -3755,6 +3004,7 @@ local function stealAndDeliver(uid, attempt)
 					return
 				end
 			end
+			progress(0.6, "Hopping home")
 			delivered = instantTP(uid)
 			if not delivered then
 				failReason = state.NestBack and "the egg went back to its nest after the drop" or "delivery failed"
@@ -3809,11 +3059,12 @@ local function stealAndDeliver(uid, attempt)
 		slog("delivery " .. (delivered and "DONE" or "NOT done") .. ", " .. tostring(failReason or ""))
 
 		local why0 = tostring(failReason or "")
-		local willRetry = not delivered and not state.Cancel and not state.Died and attempt < MAX_ATTEMPTS and not string.find(why0, "no character", 1, true)
+		local eggGone = string.find(why0, "egg disappeared", 1, true) ~= nil
+		local willRetry = not delivered and not state.Cancel and not state.Died and not eggGone and attempt < MAX_ATTEMPTS and not string.find(why0, "no character", 1, true)
 		if willRetry then
 			status("Delivery failed, treadmill then retry")
 			slog(string.format("attempt %d/%d failed (%s): clean restart through the treadmill", attempt, MAX_ATTEMPTS, why0))
-			local function wait(t)
+			local function waitBeat(t)
 				local w = 0
 				while w < t and not state.Cancel do
 					w += RunService.Heartbeat:Wait()
@@ -3826,57 +3077,95 @@ local function stealAndDeliver(uid, attempt)
 					w += RunService.Heartbeat:Wait()
 				end
 			end
-			wait(0.6)
+			waitBeat(0.6)
 			local here = root()
 			if here and here.Position.X > lineInfo() + 100 and not state.Cancel then
 				returnFront()
 			end
 			if not state.Cancel then
 				treadmillReset()
-				wait(0.4)
+				waitBeat(0.4)
 			end
 			willRetry = not state.Cancel and not state.Died and root() ~= nil
 		end
-
-		-- Semi TP failed: the body goes back to the front by itself, and if that is not enough the player gets an instruction
 		if willRetry then
 			semi.Fails = semi.Fails + 1
-		elseif semiTrip then
-			if delivered then
-				semi.Fails, semi.ResetDone = 0, false
-			elseif not state.Cancel then
-				semi.Fails += 1
-				local untilAt = os.clock() + 1.5
-				while os.clock() < untilAt and not state.Cancel do
-					RunService.Heartbeat:Wait()
+		else
+			if not delivered then
+				semi.Fails = semi.Fails + 1
+				if state.Carrying then
+					dropEgg()
+					local w = 0
+					while state.Carrying and w < 1 do
+						w += RunService.Heartbeat:Wait()
+					end
 				end
-				local why = tostring(failReason or "unknown")
-				if string.find(why, "portal not there", 1, true) then
-					status("Semi TP: no portal now. Set Go to Run")
-				elseif not semi.ResetDone then
-					semi.ResetDone = true
-					status("Semi TP failed, going back to the front")
-					returnFront()
-				else
-					status("Semi TP failed again. Press Steal again")
+				local w = 0
+				while w < 0.6 and not state.Cancel do
+					w += RunService.Heartbeat:Wait()
 				end
+				if not state.Cancel and not state.Died then
+					local here = root()
+					local lineX = lineInfo()
+					if here and here.Position.X > lineX + 10 then
+						slog("Semi TP failed, hopping back to the front of the base")
+						returnFront()
+					end
+				end
+			else
+				semi.Fails = 0
+				semi.ResetDone = false
+			end
+			break
+		end
+	end
+
+	running = false
+	blackout.off()
+	fpsOff()
+	dropClone()
+	if viewState then
+		releaseView()
+	end
+	if state.ReleaseCamera then
+		pcall(state.ReleaseCamera)
+		state.ReleaseCamera = nil
+	end
+	if not delivered then
+		local rStuck = root()
+		local needUnstick = rStuck ~= nil and rStuck.Anchored == true
+		if not needUnstick then
+			local okM, mNow = pcall(treadmillMounted)
+			needUnstick = okM and mNow == true
+		end
+		if needUnstick then
+			local doffClean = remote("RF/Treadmill/AskDoff")
+			local homePos = homePoint()
+			local unstickEnd = os.clock() + 3.5
+			while os.clock() < unstickEnd do
+				if doffClean then pcall(doffClean.InvokeServer, doffClean) end
+				if homePos then place(homePos) end
+				rStuck = root()
+				local freeNow = rStuck ~= nil and rStuck.Anchored ~= true
+					and (homePos == nil or (rStuck.Position - homePos).Magnitude <= 14)
+				local okM2, mNow2 = pcall(treadmillMounted)
+				if freeNow and not (okM2 and mNow2 == true) then
+					break
+				end
+				RunService.Heartbeat:Wait()
 			end
 		end
-		state.Busy = false
-		if willRetry then
-			slog(string.format("restarting the steal, attempt %d/%d", attempt + 1, MAX_ATTEMPTS))
-			stealAndDeliver(uid, attempt + 1)
-		else
-			blackout.off()
-		end
-	end)
+	end
+	state.Busy = false
+	return delivered == true
 end
 
------------------------------------------------------------------- UI: full black + yslemStyle
+local BG = Color3.fromRGB(15, 15, 18)
+local PANEL = Color3.fromRGB(24, 24, 28)
+local STEEL = Color3.fromRGB(45, 45, 52)
 local WHITE = Color3.fromRGB(255, 255, 255)
-local SILVER = Color3.fromRGB(150, 150, 156)
-local STEEL = Color3.fromRGB(70, 70, 76)
-local BG = Color3.fromRGB(0, 0, 0)
+local SILVER = Color3.fromRGB(180, 180, 190)
+
 local RARITY_COLORS = {
 	Color3.fromRGB(190, 190, 190), Color3.fromRGB(110, 210, 110), Color3.fromRGB(90, 160, 255),
 	Color3.fromRGB(190, 110, 255), Color3.fromRGB(255, 170, 50), Color3.fromRGB(255, 80, 80),
@@ -3933,7 +3222,6 @@ window.Parent = gui
 corner(window, 18)
 stroke(window, 1, true)
 
--- header bar, the title is black
 local header = make("Frame", { Size = UDim2.new(1, -8, 0, HEADER - 4), Position = UDim2.fromOffset(4, 4), BackgroundColor3 = WHITE, BorderSizePixel = 0 })
 header.Parent = window
 corner(header, 10)
@@ -3971,7 +3259,6 @@ local statusLabel = text(body, {
 	TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "Pick a pet",
 })
 
--- the panel only shows what happens to the egg, never timings or internals
 local PUBLIC = { ["Pick a pet"] = true, ["That egg is gone"] = true, ["Delivered"] = true, ["Delivery failed"] = true, ["Delivery failed, treadmill then retry"] = true, ["Cancelling"] = true }
 status = function(msg)
 	msg = tostring(msg)
@@ -3991,13 +3278,7 @@ local function bigButton(parent, label, position, size)
 	stroke(b, 1, true)
 	return b
 end
-local function smallToggle(label, order)
-	local b = make("TextButton", { Size = UDim2.new(1, 0, 0, 16), LayoutOrder = order, BackgroundColor3 = BG, Font = Enum.Font.GothamBold, TextSize = 9, TextColor3 = WHITE, Text = label, AutoButtonColor = true })
-	b.Parent = body
-	corner(b, 8)
-	stroke(b, 1, true)
-	return b
-end
+
 local BLACKOUT_CODE = "YXSAE"
 local blackRow = make("Frame", { Size = UDim2.new(1, 0, 0, 16), LayoutOrder = 3, BackgroundTransparency = 1 })
 blackRow.Parent = body
@@ -4149,7 +3430,6 @@ task.spawn(function()
 	end
 end)
 
--- drag
 do
 	local dragging, startPos, startInput
 	header.InputBegan:Connect(function(input)
