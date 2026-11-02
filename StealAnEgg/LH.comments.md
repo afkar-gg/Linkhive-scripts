@@ -978,6 +978,25 @@ confirmation attempt instead of re-asking until the window expires, skips the do
 when nothing was mounted, and sets `state.BeltRefused` so later attempts in the same
 trip skip it outright. `runTrip` clears that flag at entry.
 
+**One wear call, not a poll loop.** The mount loop used to re-send the wear after every
+inconclusive answer *and* call `treadmillMounted()` inside the loop as a snapshot probe.
+On this server a round trip is ~0.32 s (`AskWearStill` 319 ms, `AskRenderSnapshot`
+283 ms, `AskDoff` 165 ms at 41–49 ms ping), so the probe alone could spend the whole
+window before the second wear ever left — measured live at 1.33 s for a block whose two
+windows are 0.7 s each. The shape is now: one wear call; a plain refusal is the server
+answering, not a lost packet, so only an inconclusive reply (`nil` or a thrown call) is
+worth a second try; the snapshot probe is a last resort outside the loop. The refusal
+log carries the actual reply so the next live run says which branch the server took.
+
+**What is left in the gap.** `DODGE_REGRAB_WAIT` is 1.04 s, so a reset that finishes in
+under that is free — it overlaps the mandatory floor. Post-drop the measured split is
+roughly `0.3 s` (one `eggNow`) + `0.9 s` (reset: `place(stand)`, `0.12` settle, one wear
+round trip) ≈ 1.2 s, which overruns the floor by only ~0.2 s. The remaining cost is the
+`place(stand)` / `place(back)` pair itself: two large positional jumps between the drop
+and the regrab that Delivery Stop never makes. Removing them would need to know whether
+the server grants the wear from wherever the body already is, which the logged reply will
+answer before anyone touches the code.
+
 
 ## Retry after a refused Blatant delivery
 

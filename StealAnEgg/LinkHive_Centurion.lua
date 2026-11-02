@@ -11023,14 +11023,12 @@ local treadmillReset = CTN_NO_VIRTUALIZE(function(budget)
 	pause(0.12)
 	local mounted = false
 	local tries = 0
+	local lastReply = "none"
 	local mountBy = math.min(hardEnd, started + math.max(0.7, 4 * ping))
-	-- One wear call is normally enough: a plain refusal is the server answering, not a
-	-- lost packet, so only an inconclusive reply (nil / a thrown call) is worth a second
-	-- try. The snapshot probe is a last resort, because at ~0.4 s per round trip on this
-	-- server it alone can spend the whole window.
 	while not state.Cancel and tries < 2 and os.clock() < mountBy do
 		tries += 1
 		local ok, res = pcall(wear.InvokeServer, wear)
+		lastReply = ok and tostring(res) or "error"
 		if ok and (res == true or tostring(res):find("Already", 1, true)) then
 			mounted = true
 			break
@@ -11047,7 +11045,7 @@ local treadmillReset = CTN_NO_VIRTUALIZE(function(budget)
 	end
 	if not mounted then
 		state.BeltRefused = true
-		slog(string.format("treadmill reset: the server refused the wear after %.2f s, skipping it for the rest of the trip", os.clock() - started))
+		slog(string.format("treadmill reset: the server refused the wear after %.2f s (reply %s), skipping it for the rest of the trip", os.clock() - started, lastReply))
 		return false
 	end
 	if mounted then
