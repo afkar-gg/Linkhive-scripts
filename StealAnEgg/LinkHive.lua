@@ -9822,6 +9822,7 @@ local DODGE_DESCENT_STUDS = 120
 local DODGE_DROP_WAIT = 0.2
 local DODGE_MIN_DROP = 2.5
 local DODGE_REGRAB_WAIT = 1.04
+local BELT_RETRY_AFTER = 60
 local DODGE_BASE = Vector3.new(540.4, 70.8, -383.3)
 local DODGE_TRIP = Vector3.new(5846.0, 17010.1, 15699.4)
 local DODGE_TRIP_HOLD = 0.15
@@ -11177,7 +11178,7 @@ end
 
 --!mv:omit
 local function treadmillReset(budget)
-	if state.BeltRefused then
+	if state.BeltRetryAt and os.clock() < state.BeltRetryAt then
 		return false
 	end
 	if type(saeApi) == "table" and type(saeApi.ResetBelt) == "function" then
@@ -11224,8 +11225,8 @@ local function treadmillReset(budget)
 		mounted = treadmillMounted() == true
 	end
 	if not mounted then
-		state.BeltRefused = true
-		slog(string.format("treadmill reset: the server refused the wear after %.2f s (reply %s), skipping it for the rest of the trip", os.clock() - started, lastReply))
+		state.BeltRetryAt = os.clock() + BELT_RETRY_AFTER
+		slog(string.format("treadmill reset: the server refused the wear after %.2f s (reply %s), skipping it for %d s", os.clock() - started, lastReply, BELT_RETRY_AFTER))
 		return false
 	end
 	if mounted then
@@ -13180,7 +13181,6 @@ end
 					state.Cancel = false
 					state.Died = false
 					state.Uid = uid
-					state.BeltRefused = nil
 					worldResetTime, lastResetCheck = 0, 0
 					if saeApi.Steal.Carrying == true and not state.Carrying then
 						state.Carrying, state.HeldSeen, state.GuessedDrop = true, os.clock(), false

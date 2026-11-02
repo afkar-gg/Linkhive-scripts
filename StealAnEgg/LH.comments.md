@@ -997,6 +997,18 @@ and the regrab that Delivery Stop never makes. Removing them would need to know 
 the server grants the wear from wherever the body already is, which the logged reply will
 answer before anyone touches the code.
 
+**Live answer: the reply is `false`, and the block is skipped for 60 s.** Measured
+`refused the wear after 0.42 s (reply false)`, `0.32 s`, `0.62 s` — a conclusive
+answer, so neither the retry loop nor the snapshot probe earns its keep. But shrinking
+the block further would buy nothing, because it already lands inside the 1.04 s floor.
+What *does* cost something is `place(stand)`: one large unexplained teleport in the
+window where the server is already reclaiming the egg. So the refusal memo became a
+timed backoff — `state.BeltRetryAt = os.clock() + BELT_RETRY_AFTER` (60 s) — instead of
+a per-trip boolean, and `runTrip` no longer clears it. On a server that refuses the
+wear, the stand trip now happens about once a minute instead of once per trip. On a
+server that grants it, the first trip after the window still pays the full reset, so
+the baseline-adoption behaviour is preserved.
+
 
 ## Retry after a refused Blatant delivery
 
