@@ -941,3 +941,72 @@ The relay never jumps. Every frame it writes the body to
 The bank sits ~9 studs inside the separation line (X = 552.20), so the claim fires on a
 carry that has been moving the whole way. `runHome` stays as the last-resort fallback
 when the safe-zone deposit never arrives.
+
+## Retry after a refused Blatant delivery
+
+`runStandalone` was split into two functions (LH.lua ~13501, body `runTrip` ~13159):
+
+* `runTrip` — the old body, still `--!mv:vm skid`, with the `state.Busy` check and both
+  `state.Busy` writes removed.
+* `runStandalone` — a thin `--!mv:omit` wrapper that owns `state.Busy`:
+
+```lua
+state.Busy = true
+local okRun, delivered = pcall(runTrip, uid, cancelFn, useDecoy, toTreadmill)
+state.Busy = false
+```
+
+`state.Busy = false` used to be the last statement of the function, so any throw outside
+the per-attempt `pcall` left it `true` forever. `runStandalone` then returned `false` on
+every later call and the hub stopped stealing for the rest of the session — which reads
+as "it does not steal again after the first try". The wrapper makes the latch impossible
+and turns a crash into a normal failed attempt.
+
+The retry gate (`willRetry`, ~13371) no longer treats *"egg disappeared from field"* as
+fatal. That string is produced when `eggPosition(uid)` misses, and right after a refused
+delivery the egg can sit off the snapshot for a moment while the server re-slots it. The
+standalone (`stealAndDeliver`, yslemEgg ~3812) never had that early-out. Now the hub
+waits up to 1.2 s in 0.4 s steps for the egg to reappear, and only then gives up. The
+heavy "treadmill then retry" restart is skipped in that case, because the body has not
+moved and the belt is not involved.
+
+`slog` prints one `retry gate: …` line per attempt (delivered / cancel / died / gone /
+attempt / verdict), so a live run says exactly which condition stopped the retry.
+
+Two smaller retake fixes, taken from the upstream `7c6d0da` "long-distance steal retake"
+commit:
+
+* `regrab` (~10928) asks `promptNear(r.Position, 16)` first and only falls back to
+  `eggNow` / `eggPosition`; a stale far position no longer aborts the retake.
+* `grab` (~10856) and `relayFlow`'s `burst` (~11464) fire the prompt at 16 studs instead
+  of 10. The egg is re-taken right after a drop, when it is still settling.
+
+## Per-frame pcall closures
+
+The project rule is that a per-Heartbeat loop never builds `pcall(function() … end)`.
+Three sites still did, and all three are now hoisted:
+
+| site | was | now |
+| --- | --- | --- |
+| `burst` (~11464) | closure per frame re-reading the Humanoid and setting the 45-stud hop | `hopHumanoid(part, humanoid)` (~2001) |
+| `relayFlow` ragdoll guard (~11444) | closure per frame zeroing both velocities | `zeroPartVelocity` (~1940) |
+| `ragdollWait` (~10828) | same | same |
+
+`burst` also hoists `Vector3.new(0, 3.2, 0)` and `Vector3.new(0, 3, 0)` out of the loop.
+
+## MoonVeil directive audit
+
+`random/mv_audit.py <file>` checks every `--!mv:*` against the placement rule (a
+directive must sit directly above `local function N(` / `function N(` /
+`local N = function(`; dotted assignments, `T:M()` and bare `x = function()` are
+flagged). Current state of `LH.lua`: 534 directives — 413 `--!mv:omit`, 121
+`--!mv:vm skid`, 0 misplaced except two inert leftovers that predate this pass:
+
+* ~3971 `--!mv:omit` above `local ISLANDS = {` — a table literal, so the directive
+  cannot attach to a function and is ignored by the obfuscator.
+* ~4715 `--!mv:omit` above `local stealCoverStage = 1` — same.
+
+Both are left alone on purpose: they are inert, and deleting them changes the
+obfuscator's output for no gain. Every function that runs a Heartbeat loop is already
+`--!mv:omit` (`instantTP`, `relayFlow`, `runHome`, `runToEgg`, `grab`, `dodgeRoute`,
+`goToTreadmill`, …), so the hot path pays no VM cost.

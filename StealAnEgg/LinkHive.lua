@@ -1997,6 +1997,15 @@ local function pivotPosition(instance)
 	return instance:GetPivot().Position
 end
 
+--!mv:omit
+local function hopHumanoid(part, humanoid)
+	if humanoid then
+		humanoid.PlatformStand = false
+		humanoid.Jump = true
+	end
+	part.AssemblyLinearVelocity = Vector3.new(0, 45, 0)
+end
+
 do
 	local CollectionService, ProximityPromptService, autoFavoriteSection, healState, minRarityOptions, rarityNumberByName
 
@@ -10831,10 +10840,7 @@ local function ragdollWait()
 		RunService.Heartbeat:Wait()
 		local r = root()
 		if r then
-			pcall(function()
-				r.AssemblyLinearVelocity = Vector3.zero
-				r.AssemblyAngularVelocity = Vector3.zero
-			end)
+			pcall(zeroPartVelocity, r)
 		end
 	end
 	release()
@@ -10876,12 +10882,12 @@ local function grab(uid, timeout)
 			end
 			if since >= CFG.GrabInterval then
 				since = 0
-				local prompt = promptNear(egg - Vector3.new(0, 3, 0), 10)
-				if prompt and typeof(fireproximityprompt) == "function" then
-					pcall(function()
-						prompt.HoldDuration = 0
-					end)
-					pcall(fireproximityprompt, prompt)
+				local prompt = promptNear(egg - Vector3.new(0, 3, 0), 16)
+				if prompt then
+					pcall(setPromptHold, prompt)
+					if typeof(fireproximityprompt) == "function" then
+						pcall(fireproximityprompt, prompt)
+					end
 					if typeof(saeApi) == "table" and type(saeApi.SetStealCoverStatus) == "function" then
 						pcall(saeApi.SetStealCoverStatus, "steal")
 					end
@@ -10924,8 +10930,16 @@ local function regrab(uid)
 		return true
 	end
 	local r = root()
-	local egg = eggNow(uid, { At = 0 })
+	local prompt = r and promptNear(r.Position, 16)
+	local egg = prompt and prompt.Parent and prompt.Parent:IsA("BasePart") and prompt.Parent.Position
+	if not egg then
+		egg = eggNow(uid, { At = 0 }) or eggPosition(uid)
+	end
 	local gap = r and egg and Vector3.new(r.Position.X - egg.X, 0, r.Position.Z - egg.Z).Magnitude or 0
+	if gap > 1500 and prompt and prompt.Parent and prompt.Parent:IsA("BasePart") then
+		egg = prompt.Parent.Position
+		gap = Vector3.new(r.Position.X - egg.X, 0, r.Position.Z - egg.Z).Magnitude
+	end
 	if gap > 1500 then
 		slog(string.format("the egg is %.0f studs away: no teleport that long to take it back", gap))
 		status("The egg is too far to take back")
@@ -11430,10 +11444,7 @@ local function relayFlow(uid, started, releaseCamera, semiFrozen)
 			RunService.Heartbeat:Wait()
 			local r = root()
 			if r then
-				pcall(function()
-					r.AssemblyLinearVelocity = Vector3.zero
-					r.AssemblyAngularVelocity = Vector3.zero
-				end)
+				pcall(zeroPartVelocity, r)
 			end
 		end
 		release()
@@ -11453,6 +11464,8 @@ local function relayFlow(uid, started, releaseCamera, semiFrozen)
 	burst = function(seconds, around)
 		local cache = { At = 0, Pos = around }
 		local waited, since = 0, 1
+		local lift = Vector3.new(0, 3.2, 0)
+		local foot = Vector3.new(0, 3, 0)
 		while not held() and waited < seconds and not state.Cancel do
 			if state.Ragdoll and state.RagdollAt and os.clock() - state.RagdollAt < 12 then
 				RunService.Heartbeat:Wait()
@@ -11464,23 +11477,17 @@ local function relayFlow(uid, started, releaseCamera, semiFrozen)
 			waited += dt
 			since += dt
 			if r and egg then
-				place(egg + Vector3.new(0, 3.2, 0))
-				pcall(function()
-					local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
-					if humanoid then
-						humanoid.PlatformStand = false
-						humanoid.Jump = true
-					end
-					r.AssemblyLinearVelocity = Vector3.new(0, 45, 0)
-				end)
+				place(egg + lift)
+				local character = localPlayer.Character
+				pcall(hopHumanoid, r, character and character:FindFirstChildOfClass("Humanoid"))
 				if since >= CFG.GrabInterval then
 					since = 0
-					local prompt = promptNear(egg - Vector3.new(0, 3, 0), 10)
-					if prompt and typeof(fireproximityprompt) == "function" then
-						pcall(function()
-							prompt.HoldDuration = 0
-						end)
-						pcall(fireproximityprompt, prompt)
+					local prompt = promptNear(egg - foot, 16)
+					if prompt then
+						pcall(setPromptHold, prompt)
+						if typeof(fireproximityprompt) == "function" then
+							pcall(fireproximityprompt, prompt)
+						end
 					end
 					task.spawn(takeEgg, uid)
 				end
@@ -11496,6 +11503,7 @@ local function relayFlow(uid, started, releaseCamera, semiFrozen)
 			synced += RunService.Heartbeat:Wait()
 		end
 		if not held() then
+			finish()
 			return false
 		end
 	end
@@ -11837,7 +11845,6 @@ local function instantTP(uid)
 		fpsOn()
 	end
 
-	-- Blatant is the yslem relay, not the hop chain: the whole delivery is the tween flow.
 	if saeApi.SafeCarry.Yslem == true then
 		local okRelay = relayFlow(uid, started, releaseCamera, semiFrozen)
 		fpsOff()
@@ -13149,11 +13156,7 @@ end
 				end)
 
 				--!mv:vm skid
-				local function runStandalone(uid, cancelFn, useDecoy, toTreadmill)
-					if state.Busy then
-						return false
-					end
-					state.Busy = true
+				local function runTrip(uid, cancelFn, useDecoy, toTreadmill)
 					state.Cancel = false
 					state.Died = false
 					state.Uid = uid
@@ -13217,7 +13220,7 @@ end
 						local failReason = nil
 						local ok, err = pcall(MV_OMIT(function()
 							status("Looking for the egg")
-							local egg = eggPosition(uid)
+							local egg = eggPosition(uid) or eggNow(uid, { At = 0 })
 							if not egg then
 								failReason = "egg disappeared from field"
 								status("That egg is gone")
@@ -13366,7 +13369,8 @@ end
 
 						local why0 = tostring(failReason or "")
 						local eggGone = string.find(why0, "egg disappeared", 1, true) ~= nil
-						local willRetry = not delivered and not state.Cancel and not state.Died and not eggGone and attempt < maxTries and not string.find(why0, "no character", 1, true)
+						local willRetry = not delivered and not state.Cancel and not state.Died and attempt < maxTries and not string.find(why0, "no character", 1, true)
+						slog(string.format("retry gate: delivered=%s cancel=%s died=%s gone=%s attempt=%d/%d -> %s", tostring(delivered), tostring(state.Cancel), tostring(state.Died), tostring(eggGone), attempt, maxTries, tostring(willRetry)))
 						if willRetry then
 							status("Delivery failed, treadmill then retry")
 							slog(string.format("attempt %d/%d failed (%s): clean restart through the treadmill", attempt, maxTries, why0))
@@ -13376,23 +13380,38 @@ end
 									w += RunService.Heartbeat:Wait()
 								end
 							end
-							if state.Carrying then
-								dropEgg()
-								local w = 0
-								while state.Carrying and w < 1 and not state.Cancel do
-									w += RunService.Heartbeat:Wait()
+							if eggGone then
+								local seen = eggPosition(uid) ~= nil or eggNow(uid, { At = 0 }) ~= nil
+								local back = 0
+								while not seen and back < 1.2 and not state.Cancel do
+									local w = 0
+									while w < 0.4 and not state.Cancel do
+										w += RunService.Heartbeat:Wait()
+									end
+									back += 0.4
+									seen = eggPosition(uid) ~= nil or eggNow(uid, { At = 0 }) ~= nil
 								end
+								willRetry = not state.Cancel and not state.Died and seen
+								slog(string.format("the egg was off the snapshot, came back=%s after %.2f s", tostring(seen), back))
+							else
+								if state.Carrying then
+									dropEgg()
+									local w = 0
+									while state.Carrying and w < 1 and not state.Cancel do
+										w += RunService.Heartbeat:Wait()
+									end
+								end
+								waitBeat(0.6)
+								local here = root()
+								if here and here.Position.X > lineInfo() + 100 and not state.Cancel then
+									returnFront(cancelFn)
+								end
+								if not state.Cancel then
+									treadmillReset()
+									waitBeat(0.4)
+								end
+								willRetry = not state.Cancel and not state.Died and root() ~= nil
 							end
-							waitBeat(0.6)
-							local here = root()
-							if here and here.Position.X > lineInfo() + 100 and not state.Cancel then
-								returnFront(cancelFn)
-							end
-							if not state.Cancel then
-								treadmillReset()
-								waitBeat(0.4)
-							end
-							willRetry = not state.Cancel and not state.Died and root() ~= nil
 						end
 						if willRetry then
 							semi.Fails = semi.Fails + 1
@@ -13475,6 +13494,22 @@ end
 					end
 					state.Busy = false
 
+					return delivered == true
+				end
+
+				--!mv:omit
+				local function runStandalone(uid, cancelFn, useDecoy, toTreadmill)
+					if state.Busy then
+						return false
+					end
+					state.Busy = true
+					local okRun, delivered = pcall(runTrip, uid, cancelFn, useDecoy, toTreadmill)
+					state.Busy = false
+					if not okRun then
+						status("Delivery error: " .. tostring(delivered))
+						slog("the trip crashed: " .. tostring(delivered))
+						return false
+					end
 					return delivered == true
 				end
 
