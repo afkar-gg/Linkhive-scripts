@@ -931,9 +931,9 @@ The relay never jumps. Every frame it writes the body to
 `DODGE_LANE_Z` (-382) at height `DODGE_Y` (152). Then:
 
 1. hold at the drop spot until `firstPick + DODGE_MIN_DROP` (2.5 s) — the run-back gate;
-2. `DropFieldEgg`, then poll `eggNow` for up to 3 s (a return to the nest aborts);
-3. `plantClown` at the drop spot, `treadmillReset()` (server-confirmed wear + doff);
-4. re-place on the clown, wait `DODGE_REGRAB_WAIT` (1.04 s), `burst()` the egg back;
+2. `DropFieldEgg`, then poll `eggNow` for up to 1.2 s (a return to the nest aborts);
+3. `plantClown` at the drop spot, `treadmillReset(budget)`;
+4. re-place on the clown, wait `max(droppedAt + DODGE_REGRAB_WAIT, resetDoneAt)`, `burst()` the egg back;
 5. tween to `bank` — `semi.Home` (the frozen player's spot) or `RELAY_SAFE`
    (542.93, 71.5, -405.58) — at `DODGE_CRUISE_SPEED`, and wait up to 8 s for
    `FieldEggRedeemVerdict`.
@@ -941,6 +941,43 @@ The relay never jumps. Every frame it writes the body to
 The bank sits ~9 studs inside the separation line (X = 552.20), so the claim fires on a
 carry that has been moving the whole way. `runHome` stays as the last-resort fallback
 when the safe-zone deposit never arrives.
+
+### Why Blatant's regrab used to be slower than Delivery Stop's
+
+Delivery Stop regrabs inside `LineDropHome` (~8701 `SafeCarry.Regrab`) with no belt
+reset at all, so its drop→regrab gap is just `chaseAndGrabEgg`. Blatant has to run
+`treadmillReset` in that same gap, and that block had drifted a long way from the
+standalone it was ported from:
+
+| | standalone `yslemEgg` | hub before | hub now |
+| --- | --- | --- | --- |
+| mount confirm window | `0.7 s` | `max(2.5, 5·ping)` | `min(budget, max(0.7, 4·ping))` |
+| doff confirm window | `0.7 s` | `max(2.0, 4·ping)` | `min(budget, max(0.7, 4·ping))` |
+| whole block | uncapped | uncapped | `budget` = `DODGE_REGRAB_WAIT + 0.6` |
+| `place(stand)` per loop pass | no | yes | no |
+| snapshot probe before the wear | no | yes | no |
+
+`244f6dc` ("Sync Blatant steal method in LinkHive with yslem.luau") is the commit that
+raised both windows, so the worst case went from `0.7 + 0.25 + 0.7` to
+`2.5 + 0.25 + 2.0` = **4.75 s** — measured live at 1.72 s on a refused wear, and that
+whole stall sits between the drop and the regrab, i.e. in the one window where the egg
+can snap back to its nest.
+
+Two more things were serialised into that window: the post-drop `eggNow` poll ran on
+`wait(0.1)` for up to 3 s (now `Heartbeat` for 1.2 s), and the fixed `DODGE_REGRAB_WAIT`
+was an absolute deadline, so an overrunning reset silently *shortened* the mandatory
+floor instead of extending the gap. It is now
+`max(droppedAt + DODGE_REGRAB_WAIT, resetDoneAt)`: never earlier than the floor, never
+waiting twice when the reset already ate it.
+
+**The wear is refused during a real trip.** Live runs log
+`treadmill reset: worn=false, taken off=true` — the server declines `AskWearStill` for
+the body mid-relay (hidden rig, frozen camera, post-`postClone`), and the delivery banks
+anyway. So the block is dead time in practice: the reset now gives up after one
+confirmation attempt instead of re-asking until the window expires, skips the doff loop
+when nothing was mounted, and sets `state.BeltRefused` so later attempts in the same
+trip skip it outright. `runTrip` clears that flag at entry.
+
 
 ## Retry after a refused Blatant delivery
 

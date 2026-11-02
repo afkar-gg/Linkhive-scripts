@@ -11176,7 +11176,10 @@ local function treadmillStand()
 end
 
 --!mv:omit
-local function treadmillReset()
+local function treadmillReset(budget)
+	if state.BeltRefused then
+		return false
+	end
 	if type(saeApi) == "table" and type(saeApi.ResetBelt) == "function" then
 		saeApi.ResetBelt()
 	end
@@ -11187,48 +11190,67 @@ local function treadmillReset()
 		slog("treadmill reset: not available (remote or stand missing)")
 		return false
 	end
-	place(stand)
+	local started = os.clock()
+	local ping = netPing()
+	local hardEnd = started + (tonumber(budget) or 1.8)
 	local function pause(t)
 		local w = 0
 		while w < t and not state.Cancel do
 			w += RunService.Heartbeat:Wait()
 		end
 	end
-	pause(0.15)
-	local mounted = treadmillMounted() == true
-	local mountBy = os.clock() + math.max(2.5, 5 * netPing())
-	while not state.Cancel and not mounted and os.clock() < mountBy do
-		place(stand)
+	place(stand)
+	pause(0.12)
+	local mounted = false
+	local refused = false
+	local tries = 0
+	local mountBy = math.min(hardEnd, started + math.max(0.7, 4 * ping))
+	while not state.Cancel and os.clock() < mountBy do
+		tries += 1
 		local ok, res = pcall(wear.InvokeServer, wear)
-		if ok and (res == true or tostring(res):find("Already")) then
+		if ok and (res == true or tostring(res):find("Already", 1, true)) then
 			mounted = true
 			break
 		end
-		pause(0.08)
+		if tries >= 2 then
+			refused = true
+			break
+		end
+		if os.clock() >= mountBy then
+			break
+		end
+		pause(0.06)
 		if treadmillMounted() == true then
 			mounted = true
 			break
 		end
 	end
+	if refused then
+		state.BeltRefused = true
+		slog(string.format("treadmill reset: the server refused the wear after %.2f s, skipping it for the rest of the trip", os.clock() - started))
+		return false
+	end
 	if mounted then
-		pause(0.25)
+		pause(0.2)
 	end
 	local released = false
-	local releaseBy = os.clock() + math.max(2.0, 4 * netPing())
+	local releaseBy = math.min(hardEnd, os.clock() + math.max(0.7, 4 * ping))
 	while not state.Cancel and os.clock() < releaseBy do
-		place(stand)
 		local ok, res = pcall(doff.InvokeServer, doff)
-		if ok and (res == true or tostring(res):find("Not")) then
+		if ok and (res == true or tostring(res):find("Not", 1, true)) then
 			released = true
 			break
 		end
-		pause(0.08)
+		if os.clock() >= releaseBy then
+			break
+		end
+		pause(0.06)
 		if treadmillMounted() == false then
 			released = true
 			break
 		end
 	end
-	slog(string.format("treadmill reset: worn=%s, taken off=%s", tostring(mounted), tostring(released)))
+	slog(string.format("treadmill reset: worn=%s, taken off=%s, %.2f s", tostring(mounted), tostring(released), os.clock() - started))
 	return mounted and released
 end
 
@@ -11653,14 +11675,13 @@ local function relayFlow(uid, started, releaseCamera, semiFrozen)
 		dropAt = nil
 		local polled = 0
 
-		while polled < 3 and not state.Cancel do
+		while polled < 1.2 and not state.Cancel do
 			dropAt = eggNow(uid, { At = 0 })
 			if dropAt then
 				break
 			end
 			place(dropPos)
-			wait(0.1)
-			polled += 0.1
+			polled += RunService.Heartbeat:Wait()
 		end
 
 		if dropAt and (dropAt - dropPos).Magnitude > 1500 then
@@ -11675,14 +11696,15 @@ local function relayFlow(uid, started, releaseCamera, semiFrozen)
 		plantClown(dropPos)
 		status("Dodge: treadmill before the regrab")
 
-		local okTread = treadmillReset()
-		slog(string.format("Dodge: treadmill before the regrab done=%s, %.2f s after the drop", tostring(okTread), os.clock() - droppedAt))
+		local okTread = treadmillReset(DODGE_REGRAB_WAIT + 0.6)
+		local resetDoneAt = os.clock()
+		slog(string.format("Dodge: treadmill before the regrab done=%s, %.2f s after the drop", tostring(okTread), resetDoneAt - droppedAt))
 
 		local back = clown.At or dropPos
 		slog(string.format("Dodge: re-teleport to the clown at %.1f %.1f %.1f", back.X, back.Y, back.Z))
 		place(back)
 
-		local regrabEnd = droppedAt + DODGE_REGRAB_WAIT
+		local regrabEnd = math.max(droppedAt + DODGE_REGRAB_WAIT, resetDoneAt)
 
 		while os.clock() < regrabEnd and not state.Cancel do
 			place(back)
@@ -13160,6 +13182,7 @@ end
 					state.Cancel = false
 					state.Died = false
 					state.Uid = uid
+					state.BeltRefused = nil
 					worldResetTime, lastResetCheck = 0, 0
 					if saeApi.Steal.Carrying == true and not state.Carrying then
 						state.Carrying, state.HeldSeen, state.GuessedDrop = true, os.clock(), false
