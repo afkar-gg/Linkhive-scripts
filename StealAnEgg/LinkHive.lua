@@ -11202,30 +11202,30 @@ local function treadmillReset(budget)
 	place(stand)
 	pause(0.12)
 	local mounted = false
-	local refused = false
 	local tries = 0
 	local mountBy = math.min(hardEnd, started + math.max(0.7, 4 * ping))
-	while not state.Cancel and os.clock() < mountBy do
+	-- One wear call is normally enough: a plain refusal is the server answering, not a
+	-- lost packet, so only an inconclusive reply (nil / a thrown call) is worth a second
+	-- try. The snapshot probe is a last resort, because at ~0.4 s per round trip on this
+	-- server it alone can spend the whole window.
+	while not state.Cancel and tries < 2 and os.clock() < mountBy do
 		tries += 1
 		local ok, res = pcall(wear.InvokeServer, wear)
 		if ok and (res == true or tostring(res):find("Already", 1, true)) then
 			mounted = true
 			break
 		end
-		if tries >= 2 then
-			refused = true
+		if ok and res ~= nil then
 			break
 		end
-		if os.clock() >= mountBy then
-			break
-		end
-		pause(0.06)
-		if treadmillMounted() == true then
-			mounted = true
-			break
+		if tries < 2 then
+			pause(0.06)
 		end
 	end
-	if refused then
+	if not mounted and os.clock() < mountBy then
+		mounted = treadmillMounted() == true
+	end
+	if not mounted then
 		state.BeltRefused = true
 		slog(string.format("treadmill reset: the server refused the wear after %.2f s, skipping it for the rest of the trip", os.clock() - started))
 		return false
