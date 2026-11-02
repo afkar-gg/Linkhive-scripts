@@ -11031,11 +11031,11 @@ local function tpHome(lineX, laneZ, started)
 end
 
 --!mv:omit
-local function runHome(lineX, laneZ)
+local function runHome(lineX, laneZ, flatRun)
 	local started = os.clock()
 	local home = homePoint()
 	local checkpoint = lineX - 7
-	local height = (semi.SlowRun or saeApi.SemiSlowRun) and 0 or CFG.Height
+	local height = (flatRun or semi.SlowRun or saeApi.SemiSlowRun) and 0 or CFG.Height
 	local share = math.clamp(CFG.ClimbShare, 0.1, 0.9)
 	local descent = height * math.sqrt(1 - share * share) / share
 	local character = localPlayer.Character
@@ -11405,53 +11405,145 @@ local function instantTP(uid)
 		fpsOn()
 	end
 
-	while x - hopStep > landing.X and not state.Cancel do
-		if not state.Carrying then
-			if not regrab(uid) then
-				break
+	-- Blatant is the yslem relay: a few teleports home, but the egg is put down and taken again
+	-- between them. A carry that only ever teleported is refused by the server ("delivery failed");
+	-- a carry that touched the ground at every stop is accepted. That is the whole reason
+	-- "Delivery Stop" works and why fewer delivery steps make the claim fail.
+	local blatant = saeApi.SafeCarry.Yslem == true
+
+	if blatant then
+		local stopX = lineX + math.clamp(tonumber(saeApi.SafeCarry.HopStop) or 48, 24, 80)
+		local steps = math.clamp(math.floor(tonumber(saeApi.SafeCarry.Stops) or 3), 1, 6)
+		local stopPause = math.clamp(tonumber(saeApi.SafeCarry.StopPause) or 0.35, 0.1, 2)
+		local startX = x
+		local span = startX - stopX
+		landing = Vector3.new(stopX, landing.Y, landing.Z)
+
+		if state.CarryAt then
+			local holdUntil = state.CarryAt + 1.2
+
+			while os.clock() < holdUntil and state.Carrying and not state.Cancel do
+				RunService.Heartbeat:Wait()
 			end
-			local current = root()
-			if current then
-				x = math.min(x, current.Position.X)
-			end
-			continue
 		end
 
-		local nextX = x - hopStep
-		status(string.format("Instant TP: hopping home, X %d", math.floor(nextX)))
-		local pulledBefore = state.PulledAt
-		local gy = groundY(Vector3.new(nextX, 70, hopZ), 70)
-		local thisHopY = math.max(gy + CFG.HopLift, hopY)
-		local held = 0
-		while held < CFG.HopGap do
-			place(Vector3.new(nextX, thisHopY, hopZ))
-			held += RunService.Heartbeat:Wait()
-		end
-
-		local check = root()
-		local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position.X - nextX > 10 or check.AssemblyLinearVelocity.Magnitude > 150))
-		if pulled and state.Carrying and not state.Cancel then
-			retries += 1
-			CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
-			if retries > CFG.HopRetries then
-				shrinks += 1
-				retries = 0
-				if shrinks > 4 then
+		if span > 8 then
+			for step = 1, steps do
+				if state.Cancel then
 					break
 				end
-				hopStep = math.max(hopStep * 0.7, CFG.HopMin * 0.5)
+
+				if not state.Carrying and not regrab(uid) then
+					break
+				end
+
+				-- every step covers one share of what is still left, so a pull-back just re-measures
+				local remaining = steps - step + 1
+				local targetX = remaining <= 1 and stopX or (x - (x - stopX) / remaining)
+				local gy = groundY(Vector3.new(targetX, 70, hopZ), 70)
+				local stepY = math.max(gy + CFG.HopLift, hopY)
+				local pulledBefore = state.PulledAt
+				local held = 0
+
+				status(string.format("Blatant: teleport home, step %d/%d", step, steps))
+
+				while held < CFG.HopGap and not state.Cancel do
+					place(Vector3.new(targetX, stepY, hopZ))
+					held += RunService.Heartbeat:Wait()
+				end
+
+				local check = root()
+				local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position.X - targetX > 10 or check.AssemblyLinearVelocity.Magnitude > 150))
+
+				if pulled then
+					x = math.min(startX, check and check.Position.X or x)
+
+					local settle = 0
+
+					while settle < 0.15 and not state.Cancel do
+						place(Vector3.new(x, stepY, hopZ))
+						settle += RunService.Heartbeat:Wait()
+					end
+				else
+					x = targetX
+				end
+
+				if step < steps and state.Carrying and not state.Cancel then
+					status(string.format("Blatant: delivery stop %d/%d", step, steps))
+					dropEgg()
+
+					local dropWait = 0
+
+					while state.Carrying and dropWait < 1 and not state.Cancel do
+						place(Vector3.new(x, stepY, hopZ))
+						dropWait += RunService.Heartbeat:Wait()
+					end
+
+					local pause = 0
+
+					while pause < stopPause and not state.Cancel do
+						pause += RunService.Heartbeat:Wait()
+					end
+
+					if not state.Carrying and not state.Cancel then
+						regrab(uid)
+					end
+
+					if not state.Carrying then
+						break
+					end
+				end
+			end
+		end
+	else
+		while x - hopStep > landing.X and not state.Cancel do
+			if not state.Carrying then
+				if not regrab(uid) then
+					break
+				end
+				local current = root()
+				if current then
+					x = math.min(x, current.Position.X)
+				end
+				continue
+			end
+
+			local nextX = x - hopStep
+			status(string.format("Instant TP: hopping home, X %d", math.floor(nextX)))
+			local pulledBefore = state.PulledAt
+			local gy = groundY(Vector3.new(nextX, 70, hopZ), 70)
+			local thisHopY = math.max(gy + CFG.HopLift, hopY)
+			local held = 0
+			while held < CFG.HopGap do
+				place(Vector3.new(nextX, thisHopY, hopZ))
+				held += RunService.Heartbeat:Wait()
+			end
+
+			local check = root()
+			local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position.X - nextX > 10 or check.AssemblyLinearVelocity.Magnitude > 150))
+			if pulled and state.Carrying and not state.Cancel then
+				retries += 1
 				CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
-				status(string.format("Instant TP: pulled back too often, shorter hops (%d/4)", shrinks))
+				if retries > CFG.HopRetries then
+					shrinks += 1
+					retries = 0
+					if shrinks > 4 then
+						break
+					end
+					hopStep = math.max(hopStep * 0.7, CFG.HopMin * 0.5)
+					CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
+					status(string.format("Instant TP: pulled back too often, shorter hops (%d/4)", shrinks))
+				end
+				status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
+				local settle = 0
+				while settle < 0.12 and not state.Cancel do
+					place(Vector3.new(x, thisHopY, hopZ))
+					settle += RunService.Heartbeat:Wait()
+				end
+			else
+				x = nextX
+				CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
 			end
-			status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
-			local settle = 0
-			while settle < 0.12 and not state.Cancel do
-				place(Vector3.new(x, thisHopY, hopZ))
-				settle += RunService.Heartbeat:Wait()
-			end
-		else
-			x = nextX
-			CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
 		end
 	end
 
@@ -11615,7 +11707,7 @@ local function instantTP(uid)
 				status(string.format("Instant TP: teleport home again (%d/2)", round))
 			end
 		end
-		return runHome(lineX, laneZ)
+		return runHome(lineX, laneZ, blatant)
 	end
 	if state.Carrying then
 		ok = goHome()
