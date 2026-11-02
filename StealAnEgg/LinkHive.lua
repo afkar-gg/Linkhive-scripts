@@ -11031,11 +11031,11 @@ local function tpHome(lineX, laneZ, started)
 end
 
 --!mv:omit
-local function runHome(lineX, laneZ, flatRun)
+local function runHome(lineX, laneZ)
 	local started = os.clock()
 	local home = homePoint()
 	local checkpoint = lineX - 7
-	local height = (flatRun or semi.SlowRun or saeApi.SemiSlowRun) and 0 or CFG.Height
+	local height = (semi.SlowRun or saeApi.SemiSlowRun) and 0 or CFG.Height
 	local share = math.clamp(CFG.ClimbShare, 0.1, 0.9)
 	local descent = height * math.sqrt(1 - share * share) / share
 	local character = localPlayer.Character
@@ -11369,6 +11369,438 @@ local function landFor(at, uid, approachDir, high)
 	return base
 end
 
+local clown = { At = nil }
+
+--!mv:omit
+local function plantClown(pos)
+	pcall(postClone)
+	local copy = stealClone
+	local r = root()
+	if copy and r then
+		pcall(function()
+			copy.Name = randomName()
+			copy:PivotTo(CFrame.new(pos) * r.CFrame.Rotation)
+		end)
+	end
+	clown.At = pos
+	slog(string.format("Clown planted at %.1f %.1f %.1f", pos.X, pos.Y, pos.Z))
+end
+
+--!mv:omit
+local function relayFlow(uid, started, releaseCamera, semiFrozen)
+	local function held()
+		return state.Carrying and state.Uid == uid
+	end
+
+	local function wait(t)
+		local w = 0
+		while w < t and not state.Cancel do
+			w += RunService.Heartbeat:Wait()
+		end
+	end
+
+	local safe = Vector3.new(RELAY_SAFE.X, groundY(RELAY_SAFE, RELAY_SAFE.Y), RELAY_SAFE.Z)
+
+	local function finish()
+		clown.At = nil
+		if semiFrozen and typeof(semi.Home) == "Vector3" and root() and not state.Cancel then
+			status("Relay: the clown goes back to the player")
+			place(semi.Home)
+			wait(0.3)
+		end
+		releaseCamera()
+		if semiFrozen then
+			releaseView()
+		end
+		dropClone()
+	end
+
+	local burst
+
+	local function ragdollGuard(around)
+		local seen = state.RagdollAt
+		if not (state.Ragdoll and seen and os.clock() - seen < 12) then
+			return false
+		end
+		status("Relay: knocked down, staying still")
+		slog(string.format("Relay: ragdolled %.2f s after the pickup, holding still, carrying=%s", os.clock() - (state.CarryAt or seen), tostring(held())))
+		local release = holdStill()
+		local stop = os.clock() + 8
+		while state.Ragdoll and os.clock() < stop and not state.Cancel do
+			RunService.Heartbeat:Wait()
+			local r = root()
+			if r then
+				pcall(function()
+					r.AssemblyLinearVelocity = Vector3.zero
+					r.AssemblyAngularVelocity = Vector3.zero
+				end)
+			end
+		end
+		release()
+		state.Ragdoll = false
+		wait(0.15)
+		slog(string.format("Relay: ragdoll over after %.2f s, carrying=%s", os.clock() - seen, tostring(held())))
+		if not held() and not state.Cancel then
+			status("Relay: taking the egg back")
+			local got = burst(3, around)
+			slog(string.format("Relay: egg taken back after the ragdoll=%s", tostring(got)))
+		end
+		return true
+	end
+
+	local firstPick = state.CarryAt
+
+	burst = function(seconds, around)
+		local cache = { At = 0, Pos = around }
+		local waited, since = 0, 1
+		while not held() and waited < seconds and not state.Cancel do
+			if state.Ragdoll and state.RagdollAt and os.clock() - state.RagdollAt < 12 then
+				RunService.Heartbeat:Wait()
+				continue
+			end
+			local egg = eggNow(uid, cache) or around
+			local r = root()
+			local dt = math.max(RunService.Heartbeat:Wait(), 1 / 240)
+			waited += dt
+			since += dt
+			if r and egg then
+				place(egg + Vector3.new(0, 3.2, 0))
+				pcall(function()
+					local humanoid = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+					if humanoid then
+						humanoid.PlatformStand = false
+						humanoid.Jump = true
+					end
+					r.AssemblyLinearVelocity = Vector3.new(0, 45, 0)
+				end)
+				if since >= CFG.GrabInterval then
+					since = 0
+					local prompt = promptNear(egg - Vector3.new(0, 3, 0), 10)
+					if prompt and typeof(fireproximityprompt) == "function" then
+						pcall(function()
+							prompt.HoldDuration = 0
+						end)
+						pcall(fireproximityprompt, prompt)
+					end
+					task.spawn(takeEgg, uid)
+				end
+			end
+		end
+		return held()
+	end
+
+	if not held() then
+		status("Relay: confirming the carry")
+		local synced = 0
+		while not held() and synced < 2.5 and not state.Cancel do
+			synced += RunService.Heartbeat:Wait()
+		end
+		if not held() then
+			return false
+		end
+	end
+
+	local dropAt
+	local bank = typeof(semi.Home) == "Vector3" and semi.Home or safe
+
+	do
+		local dropX = DODGE_DROP_POINT.X
+		local lane = DODGE_LANE_Z
+		local cruiseY = DODGE_Y
+		local dropPos = DODGE_DROP_POINT
+		local r0 = root()
+		local startX = r0 and r0.Position.X or dropX
+		local totalDist = math.abs(startX - dropX)
+		slog(string.format("Dodge: %.0f studs from x=%.0f to the drop x=%.1f on lane z=%.1f y=%.0f, %.2f s after the pickup", totalDist, startX, dropX, lane, cruiseY, firstPick and (os.clock() - firstPick) or -1))
+		status("Dodge: running the chain")
+		local dir = startX > dropX and -1 or 1
+		local travelled = 0
+		local pulls = 0
+		local chainStart = os.clock()
+		local firstFrame = true
+		local chainOk = true
+
+		while travelled < totalDist and not state.Cancel do
+			local dt = firstFrame and 0 or math.min(RunService.Heartbeat:Wait(), 0.1)
+
+			if state.Ragdoll then
+				ragdollGuard(nil)
+				if not held() then
+					chainOk = false
+					break
+				end
+				local rr = root()
+				if rr then
+					travelled = math.clamp((rr.Position.X - startX) * dir, 0, totalDist)
+				end
+				continue
+			end
+
+			if not held() then
+				chainOk = false
+				break
+			end
+
+			local speed = travelled < DODGE_BURST_STUDS and DODGE_BURST_SPEED or DODGE_CRUISE_SPEED
+			local pulledBefore = state.PulledAt
+			travelled = math.min(travelled + speed * dt, totalDist)
+			local slowLen = DODGE_DESCENT_STUDS
+			local yNow = cruiseY
+
+			if slowLen > 0 and totalDist - travelled < slowLen then
+				yNow = cruiseY + (dropPos.Y - cruiseY) * (1 - (totalDist - travelled) / slowLen)
+			end
+
+			local frac = slowLen > 0 and totalDist - travelled < slowLen and (1 - (totalDist - travelled) / slowLen) or 0
+			place(Vector3.new(startX + dir * travelled, yNow, lane + (dropPos.Z - lane) * frac))
+
+			if firstFrame then
+				firstFrame = false
+				if firstPick and not state.CarryLogged then
+					state.CarryLogged = true
+					slog(string.format("Dodge: first write %.2f s after the carry started", os.clock() - firstPick))
+				end
+			end
+
+			if state.PulledAt > pulledBefore then
+				pulls += 1
+				slog(string.format("Dodge: the server pulled us back at %.0f studs (%d)", travelled, pulls))
+				if pulls > 3 then
+					chainOk = false
+					break
+				end
+			end
+		end
+
+		slog(string.format("Dodge: chain done=%s in %.2f s", tostring(chainOk and travelled >= totalDist), os.clock() - chainStart))
+
+		if not chainOk or state.Cancel or not held() then
+			status("Dodge: the chain was interrupted")
+			finish()
+			return false
+		end
+
+		status("Dodge: at the drop spot")
+		local holdEnd = os.clock() + DODGE_DROP_WAIT
+		local minDrop = DODGE_MIN_DROP
+
+		if firstPick then
+			holdEnd = math.max(holdEnd, firstPick + minDrop)
+		end
+
+		slog(string.format("Dodge: at the drop spot %.2f s after the pickup, holding until %.2f s", os.clock() - (firstPick or os.clock()), holdEnd - (firstPick or os.clock())))
+
+		while os.clock() < holdEnd and not state.Cancel and held() do
+			place(dropPos)
+			RunService.Heartbeat:Wait()
+		end
+
+		for attempt = 1, 4 do
+			if not held() or state.Cancel then
+				break
+			end
+
+			local rr = root()
+
+			if rr and (rr.Position - dropPos).Magnitude > 1 then
+				place(dropPos)
+			end
+
+			local settleUntil = os.clock() + (attempt == 1 and 0 or math.max(0.15, 2 * netPing()))
+
+			while os.clock() < settleUntil and not state.Cancel and held() do
+				place(dropPos)
+				RunService.Heartbeat:Wait()
+			end
+
+			if not held() then
+				break
+			end
+
+			slog(string.format("Dodge: drop button (try %d) %.2f s after the pickup, RunBackWakeDelayRequired=%s", attempt, os.clock() - (firstPick or os.clock()), tostring(state.WakeReq)))
+			dropEgg()
+
+			local dropUntil = os.clock() + 0.3
+
+			while held() and os.clock() < dropUntil and not state.Cancel do
+				place(dropPos)
+				RunService.Heartbeat:Wait()
+			end
+
+			if not held() then
+				break
+			end
+		end
+
+		local released = not held()
+
+		if not released then
+			slog("Dodge: the drop did not go through")
+			status("Dodge: the drop did not go through")
+			finish()
+			return false
+		end
+
+		local droppedAt = os.clock()
+		dropAt = nil
+		local polled = 0
+
+		while polled < 3 and not state.Cancel do
+			dropAt = eggNow(uid, { At = 0 })
+			if dropAt then
+				break
+			end
+			place(dropPos)
+			wait(0.1)
+			polled += 0.1
+		end
+
+		if dropAt and (dropAt - dropPos).Magnitude > 1500 then
+			state.NestBack = true
+			slog(string.format("the egg went back to its nest %.2f s after the pickup", os.clock() - (firstPick or os.clock())))
+			finish()
+			status("The egg went back to its nest")
+			return false
+		end
+
+		slog(string.format("Dodge: egg seen after the drop at %s, %.0f studs from the drop spot", dropAt and string.format("%.1f %.1f %.1f", dropAt.X, dropAt.Y, dropAt.Z) or "nowhere", dropAt and (dropAt - dropPos).Magnitude or -1))
+		plantClown(dropPos)
+		status("Dodge: treadmill before the regrab")
+
+		local okTread = treadmillReset()
+		slog(string.format("Dodge: treadmill before the regrab done=%s, %.2f s after the drop", tostring(okTread), os.clock() - droppedAt))
+
+		local back = clown.At or dropPos
+		slog(string.format("Dodge: re-teleport to the clown at %.1f %.1f %.1f", back.X, back.Y, back.Z))
+		place(back)
+
+		local regrabEnd = droppedAt + DODGE_REGRAB_WAIT
+
+		while os.clock() < regrabEnd and not state.Cancel do
+			place(back)
+			RunService.Heartbeat:Wait()
+		end
+
+		status("Dodge: taking the egg back")
+		dropAt = eggNow(uid, { At = 0 }) or dropAt
+
+		if dropAt then
+			place(dropAt + Vector3.new(0, 3.2, 0))
+		end
+
+		local got = burst(1.5, dropAt or back)
+		slog(string.format("Dodge: taken back=%s %.2f s after the drop, RunBackWakeDelayRequired=%s", tostring(got), os.clock() - droppedAt, tostring(state.WakeReq)))
+
+		if not got and not state.Cancel then
+			local again = eggNow(uid, { At = 0 }) or dropAt
+			if again then
+				place(again + Vector3.new(0, 3.2, 0))
+			end
+			got = burst(2.5, again or dropAt or back)
+		end
+
+		if not got and not state.Cancel then
+			place(back)
+			wait(0.2)
+			local last = eggNow(uid, { At = 0 }) or dropAt or back
+			got = burst(3, last)
+		end
+
+		if not got then
+			slog("Dodge: could not take the egg back")
+			status("Could not take the egg back")
+			finish()
+			return false
+		end
+
+		status("Dodge: running to the clown's spot")
+		slog(string.format("Dodge: running to the clown's spot %.1f %.1f %.1f, %.2f s after the pickup", bank.X, bank.Y, bank.Z, os.clock() - (firstPick or os.clock())))
+
+		do
+			local hum = localPlayer.Character and localPlayer.Character:FindFirstChildOfClass("Humanoid")
+			if hum then
+				hum.PlatformStand = false
+			end
+
+			local runEnd = os.clock() + 25
+			local lastRun = os.clock()
+
+			while not state.Cancel and state.Delivered < started and os.clock() < runEnd and held() do
+				local rr = root()
+				if not rr then
+					break
+				end
+				if state.Ragdoll then
+					ragdollGuard(nil)
+					continue
+				end
+				local nowRun = os.clock()
+				local dtRun = math.min(nowRun - lastRun, 0.1)
+				lastRun = nowRun
+				local toBank = Vector3.new(bank.X - rr.Position.X, 0, bank.Z - rr.Position.Z)
+				if toBank.Magnitude < 2 then
+					break
+				end
+				local aim = avoid(rr.Position, bank)
+				local flat = Vector3.new(aim.X - rr.Position.X, 0, aim.Z - rr.Position.Z)
+				local stepLen = math.min(DODGE_CRUISE_SPEED * dtRun, toBank.Magnitude)
+				local dir2 = flat.Magnitude > 0.01 and flat.Unit or toBank.Unit
+				place(Vector3.new(rr.Position.X + dir2.X * stepLen, bank.Y, rr.Position.Z + dir2.Z * stepLen))
+				RunService.Heartbeat:Wait()
+			end
+
+			pcall(function()
+				local rr = root()
+				if rr then
+					rr.AssemblyLinearVelocity = Vector3.zero
+				end
+			end)
+		end
+
+		local verdictBy = os.clock() + 4
+
+		while not state.Cancel and state.Delivered < started and os.clock() < verdictBy do
+			RunService.Heartbeat:Wait()
+		end
+
+		slog(string.format("Dodge: verdict=%s %.2f s after the pickup", tostring(state.Delivered >= started), os.clock() - (firstPick or os.clock())))
+	end
+
+	status("Relay: waiting for the deposit")
+	local depositBy = os.clock() + 8
+
+	while not state.Cancel and state.Delivered < started and os.clock() < depositBy do
+		if state.Ragdoll then
+			ragdollGuard(nil)
+			depositBy = os.clock() + 8
+		end
+		wait(0.1)
+	end
+
+	slog(string.format("Relay: banked=%s", tostring(state.Delivered >= started)))
+
+	if state.Delivered < started and firstPick and state.DeliveryFailedAt and state.DeliveryFailedAt > firstPick then
+		semi.WakeWait = math.min(15, semi.WakeWait + 2.5)
+		slog(string.format("Relay: the server refused the delivery %.1f s after the pickup, next try waits %.1f s", state.DeliveryFailedAt - firstPick, semi.WakeWait))
+	end
+
+	if state.Delivered < started and held() and not state.Cancel then
+		local lineX = lineInfo()
+		local r = root()
+		local laneZ = r and math.clamp(r.Position.Z, -425, -300) or -364
+		slog("Relay: no deposit from the safe zone, running home")
+		local wasSlow = semi.SlowRun
+		semi.SlowRun = true
+		local okHome = runHome(lineX, laneZ)
+		semi.SlowRun = wasSlow
+		finish()
+		return okHome
+	end
+
+	finish()
+	return state.Delivered >= started
+end
+
 --!mv:omit
 local function instantTP(uid)
 	local started = os.clock()
@@ -11405,145 +11837,60 @@ local function instantTP(uid)
 		fpsOn()
 	end
 
-	-- Blatant is the yslem relay: a few teleports home, but the egg is put down and taken again
-	-- between them. A carry that only ever teleported is refused by the server ("delivery failed");
-	-- a carry that touched the ground at every stop is accepted. That is the whole reason
-	-- "Delivery Stop" works and why fewer delivery steps make the claim fail.
-	local blatant = saeApi.SafeCarry.Yslem == true
+	-- Blatant is the yslem relay, not the hop chain: the whole delivery is the tween flow.
+	if saeApi.SafeCarry.Yslem == true then
+		local okRelay = relayFlow(uid, started, releaseCamera, semiFrozen)
+		fpsOff()
+		return okRelay
+	end
 
-	if blatant then
-		local stopX = lineX + math.clamp(tonumber(saeApi.SafeCarry.HopStop) or 48, 24, 80)
-		local steps = math.clamp(math.floor(tonumber(saeApi.SafeCarry.Stops) or 3), 1, 6)
-		local stopPause = math.clamp(tonumber(saeApi.SafeCarry.StopPause) or 0.35, 0.1, 2)
-		local startX = x
-		local span = startX - stopX
-		landing = Vector3.new(stopX, landing.Y, landing.Z)
-
-		if state.CarryAt then
-			local holdUntil = state.CarryAt + 1.2
-
-			while os.clock() < holdUntil and state.Carrying and not state.Cancel do
-				RunService.Heartbeat:Wait()
+	while x - hopStep > landing.X and not state.Cancel do
+		if not state.Carrying then
+			if not regrab(uid) then
+				break
 			end
+			local current = root()
+			if current then
+				x = math.min(x, current.Position.X)
+			end
+			continue
 		end
 
-		if span > 8 then
-			for step = 1, steps do
-				if state.Cancel then
-					break
-				end
-
-				if not state.Carrying and not regrab(uid) then
-					break
-				end
-
-				-- every step covers one share of what is still left, so a pull-back just re-measures
-				local remaining = steps - step + 1
-				local targetX = remaining <= 1 and stopX or (x - (x - stopX) / remaining)
-				local gy = groundY(Vector3.new(targetX, 70, hopZ), 70)
-				local stepY = math.max(gy + CFG.HopLift, hopY)
-				local pulledBefore = state.PulledAt
-				local held = 0
-
-				status(string.format("Blatant: teleport home, step %d/%d", step, steps))
-
-				while held < CFG.HopGap and not state.Cancel do
-					place(Vector3.new(targetX, stepY, hopZ))
-					held += RunService.Heartbeat:Wait()
-				end
-
-				local check = root()
-				local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position.X - targetX > 10 or check.AssemblyLinearVelocity.Magnitude > 150))
-
-				if pulled then
-					x = math.min(startX, check and check.Position.X or x)
-
-					local settle = 0
-
-					while settle < 0.15 and not state.Cancel do
-						place(Vector3.new(x, stepY, hopZ))
-						settle += RunService.Heartbeat:Wait()
-					end
-				else
-					x = targetX
-				end
-
-				if step < steps and state.Carrying and not state.Cancel then
-					status(string.format("Blatant: delivery stop %d/%d", step, steps))
-					dropEgg()
-
-					local dropWait = 0
-
-					while state.Carrying and dropWait < 1 and not state.Cancel do
-						place(Vector3.new(x, stepY, hopZ))
-						dropWait += RunService.Heartbeat:Wait()
-					end
-
-					local pause = 0
-
-					while pause < stopPause and not state.Cancel do
-						pause += RunService.Heartbeat:Wait()
-					end
-
-					if not state.Carrying and not state.Cancel then
-						regrab(uid)
-					end
-
-					if not state.Carrying then
-						break
-					end
-				end
-			end
+		local nextX = x - hopStep
+		status(string.format("Instant TP: hopping home, X %d", math.floor(nextX)))
+		local pulledBefore = state.PulledAt
+		local gy = groundY(Vector3.new(nextX, 70, hopZ), 70)
+		local thisHopY = math.max(gy + CFG.HopLift, hopY)
+		local held = 0
+		while held < CFG.HopGap do
+			place(Vector3.new(nextX, thisHopY, hopZ))
+			held += RunService.Heartbeat:Wait()
 		end
-	else
-		while x - hopStep > landing.X and not state.Cancel do
-			if not state.Carrying then
-				if not regrab(uid) then
+
+		local check = root()
+		local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position.X - nextX > 10 or check.AssemblyLinearVelocity.Magnitude > 150))
+		if pulled and state.Carrying and not state.Cancel then
+			retries += 1
+			CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
+			if retries > CFG.HopRetries then
+				shrinks += 1
+				retries = 0
+				if shrinks > 4 then
 					break
 				end
-				local current = root()
-				if current then
-					x = math.min(x, current.Position.X)
-				end
-				continue
-			end
-
-			local nextX = x - hopStep
-			status(string.format("Instant TP: hopping home, X %d", math.floor(nextX)))
-			local pulledBefore = state.PulledAt
-			local gy = groundY(Vector3.new(nextX, 70, hopZ), 70)
-			local thisHopY = math.max(gy + CFG.HopLift, hopY)
-			local held = 0
-			while held < CFG.HopGap do
-				place(Vector3.new(nextX, thisHopY, hopZ))
-				held += RunService.Heartbeat:Wait()
-			end
-
-			local check = root()
-			local pulled = state.PulledAt > pulledBefore or (check ~= nil and (check.Position.X - nextX > 10 or check.AssemblyLinearVelocity.Magnitude > 150))
-			if pulled and state.Carrying and not state.Cancel then
-				retries += 1
+				hopStep = math.max(hopStep * 0.7, CFG.HopMin * 0.5)
 				CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
-				if retries > CFG.HopRetries then
-					shrinks += 1
-					retries = 0
-					if shrinks > 4 then
-						break
-					end
-					hopStep = math.max(hopStep * 0.7, CFG.HopMin * 0.5)
-					CFG.HopGap = math.min(CFG.HopGapMax, CFG.HopGap + 0.02)
-					status(string.format("Instant TP: pulled back too often, shorter hops (%d/4)", shrinks))
-				end
-				status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
-				local settle = 0
-				while settle < 0.12 and not state.Cancel do
-					place(Vector3.new(x, thisHopY, hopZ))
-					settle += RunService.Heartbeat:Wait()
-				end
-			else
-				x = nextX
-				CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
+				status(string.format("Instant TP: pulled back too often, shorter hops (%d/4)", shrinks))
 			end
+			status(string.format("Instant TP: pulled back, retry %d/%d", retries, CFG.HopRetries))
+			local settle = 0
+			while settle < 0.12 and not state.Cancel do
+				place(Vector3.new(x, thisHopY, hopZ))
+				settle += RunService.Heartbeat:Wait()
+			end
+		else
+			x = nextX
+			CFG.HopGap = math.max(CFG.HopGapMin, CFG.HopGap - 0.01)
 		end
 	end
 
@@ -11707,7 +12054,7 @@ local function instantTP(uid)
 				status(string.format("Instant TP: teleport home again (%d/2)", round))
 			end
 		end
-		return runHome(lineX, laneZ, blatant)
+		return runHome(lineX, laneZ)
 	end
 	if state.Carrying then
 		ok = goHome()

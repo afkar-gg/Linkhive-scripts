@@ -909,3 +909,35 @@ for f in Linkhive_UI Linkhive_Overlays Linkhive_Dock Linkhive_StealPanel \
     && echo "OK   $f" || echo "DIFF $f"
 done
 ```
+
+## Blatant delivery — the yslem relay (`relayFlow`, LH.lua ~11390)
+
+`plantClown` (LH.lua ~11375) and `relayFlow` (~11390) are the port of the standalone
+`yslemEgg_InstantTP_Standalone.lua` steal method. `instantTP` (~11805) hands the whole
+delivery to `relayFlow` when `SafeCarry.Yslem` is set (Method = Blatant), right after
+`fpsOn()`; everything else keeps the hop chain.
+
+Why the port exists: the `DODGE_*` ladder at ~9806–9821 was declared in the hub but
+never referenced — `relayFlow` had been dropped on the way in, so Blatant was only the
+cover UI plus an AntiGuard bypass on top of the plain `instantTP` hop chain. That chain
+writes one `place()` per `HopGap` with a ~24-stud gap, and ends with a 70-stud
+`PivotTo` rise inside `runHome`. The server reads that as a teleport and refuses the
+claim, which is what surfaces as *"delivery failed"*.
+
+The relay never jumps. Every frame it writes the body to
+`startX + dir * travelled` with `travelled += speed * dt` — 5500 studs/s for the first
+`DODGE_BURST_STUDS` (855), 2200 after that, descending over the last
+`DODGE_DESCENT_STUDS` to `DODGE_DROP_POINT` (659.17, 70.83, -419.78) on lane
+`DODGE_LANE_Z` (-382) at height `DODGE_Y` (152). Then:
+
+1. hold at the drop spot until `firstPick + DODGE_MIN_DROP` (2.5 s) — the run-back gate;
+2. `DropFieldEgg`, then poll `eggNow` for up to 3 s (a return to the nest aborts);
+3. `plantClown` at the drop spot, `treadmillReset()` (server-confirmed wear + doff);
+4. re-place on the clown, wait `DODGE_REGRAB_WAIT` (1.04 s), `burst()` the egg back;
+5. tween to `bank` — `semi.Home` (the frozen player's spot) or `RELAY_SAFE`
+   (542.93, 71.5, -405.58) — at `DODGE_CRUISE_SPEED`, and wait up to 8 s for
+   `FieldEggRedeemVerdict`.
+
+The bank sits ~9 studs inside the separation line (X = 552.20), so the claim fires on a
+carry that has been moving the whole way. `runHome` stays as the last-resort fallback
+when the safe-zone deposit never arrives.
