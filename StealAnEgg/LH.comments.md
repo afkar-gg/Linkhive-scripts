@@ -942,6 +942,32 @@ The bank sits ~9 studs inside the separation line (X = 552.20), so the claim fir
 carry that has been moving the whole way. `runHome` stays as the last-resort fallback
 when the safe-zone deposit never arrives.
 
+### A refused jump re-jumps, it never walks
+
+`semiGo` used to hand a failed jump straight back to `runTrip`, which answered with
+`runToEgg` — the character walked the whole way to the egg. That is the one thing a
+teleport method must never do: it is slow, it crosses the field on foot, and it is the
+loudest thing on the trip.
+
+Two things were wrong with treating an unconfirmed jump as fatal:
+
+* `dodgeRoute` confirms a jump by waiting `DODGE_R1_WAIT + ping` (~1.25 s at 50 ms) for
+  the Relocate, then `DODGE_R2_WAIT + ping` for the second one. A Relocate that lands
+  after that window is still **valid** — the server accepted the jump, the client just
+  stopped listening too early — so the old code threw away a good jump and started
+  walking.
+* A genuine refusal is worth one more attempt anyway: `dodgeRoute` re-bases at
+  `DODGE_BASE` on entry, so a retry costs about 1.5 s and re-reads `state.PulledAt`,
+  which means a late Relocate from the previous attempt is picked up by the next one.
+
+`semiGo` now re-jumps up to three times when `SafeCarry.Yslem` is set (`1` otherwise, so
+the non-Blatant callers keep the old single try), re-reading the egg position between
+tries and settling `0.3 s` so a late Relocate lands inside the next window. If all three
+are refused, `semiGo` returns false and `runTrip` fails the attempt with
+`"the jump to the egg was not accepted"` instead of calling `runToEgg`; the existing
+retry gate then does its treadmill reset and starts a clean attempt. `runToEgg` is still
+the fallback for the decoy path and for every non-Blatant method.
+
 ### The Blatant path is a verbatim port again
 
 `relayFlow`, `dodgeRoute`, `semiGo` and `treadmillReset` are held to the standalone

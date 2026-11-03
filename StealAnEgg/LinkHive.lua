@@ -12874,8 +12874,27 @@ local function semiGo(uid, egg)
 	semi.LandFor = landForAt
 
 	status("Dodge: jump to the egg")
-	local touchWon = dodgeRoute({ Uid = uid, EggPos = eggPos, LandFor = landForAt, Grab = grab })
-	slog("Dodge route: " .. tostring(touchWon))
+	-- A jump can go unconfirmed for two reasons: the server really refused it, or its
+	-- Relocate landed after r1Wait had already expired. The second case is common and
+	-- the late Relocate is still valid, so re-jumping picks it up instead of giving up
+	-- and letting the caller walk the whole way to the egg.
+	local jumps = saeApi.SafeCarry.Yslem and 3 or 1
+	local touchWon
+	for jumpTry = 1, jumps do
+		touchWon = dodgeRoute({ Uid = uid, EggPos = eggPos, LandFor = landForAt, Grab = grab })
+		slog(string.format("Dodge route: %s (jump %d/%d)", tostring(touchWon), jumpTry, jumps))
+		if touchWon or state.Cancel then
+			break
+		end
+		if jumpTry < jumps then
+			status(string.format("Dodge: the jump was not accepted, jumping again (%d/%d)", jumpTry + 1, jumps))
+			egg = eggNow(uid, { At = 0, Pos = egg }) or egg
+			local settle = 0
+			while settle < 0.3 and not state.Cancel do
+				settle += RunService.Heartbeat:Wait()
+			end
+		end
+	end
 	if not touchWon then
 		releaseView()
 		local r = root()
@@ -13251,6 +13270,14 @@ end
 									else
 										reached = runToEgg(uid, current, { Field = true, Ratio = info.Ratio or 1.1, Height = 50 })
 									end
+								elseif saeApi.SafeCarry.Yslem then
+									-- Blatant is a teleport method: walking to the egg is both slow and
+									-- the loudest thing it could do. Fail the attempt instead and let
+									-- the retry gate re-jump after its treadmill reset.
+									slog("Semi TP failed (" .. tostring(info) .. "): no walk fallback on Blatant, the attempt is retried")
+									status("The jump to the egg was not accepted")
+									failReason = "the jump to the egg was not accepted"
+									return
 								else
 									slog("Semi TP failed (" .. tostring(info) .. "), falling back to run")
 									status("Running to the egg")
