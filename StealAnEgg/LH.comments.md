@@ -910,10 +910,10 @@ for f in Linkhive_UI Linkhive_Overlays Linkhive_Dock Linkhive_StealPanel \
 done
 ```
 
-## Blatant delivery — the yslem relay (`relayFlow`, LH.lua ~11390)
+## Blatant delivery — the yslem relay (`relayFlow`, LH.lua ~11394)
 
-`plantClown` (LH.lua ~11375) and `relayFlow` (~11390) are the port of the standalone
-`yslemEgg_InstantTP_Standalone.lua` steal method. `instantTP` (~11805) hands the whole
+`plantClown` (LH.lua ~11379) and `relayFlow` (~11394) are the port of the standalone
+`yslemEgg_InstantTP_Standalone.lua` steal method. `instantTP` (~11803) hands the whole
 delivery to `relayFlow` when `SafeCarry.Yslem` is set (Method = Blatant), right after
 `fpsOn()`; everything else keeps the hop chain.
 
