@@ -931,9 +931,9 @@ The relay never jumps. Every frame it writes the body to
 `DODGE_LANE_Z` (-382) at height `DODGE_Y` (152). Then:
 
 1. hold at the drop spot until `firstPick + DODGE_MIN_DROP` (2.5 s) — the run-back gate;
-2. `DropFieldEgg`, then poll `eggNow` for up to 1.2 s (a return to the nest aborts);
-3. `plantClown` at the drop spot, `treadmillReset(budget)`;
-4. re-place on the clown, wait `max(droppedAt + DODGE_REGRAB_WAIT, resetDoneAt)`, `burst()` the egg back;
+2. `DropFieldEgg`, then poll `eggNow` on `wait(0.1)` for up to 3 s (a return to the nest aborts);
+3. `plantClown` at the drop spot, `treadmillReset()`;
+4. re-place on the clown, wait until `droppedAt + DODGE_REGRAB_WAIT`, `burst()` the egg back;
 5. tween to `bank` — `semi.Home` (the frozen player's spot) or `RELAY_SAFE`
    (542.93, 71.5, -405.58) — at `DODGE_CRUISE_SPEED`, and wait up to 8 s for
    `FieldEggRedeemVerdict`.
@@ -942,72 +942,39 @@ The bank sits ~9 studs inside the separation line (X = 552.20), so the claim fir
 carry that has been moving the whole way. `runHome` stays as the last-resort fallback
 when the safe-zone deposit never arrives.
 
-### Why Blatant's regrab used to be slower than Delivery Stop's
+### The Blatant path is a verbatim port again
 
-Delivery Stop regrabs inside `LineDropHome` (~8701 `SafeCarry.Regrab`) with no belt
-reset at all, so its drop→regrab gap is just `chaseAndGrabEgg`. Blatant has to run
-`treadmillReset` in that same gap, and that block had drifted a long way from the
-standalone it was ported from:
+`relayFlow`, `dodgeRoute`, `semiGo` and `treadmillReset` are held to the standalone
+line-for-line. Only four kinds of difference are allowed, and none of them changes
+what the method does on a healthy server:
 
-| | standalone `yslemEgg` | hub before | hub now |
-| --- | --- | --- | --- |
-| mount confirm window | `0.7 s` | `max(2.5, 5·ping)` | `min(budget, max(0.7, 4·ping))` |
-| doff confirm window | `0.7 s` | `max(2.0, 4·ping)` | `min(budget, max(0.7, 4·ping))` |
-| whole block | uncapped | uncapped | `budget` = `DODGE_REGRAB_WAIT + 0.6` |
-| `place(stand)` per loop pass | no | yes | no |
-| snapshot probe before the wear | no | yes | no |
+* **Obfuscation shims** - `pcall(zeroPartVelocity, r)`, `pcall(hopHumanoid, r, hum)` and
+  `pcall(setPromptHold, prompt)` in place of the standalone's inline
+  `pcall(function() ... end)` (a `pcall` closure inside a `Heartbeat` loop is what the
+  VM pass forbids), plus `--!mv:omit` above each lifted function.
+* **Linkhive's belt system** - `saeApi.ResetBelt()` and `treadmillStand()`'s
+  `BeltRestCFrame` / `CanCollide` handling. The standalone has no belt-hiding feature,
+  so it has no equivalent; dropping them would leave hidden or displaced belt parts
+  under the body at `place(stand)`.
+* **Cover UI** - `saeApi.SetStealCoverStatus("steal")` where the standalone calls
+  `progress(...)`.
+* **`held()`** - reads `EggState.ReadCarryState` first (and back-fills `state.Carrying`)
+  before falling back to the standalone's `state.Carrying and state.Uid == uid`.
 
-`244f6dc` ("Sync Blatant steal method in LinkHive with yslem.luau") is the commit that
-raised both windows, so the worst case went from `0.7 + 0.25 + 0.7` to
-`2.5 + 0.25 + 2.0` = **4.75 s** — measured live at 1.72 s on a refused wear, and that
-whole stall sits between the drop and the regrab, i.e. in the one window where the egg
-can snap back to its nest.
+Everything else matches the standalone exactly: the `0.7 s` mount and doff windows
+with `place(stand)` once and a `treadmillMounted()` probe on every pass, the uncapped
+block with no refusal memo, the `wait(0.1)` / 3 s post-drop poll, the absolute
+`droppedAt + DODGE_REGRAB_WAIT` floor, `promptNear(egg - foot, 10)` in `burst`, the
+`2.5 s` pickup window in `dodgeRoute`, and `DODGE_R1_WAIT + ping` / `DODGE_R2_WAIT + ping`.
 
-Two more things were serialised into that window: the post-drop `eggNow` poll ran on
-`wait(0.1)` for up to 3 s (now `Heartbeat` for 1.2 s), and the fixed `DODGE_REGRAB_WAIT`
-was an absolute deadline, so an overrunning reset silently *shortened* the mandatory
-floor instead of extending the gap. It is now
-`max(droppedAt + DODGE_REGRAB_WAIT, resetDoneAt)`: never earlier than the floor, never
-waiting twice when the reset already ate it.
-
-**The wear is refused during a real trip.** Live runs log
-`treadmill reset: worn=false, taken off=true` — the server declines `AskWearStill` for
-the body mid-relay (hidden rig, frozen camera, post-`postClone`), and the delivery banks
-anyway. So the block is dead time in practice: the reset now gives up after one
-confirmation attempt instead of re-asking until the window expires, skips the doff loop
-when nothing was mounted, and sets `state.BeltRefused` so later attempts in the same
-trip skip it outright. `runTrip` clears that flag at entry.
-
-**One wear call, not a poll loop.** The mount loop used to re-send the wear after every
-inconclusive answer *and* call `treadmillMounted()` inside the loop as a snapshot probe.
-On this server a round trip is ~0.32 s (`AskWearStill` 319 ms, `AskRenderSnapshot`
-283 ms, `AskDoff` 165 ms at 41–49 ms ping), so the probe alone could spend the whole
-window before the second wear ever left — measured live at 1.33 s for a block whose two
-windows are 0.7 s each. The shape is now: one wear call; a plain refusal is the server
-answering, not a lost packet, so only an inconclusive reply (`nil` or a thrown call) is
-worth a second try; the snapshot probe is a last resort outside the loop. The refusal
-log carries the actual reply so the next live run says which branch the server took.
-
-**What is left in the gap.** `DODGE_REGRAB_WAIT` is 1.04 s, so a reset that finishes in
-under that is free — it overlaps the mandatory floor. Post-drop the measured split is
-roughly `0.3 s` (one `eggNow`) + `0.9 s` (reset: `place(stand)`, `0.12` settle, one wear
-round trip) ≈ 1.2 s, which overruns the floor by only ~0.2 s. The remaining cost is the
-`place(stand)` / `place(back)` pair itself: two large positional jumps between the drop
-and the regrab that Delivery Stop never makes. Removing them would need to know whether
-the server grants the wear from wherever the body already is, which the logged reply will
-answer before anyone touches the code.
-
-**Live answer: the reply is `false`, and the block is skipped for 60 s.** Measured
-`refused the wear after 0.42 s (reply false)`, `0.32 s`, `0.62 s` — a conclusive
-answer, so neither the retry loop nor the snapshot probe earns its keep. But shrinking
-the block further would buy nothing, because it already lands inside the 1.04 s floor.
-What *does* cost something is `place(stand)`: one large unexplained teleport in the
-window where the server is already reclaiming the egg. So the refusal memo became a
-timed backoff — `state.BeltRetryAt = os.clock() + BELT_RETRY_AFTER` (60 s) — instead of
-a per-trip boolean, and `runTrip` no longer clears it. On a server that refuses the
-wear, the stand trip now happens about once a minute instead of once per trip. On a
-server that grants it, the first trip after the window still pays the full reset, so
-the baseline-adoption behaviour is preserved.
+The `5db2512` / `2f164e7` / `0090106` "perf" commits had drifted all of that: a
+`min(budget, max(0.7, 4*ping))` cap, one-wear-call-then-give-up, a `state.BeltRetryAt`
+60 s backoff that skipped the reset outright, `regrabEnd = max(floor, resetDoneAt)`,
+a 1.2 s `Heartbeat` poll and a 16-stud regrab radius. They measured as *faster*, but
+the method stopped matching the script that actually works, so they are gone.
+`BELT_RETRY_AFTER`, `state.BeltRetryAt`, `state.BeltRefused` and `treadmillReset`'s
+`budget` argument no longer exist - do not bring them back here without re-testing
+Blatant end to end.
 
 
 ## Retry after a refused Blatant delivery

@@ -9686,7 +9686,6 @@ local DODGE_DESCENT_STUDS = 120
 local DODGE_DROP_WAIT = 0.2
 local DODGE_MIN_DROP = 2.5
 local DODGE_REGRAB_WAIT = 1.04
-local BELT_RETRY_AFTER = 60
 local DODGE_BASE = Vector3.new(540.4, 70.8, -383.3)
 local DODGE_TRIP = Vector3.new(5846.0, 17010.1, 15699.4)
 local DODGE_TRIP_HOLD = 0.15
@@ -10997,10 +10996,7 @@ local treadmillStand = CTN_NO_VIRTUALIZE(function()
 	return ok and standAt or nil
 end)
 
-local treadmillReset = CTN_NO_VIRTUALIZE(function(budget)
-	if state.BeltRetryAt and os.clock() < state.BeltRetryAt then
-		return false
-	end
+local treadmillReset = CTN_NO_VIRTUALIZE(function()
 	if type(saeApi) == "table" and type(saeApi.ResetBelt) == "function" then
 		saeApi.ResetBelt()
 	end
@@ -11011,65 +11007,38 @@ local treadmillReset = CTN_NO_VIRTUALIZE(function(budget)
 		slog("treadmill reset: not available (remote or stand missing)")
 		return false
 	end
-	local started = os.clock()
-	local ping = netPing()
-	local hardEnd = started + (tonumber(budget) or 1.8)
+	place(stand)
 	local function pause(t)
 		local w = 0
 		while w < t and not state.Cancel do
 			w += RunService.Heartbeat:Wait()
 		end
 	end
-	place(stand)
-	pause(0.12)
+	pause(0.15)
 	local mounted = false
-	local tries = 0
-	local lastReply = "none"
-	local mountBy = math.min(hardEnd, started + math.max(0.7, 4 * ping))
-	while not state.Cancel and tries < 2 and os.clock() < mountBy do
-		tries += 1
-		local ok, res = pcall(wear.InvokeServer, wear)
-		lastReply = ok and tostring(res) or "error"
-		if ok and (res == true or tostring(res):find("Already", 1, true)) then
+	local mountBy = os.clock() + 0.7
+	while not state.Cancel and os.clock() < mountBy do
+		pcall(wear.InvokeServer, wear)
+		pause(0.08)
+		if treadmillMounted() == true then
 			mounted = true
 			break
 		end
-		if ok and res ~= nil then
-			break
-		end
-		if tries < 2 then
-			pause(0.06)
-		end
-	end
-	if not mounted and os.clock() < mountBy then
-		mounted = treadmillMounted() == true
-	end
-	if not mounted then
-		state.BeltRetryAt = os.clock() + BELT_RETRY_AFTER
-		slog(string.format("treadmill reset: the server refused the wear after %.2f s (reply %s), skipping it for %d s", os.clock() - started, lastReply, BELT_RETRY_AFTER))
-		return false
 	end
 	if mounted then
-		pause(0.2)
+		pause(0.25)
 	end
 	local released = false
-	local releaseBy = math.min(hardEnd, os.clock() + math.max(0.7, 4 * ping))
+	local releaseBy = os.clock() + 0.7
 	while not state.Cancel and os.clock() < releaseBy do
-		local ok, res = pcall(doff.InvokeServer, doff)
-		if ok and (res == true or tostring(res):find("Not", 1, true)) then
-			released = true
-			break
-		end
-		if os.clock() >= releaseBy then
-			break
-		end
-		pause(0.06)
+		pcall(doff.InvokeServer, doff)
+		pause(0.08)
 		if treadmillMounted() == false then
 			released = true
 			break
 		end
 	end
-	slog(string.format("treadmill reset: worn=%s, taken off=%s, %.2f s", tostring(mounted), tostring(released), os.clock() - started))
+	slog(string.format("treadmill reset: worn=%s, taken off=%s", tostring(mounted), tostring(released)))
 	return mounted and released
 end)
 
@@ -11316,7 +11285,7 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid, started, releaseCamera, semiFr
 				pcall(hopHumanoid, r, character and character:FindFirstChildOfClass("Humanoid"))
 				if since >= CFG.GrabInterval then
 					since = 0
-					local prompt = promptNear(egg - foot, 16)
+					local prompt = promptNear(egg - foot, 10)
 					if prompt then
 						pcall(setPromptHold, prompt)
 						if typeof(fireproximityprompt) == "function" then
@@ -11487,13 +11456,14 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid, started, releaseCamera, semiFr
 		dropAt = nil
 		local polled = 0
 
-		while polled < 1.2 and not state.Cancel do
+		while polled < 3 and not state.Cancel do
 			dropAt = eggNow(uid, { At = 0 })
 			if dropAt then
 				break
 			end
 			place(dropPos)
-			polled += RunService.Heartbeat:Wait()
+			wait(0.1)
+			polled += 0.1
 		end
 
 		if dropAt and (dropAt - dropPos).Magnitude > 1500 then
@@ -11508,15 +11478,14 @@ local relayFlow = CTN_NO_VIRTUALIZE(function(uid, started, releaseCamera, semiFr
 		plantClown(dropPos)
 		status("Dodge: treadmill before the regrab")
 
-		local okTread = treadmillReset(DODGE_REGRAB_WAIT + 0.6)
-		local resetDoneAt = os.clock()
-		slog(string.format("Dodge: treadmill before the regrab done=%s, %.2f s after the drop", tostring(okTread), resetDoneAt - droppedAt))
+		local okTread = treadmillReset()
+		slog(string.format("Dodge: treadmill before the regrab done=%s, %.2f s after the drop", tostring(okTread), os.clock() - droppedAt))
 
 		local back = clown.At or dropPos
 		slog(string.format("Dodge: re-teleport to the clown at %.1f %.1f %.1f", back.X, back.Y, back.Z))
 		place(back)
 
-		local regrabEnd = math.max(droppedAt + DODGE_REGRAB_WAIT, resetDoneAt)
+		local regrabEnd = droppedAt + DODGE_REGRAB_WAIT
 
 		while os.clock() < regrabEnd and not state.Cancel do
 			place(back)
@@ -12500,8 +12469,7 @@ local dodgeRoute = CTN_NO_VIRTUALIZE(function(ctx)
 	place(DODGE_BASE)
 	pinFor(DODGE_BASE, 0.15)
 	local ping = netPing()
-	local r1Wait = math.max(2.4, DODGE_R1_WAIT + ping * 3)
-	local r2Wait = math.max(3.2, DODGE_R2_WAIT + ping * 3)
+	local r1Wait, r2Wait = DODGE_R1_WAIT + ping, DODGE_R2_WAIT + ping
 	local pickDelay = math.max(DODGE_PICK_DELAY, ping * 2.5)
 	local before = state.PulledAt
 	local jumpAt = os.clock()
@@ -12547,8 +12515,7 @@ local dodgeRoute = CTN_NO_VIRTUALIZE(function(ctx)
 	plantclone(at)
 	pinFor(at, math.max(0, (r2At or os.clock()) + pickDelay - os.clock()))
 	local since, waited = 1, 0
-	local grabLimit = math.max(4.5, 6 * ping)
-	while not held() and waited < grabLimit and not state.Cancel do
+	while not held() and waited < 2.5 and not state.Cancel do
 		local r = root()
 		local egg = ctx.EggPos() or eggPos
 		if r and (r.Position - at).Magnitude > 1.5 then
@@ -12574,10 +12541,6 @@ local dodgeRoute = CTN_NO_VIRTUALIZE(function(ctx)
 	end
 	if not held() and not state.Cancel then
 		ctx.Grab(ctx.Uid, 1)
-		local grace = 0
-		while not held() and grace < math.max(1.5, 3 * ping) and not state.Cancel do
-			grace += RunService.Heartbeat:Wait()
-		end
 	end
 	slog(string.format("Dodge route: carrying=%s %.2f s after the jump", tostring(held()), os.clock() - jumpAt))
 	if not held() then
