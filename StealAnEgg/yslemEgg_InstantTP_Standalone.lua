@@ -10,17 +10,33 @@ local CoreGui = game:GetService("CoreGui")
 local localPlayer = Players.LocalPlayer
 
 -- The panel lives inside CoreGui, and the engine refuses a thread that did not come from us
--- (an input callback, a signal the game fired) when it touches one of those labels:
--- "The current thread cannot access 'Instance' (lacking capability Plugin)". Re-raise the
--- executor identity before anything writes to the panel.
+-- (an input callback, a signal the game fired, a task the game spawned) when it touches one of
+-- those labels: "The current thread cannot access 'Instance' (lacking capability Plugin)".
+-- Two things are needed, and the second one is the real fix:
+--   * re-raise the executor identity before touching the panel (this only works on threads we own),
+--   * never touch the panel from a foreign thread at all - park the text in a queue and let a pump
+--     coroutine started by THIS script, which carries our capability, do the write.
+-- 8 is the executor level, 7 the plugin level that grants the Plugin capability itself; whichever
+-- the executor accepts first is the one we keep using.
 local raiseIdentity = setthreadidentity or set_thread_identity or setidentity
 if type(raiseIdentity) ~= "function" then
 	raiseIdentity = nil
 end
 
+local ownerIdentity = nil
 local function asOwner()
-	if raiseIdentity then
-		pcall(raiseIdentity, 8)
+	if not raiseIdentity then
+		return
+	end
+	if ownerIdentity then
+		pcall(raiseIdentity, ownerIdentity)
+		return
+	end
+	for _, level in ipairs({ 8, 7 }) do
+		if pcall(raiseIdentity, level) then
+			ownerIdentity = level
+			return
+		end
 	end
 end
 
@@ -318,7 +334,7 @@ local function progress(frac, text)
 	local f = state.Progress
 	if f then
 		asOwner()
-		f(frac, text)
+		pcall(f, frac, text)
 	end
 end
 
@@ -3992,13 +4008,20 @@ local PUBLIC = { ["Pick a pet"] = true, ["That egg is gone"] = true, ["Delivered
 
 -- A refused write (the thread is not ours, or the panel is already gone) must never take the
 -- delivery down with it: the label is best effort, the steal is not.
+-- Reading `label.Parent` to test for a live panel was the crash itself - that property read needs
+-- the Plugin capability the calling thread may not have. Nothing here reads the panel; the text is
+-- only ever written, inside a pcall, and a write to a destroyed label is a harmless no-op.
 local statusShown = "Pick a pet"
+local statusWanted = "Pick a pet"
+local statusFails = 0
+
 local function writeStatus(value)
+	statusWanted = value
 	if value == statusShown then
 		return
 	end
 	local label = statusLabel
-	if not (label and label.Parent) then
+	if not label then
 		return
 	end
 	asOwner()
@@ -4006,8 +4029,31 @@ local function writeStatus(value)
 		label.Text = value
 	end) then
 		statusShown = value
+		statusFails = 0
 	end
 end
+
+-- The pump runs on a coroutine this script created while the panel was being built, so it carries
+-- our capability. Whatever thread called status() only leaves a string behind.
+task.spawn(function()
+	while alive do
+		task.wait(0.05)
+		if statusWanted ~= statusShown then
+			asOwner()
+			if pcall(function()
+				statusLabel.Text = statusWanted
+			end) then
+				statusShown = statusWanted
+				statusFails = 0
+			else
+				statusFails += 1
+				if statusFails > 40 then
+					statusShown = statusWanted -- the panel is gone: stop retrying, never error
+				end
+			end
+		end
+	end
+end)
 
 status = function(msg)
 	msg = tostring(msg)
